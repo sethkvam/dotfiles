@@ -30,17 +30,13 @@ fi
 alias ll='ls -alF'
 alias la='ls -A'
 #alias ls='ls -ls'
-
 alias emacs='emacs -nw'
 alias loadbash='. ~/.bashrc'
-
 alias enteruni='ssh -p 922 user@linux.example.edu'
 alias enterpcx='ssh -p 922 user@proj.example.edu'
 
 # trying to add l='ls -la -Rt' to list sorted by date
 # none of these were working at all tho 8-2-17
-
-# alias emacs='emacs -nw'
 
 # MAN PAGE COLORS via russellparker.me
 export MANROFFOPT='-c'
