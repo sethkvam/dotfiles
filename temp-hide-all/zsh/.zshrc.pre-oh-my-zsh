@@ -1,0 +1,22 @@
+# The following lines have been added by Docker Desktop to enable Docker CLI completions.
+fpath=(/Users/kvams/.docker/completions $fpath)
+autoload -Uz compinit
+compinit
+# End of Docker CLI completions
+
+# Print execution time after every terminal command
+preexec() {
+  timer=$(gdate +%s.%N)
+}
+
+precmd() {
+  if [ -n "$timer" ]; then
+    now=$(gdate +%s.%N)
+    elapsed=$(echo "$now - $timer" | bc)
+    timer_show=$(printf "%.2f" $elapsed)
+    echo "Execution time: ${timer_show}s"
+    unset timer
+  fi
+}
+# END Print execution time after every terminal command
+

@@ -1,0 +1,5 @@
+brew "coreutils"
+brew "gh"
+cask "emacs-app"
+vscode "anthropic.claude-code"
+vscode "ms-vscode-remote.remote-containers"
