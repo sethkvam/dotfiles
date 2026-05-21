@@ -1,0 +1,7 @@
+*.local
+.zshrc.local
+.gitconfig.local
+.env
+.DS_Store
+.ssh/id_*
+.ssh/*.pub

@@ -138,7 +138,6 @@ alias uv='sfw uv'
 # Rust
 alias cargo='sfw cargo'
 
-. "$HOME/.local/bin/env"
 
 # reapply changes:
 # . ~/.zshrc
@@ -146,3 +145,8 @@ alias cargo='sfw cargo'
 # exec zsh
 # omz reload
 alias reloadzsh='omz reload && exec zsh'
+
+# important: use .local for secrets or machine-specific files
+[ -f ~/.zshrc.local ] && source ~/.zshrc.local
+
+. "$HOME/.local/bin/env"
