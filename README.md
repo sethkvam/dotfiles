@@ -1,3 +1,6 @@
+---------------------
+Strategy
+---------------------
 GitHub repo
    ↓ clone
 ~/.dotfiles
@@ -6,9 +9,9 @@ GitHub repo
    ↓ brew bundle
 Homebrew formulae, casks, taps
 
-
--------
+---------------------
 New Machine Setup
+---------------------
 echo "Installing Command Line Tools (CLT) for Xcode..."
 xcode-select --install
 
@@ -17,7 +20,12 @@ cd ~/dotfiles
 
 ./install.sh
 
-
------
+---------------------
+Python
+---------------------
 mise manages global/default Python versions.
 uv manages project environments and standalone Python CLI tools.
+
+---------------------
+
+---------------------
