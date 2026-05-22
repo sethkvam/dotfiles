@@ -1,10 +1,4 @@
-[filter "lfs"]
-	clean = git-lfs clean -- %f
-	smudge = git-lfs smudge -- %f
-	process = git-lfs filter-process
-	required = true
 [user]
 	name = Seth
-	email = 1945940+sethkvam@users.noreply.github.com
 [include]
     path = ~/.gitconfig.local

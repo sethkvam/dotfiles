@@ -1,7 +1,7 @@
 ######################## START OMZ CONFIG ########################
 
 # If you come from bash you might have to change your $PATH.
-# export PATH=$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH
+export PATH=$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH
 
 # Path to your Oh My Zsh installation.
 export ZSH="$HOME/.oh-my-zsh"
@@ -78,17 +78,17 @@ source $ZSH/oh-my-zsh.sh
 
 # User configuration
 
-# export MANPATH="/usr/local/man:$MANPATH"
+export MANPATH="/usr/local/man:$MANPATH"
 
 # You may need to manually set your language environment
 # export LANG=en_US.UTF-8
 
 # Preferred editor for local and remote sessions
-# if [[ -n $SSH_CONNECTION ]]; then
-#   export EDITOR='vim'
-# else
-#   export EDITOR='nvim'
-# fi
+if [[ -n $SSH_CONNECTION ]]; then
+    export EDITOR='vim'
+    else
+    export EDITOR='emacs'
+fi
 
 # Compilation flags
 # export ARCHFLAGS="-arch $(uname -m)"
@@ -104,7 +104,6 @@ source $ZSH/oh-my-zsh.sh
 # Example aliases
 # alias zshconfig="mate ~/.zshrc"
 # alias ohmyzsh="mate ~/.oh-my-zsh"
-
 ######################## END OMZ CONFIG ########################
 
 # fnm for Node versions (use .node_version in dirs)
@@ -119,11 +118,6 @@ alias emacs='emacs --no-window-system'
 export PATH="$PATH:/Users/kvams/.lmstudio/bin"
 # End of LM Studio CLI section
 
-# Cursor
-#alias c="open $1 -a \"Cursor\""
-
-# VS Code
-#alias v="open $1 -a \"Visual Studio Code\""
 
 # CODEX
 export CODEX_HOME="~/__projects/codex"
@@ -131,6 +125,7 @@ export CODEX_HOME="~/__projects/codex"
 # sfw: Socket Security (package/dependency safety)
 alias pnpm='sfw pnpm'
 alias npm='sfw npm'
+alias npx='sfw npx'
 alias yarn='sfw yarn'
 # Python
 alias pip='sfw pip'
@@ -140,13 +135,9 @@ alias cargo='sfw cargo'
 
 
 # reapply changes:
-# . ~/.zshrc
-# and/or:
-# exec zsh
-# omz reload
 alias reloadzsh='omz reload && exec zsh'
 
-# important: use .local for secrets or machine-specific files
-[ -f ~/.zshrc.local ] && source ~/.zshrc.local
+# Local machine-specific config; not committed
+[[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 
 . "$HOME/.local/bin/env"
