@@ -3,3 +3,4 @@ stow --target="$HOME" zsh
 stow --target="$HOME" git
 stow --target="$HOME" tmux
 stow --target="$HOME" npm
+stow --target="$HOME" ssh
