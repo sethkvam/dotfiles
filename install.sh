@@ -29,4 +29,15 @@ mkdir TODO_LOCAL
 touch TODO_LOCAL/.gitconfig.local
 touch TODO_LOCAL/.zshrc.local
 
+
+
+# install global npm packages (sfw)
+if command -v npm >/dev/null 2>&1 && [[ -f "$DOTFILES_DIR/npm/global-packages.txt" ]]; then
+  while read -r package; do
+    [[ -z "$package" || "$package" =~ ^# ]] && continue
+    npm install -g "$package"
+  done < "$DOTFILES_DIR/npm/global-packages.txt"
+fi
+
+
 echo "Done."

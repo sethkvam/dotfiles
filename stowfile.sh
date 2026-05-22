@@ -1,4 +1,4 @@
-stow --simulate --verbose --target="$HOME" zsh git tmux ssh npm
+stow --simulate --verbose --target="$HOME" zsh git tmux ssh npm mise
 stow --target="$HOME" zsh
 stow --target="$HOME" git
 stow --target="$HOME" tmux

@@ -123,7 +123,7 @@ alias npm='sfw npm'
 alias npx='sfw npx'
 alias yarn='sfw yarn'
 # Python
-alias pip='sfw pip'
+alias pip='sfw uv pip'
 alias uv='sfw uv'
 # Rust
 alias cargo='sfw cargo'
@@ -136,4 +136,7 @@ alias reloadzsh='omz reload && exec zsh'
 
 . "$HOME/.local/bin/env"
 
-eval "$(mise activate zsh)"
+# mise
+if command -v mise >/dev/null 2>&1; then
+  eval "$(mise activate zsh)"
+fi
