@@ -1,7 +1,5 @@
 # GNU File, Shell, and Text utilities
 brew "coreutils"
-# Fast and simple Node.js version manager
-brew "fnm"
 # GitHub command-line tool
 brew "gh"
 # Package compiler and linker metadata toolkit

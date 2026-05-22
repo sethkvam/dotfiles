@@ -106,9 +106,6 @@ fi
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 ######################## END OMZ CONFIG ########################
 
-# fnm for Node versions (use .node_version in dirs)
-eval "$(fnm env --use-on-cd)"
-
 alias python=/usr/bin/python3
 alias python2=/usr/bin/python2
 alias emacs='emacs --no-window-system'
@@ -118,7 +115,7 @@ export PATH="$PATH:/Users/kvams/.lmstudio/bin"
 # End of LM Studio CLI section
 
 # CODEX
-export CODEX_HOME="~/__projects/codex"
+#export CODEX_HOME="~/__projects/codex"
 
 # sfw: Socket Security (package/dependency safety)
 alias pnpm='sfw pnpm'
@@ -138,3 +135,5 @@ alias reloadzsh='omz reload && exec zsh'
 [[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 
 . "$HOME/.local/bin/env"
+
+eval "$(mise activate zsh)"
