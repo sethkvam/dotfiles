@@ -72,7 +72,7 @@ ZSH_THEME="robbyrussell"
 # Custom plugins may be added to $ZSH_CUSTOM/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
-plugins=(git)
+plugins=(git mise)
 
 source $ZSH/oh-my-zsh.sh
 
@@ -106,8 +106,8 @@ fi
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 ######################## END OMZ CONFIG ########################
 
-alias python=/usr/bin/python3
-alias python2=/usr/bin/python2
+#alias python=/usr/bin/python3
+#alias python2=/usr/bin/python2
 alias emacs='emacs --no-window-system'
 
 # Added by LM Studio CLI (lms)
