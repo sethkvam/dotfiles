@@ -5,3 +5,4 @@
 .DS_Store
 .ssh/id_*
 .ssh/*.pub
+.secrets

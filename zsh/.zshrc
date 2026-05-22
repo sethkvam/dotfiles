@@ -111,13 +111,11 @@ eval "$(fnm env --use-on-cd)"
 
 alias python=/usr/bin/python3
 alias python2=/usr/bin/python2
-
 alias emacs='emacs --no-window-system'
 
 # Added by LM Studio CLI (lms)
 export PATH="$PATH:/Users/kvams/.lmstudio/bin"
 # End of LM Studio CLI section
-
 
 # CODEX
 export CODEX_HOME="~/__projects/codex"
@@ -132,7 +130,6 @@ alias pip='sfw pip'
 alias uv='sfw uv'
 # Rust
 alias cargo='sfw cargo'
-
 
 # reapply changes:
 alias reloadzsh='omz reload && exec zsh'

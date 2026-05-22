@@ -5,3 +5,14 @@ GitHub repo
 ~/.zshrc, ~/.gitconfig, ~/.config/nvim, etc.
    ↓ brew bundle
 Homebrew formulae, casks, taps
+
+
+-------
+New Machine Setup
+echo "Installing Command Line Tools (CLT) for Xcode..."
+xcode-select --install
+
+git clone https://github.com/YOUR_USERNAME/dotfiles.git ~/dotfiles
+cd ~/dotfiles
+
+./install.sh

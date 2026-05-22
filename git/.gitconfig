@@ -1,4 +1,10 @@
 [user]
-	name = Seth
+	name = Seth K
 [include]
     path = ~/.gitconfig.local
+[init]
+    defaultBranch = main
+[pull]
+    rebase = false
+[push]
+    autoSetupRemote = true
