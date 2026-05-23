@@ -1,5 +1,7 @@
 [tools]
 node = "lts"
 python = "3.14"
-#python="3.14"
+rust = "latest"
+go = "latest"
+java = "latest"
 usage = "latest"

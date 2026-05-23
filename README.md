@@ -29,3 +29,6 @@ uv manages project environments and standalone Python CLI tools.
 ---------------------
 
 ---------------------
+Use mise for Node/Python/Go.
+Use rustup for Rust.
+Use uv for Python tools.

@@ -18,6 +18,7 @@ brew "stow"
 brew "tmux"
 # JavaScript package manager
 brew "yarn"
+brew "rustup"
 # OpenAI's coding agent that runs in your terminal
 cask "codex"
 # Text editor
