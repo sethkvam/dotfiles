@@ -106,6 +106,8 @@ fi
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 ######################## END OMZ CONFIG ########################
 
+alias shellupd='brew update && brew upgrade && omz update'
+
 #alias python=/usr/bin/python3
 #alias python2=/usr/bin/python2
 alias emacs='emacs --no-window-system'
@@ -134,9 +136,12 @@ alias reloadzsh='omz reload && exec zsh'
 # Local machine-specific config; not committed
 [[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 
-. "$HOME/.local/bin/env"
 
 # mise
 if command -v mise >/dev/null 2>&1; then
   eval "$(mise activate zsh)"
 fi
+
+
+
+. "$HOME/.local/bin/env"
