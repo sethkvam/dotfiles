@@ -5,3 +5,5 @@ stow --target="$HOME" tmux
 stow --target="$HOME" npm
 stow --target="$HOME" ssh
 stow --target="$HOME" mise
+stow --target="$HOME" stow
+stow --target="$HOME" codex

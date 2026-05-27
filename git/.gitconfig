@@ -8,3 +8,5 @@
     rebase = false
 [push]
     autoSetupRemote = true
+[core]
+	excludesfile = /Users/kvams/.gitignore_global
