@@ -1,7 +1,6 @@
 [tools]
 node = "lts"
 python = "3.14"
-rust = "latest"
-go = "latest"
-java = "latest"
+go = "1.26"
+java = "temurin-25"
 usage = "latest"
