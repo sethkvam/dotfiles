@@ -1,11 +1,8 @@
 ######################## START OMZ CONFIG ########################
-
 # If you come from bash you might have to change your $PATH.
 export PATH=$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH
-
 # Path to your Oh My Zsh installation.
 export ZSH="$HOME/.oh-my-zsh"
-
 # Set name of the theme to load --- if set to "random", it will
 # load a random theme each time Oh My Zsh is loaded, in which case,
 # to know which specific one was loaded, run: echo $RANDOM_THEME
@@ -49,7 +46,7 @@ ZSH_THEME="robbyrussell"
 # You can also set it to another string to have that shown instead of the default red dots.
 # e.g. COMPLETION_WAITING_DOTS="%F{yellow}waiting...%f"
 # Caution: this setting can cause issues with multiline prompts in zsh < 5.7.1 (see #5765)
-# COMPLETION_WAITING_DOTS="true"
+COMPLETION_WAITING_DOTS="true"
 
 # Uncomment the following line if you want to disable marking untracked files
 # under VCS as dirty. This makes repository status check for large repositories
@@ -62,7 +59,7 @@ ZSH_THEME="robbyrussell"
 # "mm/dd/yyyy"|"dd.mm.yyyy"|"yyyy-mm-dd"
 # or set a custom format using the strftime function format specifications,
 # see 'man strftime' for details.
-# HIST_STAMPS="mm/dd/yyyy"
+HIST_STAMPS="dd.mm.yyyy"
 
 # Would you like to use another custom folder than $ZSH/custom?
 # ZSH_CUSTOM=/path/to/new-custom-folder
@@ -145,3 +142,67 @@ fi
 
 
 . "$HOME/.local/bin/env"
+
+###########
+#COPYING FROM BASH - NEEDS TESTING
+###########
+
+----------
+alias cdwin='cd ../../mnt/c/Users/you/Dev'
+alias cdweb='cd ../../mnt/c/xampp/htdocs/preview.example'
+
+export DOCKER_HOST=tcp://127.0.0.1:2375
+#export DISPLAY=:0
+
+export PATH=~/bin:$PATH
+
+# export PS1="\[\e[33m\]\u\[\e[m\]\[\e[37;40m\]@\[\e[m\]\[\e[36m\]\w\[\e[m\] "
+export PS1="\[\033[0;32m\]\u@\h:\e[0;93m\w \e[0;93m$ \e[m" 
+# \e[m
+
+alias piggydev='tmux new-session \; split-window -h \; split-window -v \; resize-
+pane -x 132 -y 43 \; send-keys "cd ~/coursework/piggy/" C-m'
+
+alias tmux-vert3="tmux new-session \; split-window -v \;"
+
+# check window size after each command; if necessary,
+# update the values of LINES and COLUMNS
+shopt -s checkwinsize
+
+# enable bash completion in interactive shells
+if [ -f /etc/bash_completion ] && ! shopt -oq posix; then
+	. /etc/bash_completion
+fi
+
+# enable color support of ls and add handy aliases
+if [ -x /usr/vin/dircolors ]; then
+	test -r ~/.dircolors && eval "$(dircolors -b ~/.dircolors)" || eval "$(dircolors -b)"
+	alias ls = 'ls --color=auto'
+	alias grep = 'grep --color=auto'
+	alias fgrep = 'fgrep --color=auto'
+	alias egrep = 'egrep --color=auto'
+fi
+
+alias firefox-dev='~/.local/share/umake/web/firefox-dev/firefox'
+alias ll='ls -alF'
+alias la='ls -A'
+#alias ls='ls -ls'
+alias emacs='emacs -nw'
+alias loadbash='. ~/.bashrc'
+alias enteruni='ssh -p 922 user@linux.example.edu'
+alias enterpcx='ssh -p 922 user@proj.example.edu'
+
+# trying to add l='ls -la -Rt' to list sorted by date
+# none of these were working at all tho 8-2-17
+
+# MAN PAGE COLORS via russellparker.me
+export MANROFFOPT='-c'
+export LESS_TERMCAP_mb=$(tput bold; tput setaf 2)
+export LESS_TERMCAP_md=$(tput bold; tput setaf 6)
+export LESS_TERMCAP_me=$(tput sgr0)
+export LESS_TERMCAP_so=$(tput bold; tput setaf 3; tput setab 4)
+export LESS_TERMCAP_se=$(tput rmso; tput sgr0)
+export LESS_TERMCAP_us=$(tput smul; tput bold; tput setaf 7)
+export LESS_TERMCAP_ue=$(tput rmul; tput sgr0)
+export LESS_TERMCAP_mr=$(tput rev)
+export LESS_TERMCAP_mh=$(tput dim)
