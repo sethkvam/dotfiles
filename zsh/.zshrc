@@ -54,10 +54,19 @@ HIST_STAMPS="dd.mm.yyyy"
 # Custom plugins may be added to $ZSH_CUSTOM/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
-plugins=(git mise tmux alias-finder zsh-interactive-cd)
+plugins=(git mise tmux eza alias-finder zsh-interactive-cd fzf)
+
+# tmux / Oh My Zsh integration
+# tmux autostart via Oh My Zsh tmux plugin
+ZSH_TMUX_AUTOSTART=true
+ZSH_TMUX_AUTOCONNECT=true
+ZSH_TMUX_AUTOSTART_ONCE=true
+ZSH_TMUX_AUTOQUIT=false
+ZSH_TMUX_AUTOREFRESH=true
+ZSH_TMUX_FIXTERM=true
+ZSH_TMUX_FIXTERM_WITH_256COLOR=tmux-256color
 
 source $ZSH/oh-my-zsh.sh
-
 # User configuration
 
 export MANPATH="/usr/local/man:$MANPATH"
@@ -87,12 +96,14 @@ fi
 # alias zshconfig="mate ~/.zshrc"
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 ######################## END OMZ CONFIG ########################
+source <(fzf --zsh)
 
 # reapply changes:
 alias shellupd='brew update && brew upgrade && omz update'
 alias reloadzsh='omz reload && exec zsh'
 alias brewomz='shellupd && reloadzsh'
-
+alias cat='bat'
+alias man='batman'
 alias emacs='emacs --no-window-system'
 alias tmux-vert3="tmux new-session \; split-window -v \;"
 # alias piggydev='tmux new-session \; split-window -h \; split-window -v \; resize-pane -x 132 -y 43 \; send-keys "cd ~/coursework/piggy/" C-m'
@@ -129,31 +140,4 @@ export PATH="$PATH:/Users/kvams/.lmstudio/bin"
 # Local machine-specific config; not committed
 [[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 
-. "$HOME/.local/bin/env"
-
-###########
-#COPYING FROM BASH - NEEDS TESTING
-###########
-# replace with eza
-# enable color support of ls and add handy aliases
-if [ -x /usr/vin/dircolors ]; then
-	test -r ~/.dircolors && eval "$(dircolors -b ~/.dircolors)" || eval "$(dircolors -b)"
-	alias ls = 'ls --color=auto'
-	alias grep = 'grep --color=auto'
-	alias fgrep = 'fgrep --color=auto'
-	alias egrep = 'egrep --color=auto'
-fi
-
-# install bun?
-# replace with bat
-# MAN PAGE COLORS via russellparker.me
-export MANROFFOPT='-c'
-export LESS_TERMCAP_mb=$(tput bold; tput setaf 2)
-export LESS_TERMCAP_md=$(tput bold; tput setaf 6)
-export LESS_TERMCAP_me=$(tput sgr0)
-export LESS_TERMCAP_so=$(tput bold; tput setaf 3; tput setab 4)
-export LESS_TERMCAP_se=$(tput rmso; tput sgr0)
-export LESS_TERMCAP_us=$(tput smul; tput bold; tput setaf 7)
-export LESS_TERMCAP_ue=$(tput rmul; tput sgr0)
-export LESS_TERMCAP_mr=$(tput rev)
-export LESS_TERMCAP_mh=$(tput dim)
+[[ -f "$HOME/.local/bin/env" ]] && . "$HOME/.local/bin/env"
