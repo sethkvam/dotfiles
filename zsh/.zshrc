@@ -3,32 +3,17 @@
 export PATH=$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH
 # Path to your Oh My Zsh installation.
 export ZSH="$HOME/.oh-my-zsh"
-# Set name of the theme to load --- if set to "random", it will
-# load a random theme each time Oh My Zsh is loaded, in which case,
-# to know which specific one was loaded, run: echo $RANDOM_THEME
 # See https://github.com/ohmyzsh/ohmyzsh/wiki/Themes
-ZSH_THEME="robbyrussell"
-
-# Set list of themes to pick from when loading at random
-# Setting this variable when ZSH_THEME=random will cause zsh to load
-# a theme from this variable instead of looking in $ZSH/themes/
-# If set to an empty array, this variable will have no effect.
-# ZSH_THEME_RANDOM_CANDIDATES=( "robbyrussell" "agnoster" )
+#ZSH_THEME="robbyrussell"
+ZSH_THEME="seths"
 
 # Uncomment the following line to use case-sensitive completion.
 # CASE_SENSITIVE="true"
-
 # Uncomment the following line to use hyphen-insensitive completion.
 # Case-sensitive completion must be off. _ and - will be interchangeable.
-# HYPHEN_INSENSITIVE="true"
+HYPHEN_INSENSITIVE="true"
 
-# Uncomment one of the following lines to change the auto-update behavior
-# zstyle ':omz:update' mode disabled  # disable automatic updates
-# zstyle ':omz:update' mode auto      # update automatically without asking
-# zstyle ':omz:update' mode reminder  # just remind me to update when it's time
-
-# Uncomment the following line to change how often to auto-update (in days).
-# zstyle ':omz:update' frequency 13
+zstyle ':omz:update' mode reminder  # just remind me to update when it's time
 
 # Uncomment the following line if pasting URLs and other text is messed up.
 # DISABLE_MAGIC_FUNCTIONS="true"
@@ -69,7 +54,7 @@ HIST_STAMPS="dd.mm.yyyy"
 # Custom plugins may be added to $ZSH_CUSTOM/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
-plugins=(git mise)
+plugins=(git mise tmux alias-finder zsh-interactive-cd)
 
 source $ZSH/oh-my-zsh.sh
 
@@ -103,77 +88,53 @@ fi
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 ######################## END OMZ CONFIG ########################
 
+# reapply changes:
 alias shellupd='brew update && brew upgrade && omz update'
+alias reloadzsh='omz reload && exec zsh'
+alias brewomz='shellupd && reloadzsh'
 
-#alias python=/usr/bin/python3
-#alias python2=/usr/bin/python2
 alias emacs='emacs --no-window-system'
+alias tmux-vert3="tmux new-session \; split-window -v \;"
+# alias piggydev='tmux new-session \; split-window -h \; split-window -v \; resize-pane -x 132 -y 43 \; send-keys "cd ~/coursework/piggy/" C-m'
+#alias firefox-dev='~/.local/share/umake/web/firefox-dev/firefox'
+alias ll='ls -alF'
+alias la='ls -A'
+#alias ls='ls -ls'
+#alias emacs='emacs -nw'
+#alias loadbash='. ~/.bashrc'
+#alias enteruni='ssh -p 922 user@linux.example.edu'
+#alias enterpcx='ssh -p 922 user@proj.example.edu'
 
-# Added by LM Studio CLI (lms)
-export PATH="$PATH:/Users/kvams/.lmstudio/bin"
-# End of LM Studio CLI section
-
-# CODEX
-#export CODEX_HOME="~/__projects/codex"
+# trying to add l='ls -la -Rt' to list sorted by date
+# none of these were working at all tho 8-2-17
 
 # sfw: Socket Security (package/dependency safety)
 alias pnpm='sfw pnpm'
 alias npm='sfw npm'
 alias npx='sfw npx'
 alias yarn='sfw yarn'
-# Python
-alias pip='sfw uv pip'
-alias uv='sfw uv'
-# Rust
-alias cargo='sfw cargo'
-
-# reapply changes:
-alias reloadzsh='omz reload && exec zsh'
-
-# Local machine-specific config; not committed
-[[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
-
+alias pip='sfw uv pip' 	# Python
+alias uv='sfw uv' 		# Python
+alias cargo='sfw cargo' # Rust
 
 # mise
 if command -v mise >/dev/null 2>&1; then
   eval "$(mise activate zsh)"
 fi
 
+# Added by LM Studio CLI (lms)
+export PATH="$PATH:/Users/kvams/.lmstudio/bin"
+# End of LM Studio CLI section
 
+# Local machine-specific config; not committed
+[[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 
 . "$HOME/.local/bin/env"
 
 ###########
 #COPYING FROM BASH - NEEDS TESTING
 ###########
-
-----------
-alias cdwin='cd ../../mnt/c/Users/you/Dev'
-alias cdweb='cd ../../mnt/c/xampp/htdocs/preview.example'
-
-export DOCKER_HOST=tcp://127.0.0.1:2375
-#export DISPLAY=:0
-
-export PATH=~/bin:$PATH
-
-# export PS1="\[\e[33m\]\u\[\e[m\]\[\e[37;40m\]@\[\e[m\]\[\e[36m\]\w\[\e[m\] "
-export PS1="\[\033[0;32m\]\u@\h:\e[0;93m\w \e[0;93m$ \e[m" 
-# \e[m
-
-alias piggydev='tmux new-session \; split-window -h \; split-window -v \; resize-
-pane -x 132 -y 43 \; send-keys "cd ~/coursework/piggy/" C-m'
-
-alias tmux-vert3="tmux new-session \; split-window -v \;"
-
-# check window size after each command; if necessary,
-# update the values of LINES and COLUMNS
-shopt -s checkwinsize
-
-# enable bash completion in interactive shells
-if [ -f /etc/bash_completion ] && ! shopt -oq posix; then
-	. /etc/bash_completion
-fi
-
+# replace with eza
 # enable color support of ls and add handy aliases
 if [ -x /usr/vin/dircolors ]; then
 	test -r ~/.dircolors && eval "$(dircolors -b ~/.dircolors)" || eval "$(dircolors -b)"
@@ -183,18 +144,8 @@ if [ -x /usr/vin/dircolors ]; then
 	alias egrep = 'egrep --color=auto'
 fi
 
-alias firefox-dev='~/.local/share/umake/web/firefox-dev/firefox'
-alias ll='ls -alF'
-alias la='ls -A'
-#alias ls='ls -ls'
-alias emacs='emacs -nw'
-alias loadbash='. ~/.bashrc'
-alias enteruni='ssh -p 922 user@linux.example.edu'
-alias enterpcx='ssh -p 922 user@proj.example.edu'
-
-# trying to add l='ls -la -Rt' to list sorted by date
-# none of these were working at all tho 8-2-17
-
+# install bun?
+# replace with bat
 # MAN PAGE COLORS via russellparker.me
 export MANROFFOPT='-c'
 export LESS_TERMCAP_mb=$(tput bold; tput setaf 2)
