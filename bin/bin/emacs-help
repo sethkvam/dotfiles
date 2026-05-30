@@ -1,0 +1,58 @@
+#!/usr/bin/env zsh
+
+cat <<'EOF'
+Emacs quick cheatsheet
+──────────────────────
+
+Files
+  C-x C-f     Open file
+  C-x C-s     Save file
+  C-x C-w     Save as
+  C-x C-c     Quit Emacs
+
+Movement
+  C-f         Forward one character
+  C-b         Backward one character
+  C-n         Next line
+  C-p         Previous line
+  M-f         Forward one word
+  M-b         Backward one word
+  C-a         Start of line
+  C-e         End of line
+  M-<         Start of buffer
+  M->         End of buffer
+
+Editing
+  C-d         Delete character
+  M-d         Delete word forward
+  C-k         Kill to end of line
+  C-y         Yank / paste
+  M-y         Cycle previous yanks
+  C-/         Undo
+  C-g         Cancel current command
+
+Search
+  C-s         Search forward
+  C-r         Search backward
+  M-%         Query replace
+
+Buffers & windows
+  C-x b       Switch buffer
+  C-x C-b     List buffers
+  C-x k       Kill buffer
+  C-x 2       Split window below
+  C-x 3       Split window right
+  C-x 1       Keep only current window
+  C-x 0       Close current window
+  C-x o       Move to other window
+
+Help
+  C-h k       Describe key
+  C-h f       Describe function
+  C-h v       Describe variable
+  C-h m       Describe current mode
+
+Notation
+  C-x = Control + x
+  M-x = Meta + x, usually Alt + x or Esc then x
+EOF

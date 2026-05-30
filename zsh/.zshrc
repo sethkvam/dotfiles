@@ -105,6 +105,8 @@ alias brewomz='shellupd && reloadzsh'
 alias cat='bat'
 alias man='batman'
 alias emacs='emacs --no-window-system'
+alias emacshelp='~/bin/emacs-help'
+
 alias tmux-vert3="tmux new-session \; split-window -v \;"
 # alias piggydev='tmux new-session \; split-window -h \; split-window -v \; resize-pane -x 132 -y 43 \; send-keys "cd ~/coursework/piggy/" C-m'
 #alias firefox-dev='~/.local/share/umake/web/firefox-dev/firefox'
@@ -115,6 +117,7 @@ alias la='ls -A'
 #alias loadbash='. ~/.bashrc'
 #alias enteruni='ssh -p 922 user@linux.example.edu'
 #alias enterpcx='ssh -p 922 user@proj.example.edu'
+
 
 # trying to add l='ls -la -Rt' to list sorted by date
 # none of these were working at all tho 8-2-17

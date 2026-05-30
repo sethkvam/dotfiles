@@ -7,3 +7,4 @@ stow --target="$HOME" ssh
 stow --target="$HOME" mise
 stow --target="$HOME" stow
 stow --target="$HOME" codex
+stow bin
