@@ -3,6 +3,5 @@ set -euo pipefail
 
 cd "$HOME/dotfiles"
 
-brew bundle dump --file=./Brewfile --force --describe
-
-git status
+rm ./../homebrew/Brewfile
+brew bundle dump --file=./../homebrew/Brewfile --force --describe
