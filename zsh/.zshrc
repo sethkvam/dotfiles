@@ -112,8 +112,10 @@ cd() {
   builtin cd "$@" && ls
 }
 
+alias sz= 'source ~/.zshrc'
 alias tmacs='tmux new-session \; split-window -v \; send-keys "emacshelp" C-m'
-
+alias gs='git status'
+alias gscp='gitscp'
 alias gitscp='git status && git add . && git commit -m "commit current" && git push'
 alias tmux-vert3="tmux new-session \; split-window -v \;"
 # alias piggydev='tmux new-session \; split-window -h \; split-window -v \; resize-pane -x 132 -y 43 \; send-keys "cd ~/coursework/piggy/" C-m'
