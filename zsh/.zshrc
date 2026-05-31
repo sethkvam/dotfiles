@@ -106,6 +106,7 @@ alias shellupd='brew update && brew upgrade && omz update'
 alias reloadzsh='omz reload && exec zsh'
 alias brewomz='shellupd && reloadzsh'
 alias sz= 'source ~/.zshrc'
+alias zs='sz'
 
 # open ls after cd
 cd() {
