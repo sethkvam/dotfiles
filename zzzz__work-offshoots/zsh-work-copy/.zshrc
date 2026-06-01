@@ -54,7 +54,8 @@ HIST_STAMPS="dd.mm.yyyy"
 # Custom plugins may be added to $ZSH_CUSTOM/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
-plugins=(git mise tmux eza alias-finder zsh-interactive-cd fzf)
+#plugins=(git mise tmux eza alias-finder zsh-interactive-cd fzf)
+plugins=(git mise tmux alias-finder zsh-interactive-cd)
 
 # tmux / Oh My Zsh integration
 # tmux autostart via Oh My Zsh tmux plugin
@@ -96,28 +97,32 @@ fi
 # alias zshconfig="mate ~/.zshrc"
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 ######################## END OMZ CONFIG ########################
-source <(fzf --zsh)
+#source <(fzf --zsh)
+
+#alias cat='bat'
+#alias man='batman'
 
 # reapply changes:
 alias shellupd='brew update && brew upgrade && omz update'
 alias reloadzsh='omz reload && exec zsh'
 alias brewomz='shellupd && reloadzsh'
-alias cat='bat'
-alias man='batman'
-alias emacs='emacs --no-window-system'
-alias tmux-vert3="tmux new-session \; split-window -v \;"
-# alias piggydev='tmux new-session \; split-window -h \; split-window -v \; resize-pane -x 132 -y 43 \; send-keys "cd ~/coursework/piggy/" C-m'
-#alias firefox-dev='~/.local/share/umake/web/firefox-dev/firefox'
-alias ll='ls -alF'
-alias la='ls -A'
-#alias ls='ls -ls'
-#alias emacs='emacs -nw'
-#alias loadbash='. ~/.bashrc'
-#alias enteruni='ssh -p 922 user@linux.example.edu'
-#alias enterpcx='ssh -p 922 user@proj.example.edu'
+alias sz= 'source ~/.zshrc'
+alias zs='sz'
 
-# trying to add l='ls -la -Rt' to list sorted by date
-# none of these were working at all tho 8-2-17
+# open ls after cd
+cd() {
+  builtin cd "$@" && ls
+}
+
+alias gs='git status'
+alias gscp='gitscp'
+alias gitscp='git status && git add . && git commit -m "commit current" && git push'
+
+alias emacs='emacs --no-window-system'
+alias emacshelp='~/bin/emacs-help'
+
+alias tmacs='tmux new-session \; split-window -v \; send-keys "emacshelp" C-m'
+alias tmux-v="tmux new-session \; split-window -v \;"
 
 # sfw: Socket Security (package/dependency safety)
 alias pnpm='sfw pnpm'
@@ -141,3 +146,12 @@ export PATH="$PATH:/Users/kvams/.lmstudio/bin"
 [[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 
 [[ -f "$HOME/.local/bin/env" ]] && . "$HOME/.local/bin/env"
+
+# alias piggydev='tmux new-session \; split-window -h \; split-window -v \; resize-pane -x 132 -y 43 \; send-keys "cd ~/coursework/piggy/" C-m'
+#alias firefox-dev='~/.local/share/umake/web/firefox-dev/firefox'
+#alias ll='ls -alF'
+#alias la='ls -A'
+#alias enteruni='ssh -p 922 user@linux.example.edu'
+#alias enterpcx='ssh -p 922 user@proj.example.edu'
+# trying to add l='ls -la -Rt' to list sorted by date
+# none of these were working at all tho 8-2-17
