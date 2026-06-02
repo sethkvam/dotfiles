@@ -1,9 +1,4 @@
-#stow --simulate --verbose --target="$HOME" zsh git tmux ssh npm mise
-stow --target="$HOME" zsh
-#stow --target="$HOME" git
-stow --target="$HOME" tmux
-stow --target="$HOME" npm
-#stow --target="$HOME" ssh
-stow --target="$HOME" mise
-stow --target="$HOME" stow
-#stow --target="$HOME" codex
+stow --verbose --target="$HOME" zsh-work-copy 
+stow --verbose --target="$HOME" codex-work-copy
+stow --verbose --target="$HOME" tmux-work-copy
+stow --verbose --target="$HOME" stow-work-copy
