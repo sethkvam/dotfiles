@@ -58,9 +58,9 @@ plugins=(git mise tmux eza alias-finder zsh-interactive-cd fzf)
 
 # tmux / Oh My Zsh integration
 # tmux autostart via Oh My Zsh tmux plugin
-ZSH_TMUX_AUTOSTART=true
-ZSH_TMUX_AUTOCONNECT=true
-ZSH_TMUX_AUTOSTART_ONCE=true
+#ZSH_TMUX_AUTOSTART=true
+#ZSH_TMUX_AUTOCONNECT=true
+#ZSH_TMUX_AUTOSTART_ONCE=true
 ZSH_TMUX_AUTOQUIT=false
 ZSH_TMUX_AUTOREFRESH=true
 ZSH_TMUX_FIXTERM=true
@@ -102,6 +102,7 @@ alias cat='bat'
 alias man='batman'
 
 # reapply changes:
+alias bupd='brewomz'
 alias shellupd='brew update && brew upgrade && omz update'
 alias reloadzsh='omz reload && exec zsh'
 alias brewomz='shellupd && reloadzsh'
