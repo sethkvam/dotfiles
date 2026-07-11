@@ -2,7 +2,6 @@ Interaction Behavior
 
 # Agent Rules
 
-Use exa to research up to date API docs and best practices.
 
 ## Communication
 

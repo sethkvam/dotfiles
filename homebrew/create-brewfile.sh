@@ -1,3 +1,3 @@
 #!/usr/bin/env bash
-rm Brewfile
-brew bundle dump --file=./Brewfile --force --describe
+rm $BREW_DIR/Brewfile
+brew bundle dump --file=$BREW_DIR/Brewfile --force

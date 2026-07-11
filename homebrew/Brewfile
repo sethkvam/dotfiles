@@ -1,29 +1,45 @@
 tap "docker/tap"
 tap "tw93/tap"
+# Static analysis and lint tool, for (ba)sh scripts
+brew "shellcheck"
+# Static checker for GitHub Actions workflow files
+brew "actionlint"
 # Clone of cat(1) with syntax highlighting and Git integration
 brew "bat"
 # Bash scripts that integrate bat with various command-line tools
 brew "bat-extras"
 # GNU File, Shell, and Text utilities
 brew "coreutils"
+# Pack, ship and run any application as a lightweight container
+brew "docker"
 # Run arbitrary commands when files change
 brew "entr"
 # Modern, maintained replacement for ls
 brew "eza"
 # Command-line fuzzy finder written in Go
 brew "fzf"
+# Syntax-highlighting pager for git and diff output
+brew "git-delta"
+# Quickly rewrite git repository history
+brew "git-filter-repo"
 # Lightweight and flexible command-line JSON processor
 brew "jq"
 # Polyglot runtime manager (asdf rust clone)
 brew "mise"
-# Package compiler and linker metadata toolkit
-brew "pkgconf"
+# Command-line interface for SQLite
+brew "sqlite"
 # Search tool like grep and The Silver Searcher
 brew "ripgrep"
+# AI coding agent, built for the terminal
+brew "opencode"
+# Package compiler and linker metadata toolkit
+brew "pkgconf"
+# Fast Git hook manager written in Rust, drop-in alternative to pre-commit
+brew "prek"
 # Rust toolchain installer
 brew "rustup"
-# Low-level access to audio, keyboard, mouse, joystick, and graphics
-brew "sdl2"
+# SDL2 compatibility layer that uses SDL3 behind the scenes
+brew "sdl2-compat"
 # 7-Zip is a file archiver with a high compression ratio
 brew "sevenzip"
 # Organize software neatly under a single directory tree (e.g. /usr/local)
@@ -32,6 +48,8 @@ brew "stow"
 brew "tmux"
 # JavaScript package manager
 brew "yarn"
+# Find security issues in GitHub Actions setups
+brew "zizmor"
 # OpenAI's coding agent that runs in your terminal
 cask "codex"
 # Text editor
@@ -45,12 +63,19 @@ cask "docker/tap/sbx"
 # Open-source code editor
 cask "visual-studio-code"
 vscode "github.vscode-github-actions"
+vscode "ms-azuretools.vscode-bicep"
 vscode "ms-azuretools.vscode-containers"
+vscode "ms-dotnettools.vscode-dotnet-runtime"
 vscode "ms-python.debugpy"
 vscode "ms-python.python"
 vscode "ms-python.vscode-pylance"
 vscode "ms-python.vscode-python-envs"
 vscode "ms-vscode-remote.remote-containers"
+vscode "ms-vscode.cmake-tools"
+vscode "ms-vscode.cpp-devtools"
+vscode "ms-vscode.cpptools"
+vscode "ms-vscode.cpptools-extension-pack"
+vscode "ms-vscode.cpptools-themes"
 npm "corepack"
 npm "prettier"
 npm "sfw"
