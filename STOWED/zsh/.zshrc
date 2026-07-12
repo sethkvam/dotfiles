@@ -118,12 +118,6 @@ alias gs='git status'
 alias gscp='gitscp'
 alias gitscp='git status && git add . && git commit -m "commit current" && git push'
 
-alias emacs='emacs --no-window-system'
-alias emacshelp='~/bin/emacs-help'
-
-alias tmacs='tmux new-session \; split-window -v \; send-keys "emacshelp" C-m'
-alias tmux-v="tmux new-session \; split-window -v \;"
-
 # sfw: Socket Security (package/dependency safety)
 alias pnpm='sfw pnpm'
 alias npm='sfw npm'
@@ -142,12 +136,13 @@ fi
 export PATH="$PATH:/Users/kvams/.lmstudio/bin"
 # End of LM Studio CLI section
 
-# Local machine-specific config; not committed
-[[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
+[[ -f "$HOME/.zshrc.emacs" ]] && source "$HOME/.zshrc.emacs"
+[[ -f "$HOME/.zshrc.tmux" ]] && source "$HOME/.zshrc.tmux"
 
+# Local machine-specific config; (mindful of committing)
+[[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 [[ -f "$HOME/.local/bin/env" ]] && . "$HOME/.local/bin/env"
 
-# alias piggydev='tmux new-session \; split-window -h \; split-window -v \; resize-pane -x 132 -y 43 \; send-keys "cd ~/coursework/piggy/" C-m'
 #alias firefox-dev='~/.local/share/umake/web/firefox-dev/firefox'
 #alias ll='ls -alF'
 #alias la='ls -A'
