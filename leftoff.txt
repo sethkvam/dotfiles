@@ -1,2 +1,6 @@
 about to stow zsh (unstowing first then moving to STOWED)
 looks like .oh-* inside of zsh doesn't get symlinked. confirm subdirs don't? how to handle
+
+
+inside of .cpdex. is that readme stowed? removed localignore, but it wasnt there
+see chatgpt chat
