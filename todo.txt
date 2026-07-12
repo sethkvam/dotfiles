@@ -1,0 +1,6 @@
+add more to ssh - yubikeys?
+anything beyond config which should be stowed in ssh also?
+
+
+
+exlclude all todo.txt~ working files (~) from stow?
