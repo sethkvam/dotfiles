@@ -4,3 +4,9 @@ anything beyond config which should be stowed in ssh also?
 
 
 exlclude all todo.txt~ working files (~) from stow?
+
+
+makefile:
+stow zsh
+reload
+stow everything else loop

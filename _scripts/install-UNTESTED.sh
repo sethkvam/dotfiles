@@ -14,13 +14,13 @@ fi
 
 echo "Stowing dotfiles..."
 DOTFILES_DIR="${DOTFILES_DIR:-$HOME/dotfiles}"
-cd "$DOTFILES_DIR"/STOWED
 chmod +x stowfile.sh
 ./stowfile.sh
 cd "$DOTFILES_DIR"
 
 echo "Installing Homebrew packages..."
-brew bundle install --file="$DOTFILES_DIR/homebrew/Brewfile"
+chmod+x install-brewfile.sh
+./install-brewfile.sh
 
 echo "Installing oh-my-zsh..."
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"

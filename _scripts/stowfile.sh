@@ -3,6 +3,8 @@
 # stow tmux emacs zsh git ssh npm mise codex
 
 # cd ~/.dotfiles/STOWED #FROM INSIDE OF /STOWED
+cd $STOW_DIR
+
 stow --target="$HOME" --verbose stow
 stow --target="$HOME" --verbose tmux
 stow --target="$HOME" --verbose emacs
@@ -14,3 +16,4 @@ stow --target="$HOME" --verbose mise
 stow --target="$HOME" --verbose codex
 
 reloadzsh
+bupd
