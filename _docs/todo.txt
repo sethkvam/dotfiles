@@ -10,3 +10,6 @@ makefile:
 stow zsh
 reload
 stow everything else loop
+
+hardening / EC2/ hetzner
+blender mcp + computer use

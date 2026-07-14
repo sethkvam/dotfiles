@@ -3,7 +3,7 @@
 #stow --simulate --verbose --target="$HOME" zsh git tmux ssh npm mise
 # --simulate
 
-# stow tmux emacs zsh git ssh npm mise codex opencode
+# stow tmux emacs zsh git ssh npm mise codex opencode agents
 
 # cd ~/.dotfiles/STOWED #FROM INSIDE OF /STOWED
 cd $STOW_DIR
@@ -18,6 +18,7 @@ stow --target="$HOME" --verbose npm
 stow --target="$HOME" --verbose mise
 stow --target="$HOME" --verbose codex
 stow --target="$HOME" --verbose opencode
+stow --target="$HOME" --verbose agents
 
 reloadzsh
 bupd
