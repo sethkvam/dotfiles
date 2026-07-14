@@ -14,13 +14,13 @@ fi
 
 echo "Stowing dotfiles..."
 DOTFILES_DIR="${DOTFILES_DIR:-$HOME/dotfiles}"
-#cd "$DOTFILES_DIR"
-cd _scripts
+cd "$DOTFILES_DIR"/STOWED
 chmod +x stowfile.sh
 ./stowfile.sh
+cd "$DOTFILES_DIR"
 
 echo "Installing Homebrew packages..."
-brew bundle install --file="$DOTFILES_DIR/Brewfile"
+brew bundle install --file="$DOTFILES_DIR/homebrew/Brewfile"
 
 echo "Installing oh-my-zsh..."
 sh -c "$(curl -fsSL https://raw.githubusercontent.com/ohmyzsh/ohmyzsh/master/tools/install.sh)"
@@ -30,15 +30,12 @@ mkdir TODO_LOCAL
 touch TODO_LOCAL/.gitconfig.local
 touch TODO_LOCAL/.zshrc.local
 
-
-
 # install global npm packages (sfw)
-if command -v npm >/dev/null 2>&1 && [[ -f "$DOTFILES_DIR/npm/global-packages.txt" ]]; then
+if command -v npm >/dev/null 2>&1 && [[ -f "$DOTFILES_DIR/STOWED/npm/global-packages.txt" ]]; then
   while read -r package; do
     [[ -z "$package" || "$package" =~ ^# ]] && continue
     npm install -g "$package"
-  done < "$DOTFILES_DIR/npm/global-packages.txt"
+  done < "$DOTFILES_DIR/STOWED/npm/global-packages.txt"
 fi
-
 
 echo "Done."
