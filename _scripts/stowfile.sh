@@ -16,6 +16,7 @@ stow --target="$HOME" --verbose git
 stow --target="$HOME" --verbose ssh
 stow --target="$HOME" --verbose npm
 stow --target="$HOME" --verbose mise
+stow --target="$HOME" --verbose uv
 stow --target="$HOME" --verbose codex
 stow --target="$HOME" --verbose opencode
 stow --target="$HOME" --verbose agents

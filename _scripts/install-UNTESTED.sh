@@ -39,3 +39,5 @@ if command -v npm >/dev/null 2>&1 && [[ -f "$DOTFILES_DIR/STOWED/npm/global-pack
 fi
 
 echo "Done."
+
+# TODO ./uv-install.sh

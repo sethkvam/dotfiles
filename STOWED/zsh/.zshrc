@@ -127,11 +127,6 @@ alias pip='sfw uv pip' 	# Python
 alias uv='sfw uv' 		# Python
 alias cargo='sfw cargo' # Rust
 
-# mise
-if command -v mise >/dev/null 2>&1; then
-  eval "$(mise activate zsh)"
-fi
-
 # Added by LM Studio CLI (lms)
 export PATH="$PATH:/Users/kvams/.lmstudio/bin"
 # End of LM Studio CLI section
@@ -150,3 +145,8 @@ export PATH="$PATH:/Users/kvams/.lmstudio/bin"
 #alias enterpcx='ssh -p 922 user@proj.example.edu'
 # trying to add l='ls -la -Rt' to list sorted by date
 # none of these were working at all tho 8-2-17
+
+# mise
+if command -v mise >/dev/null 2>&1; then
+  eval "$(mise activate zsh)"
+fi

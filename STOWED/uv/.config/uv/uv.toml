@@ -1,0 +1,4 @@
+# Python runtimes are provided by mise. Let uv create and manage project and
+# tool environments, but do not let it download a separate Python runtime.
+python-preference = "only-system"
+python-downloads = "never"
