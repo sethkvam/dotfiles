@@ -14,7 +14,8 @@ fi
 
 echo "Stowing dotfiles..."
 DOTFILES_DIR="${DOTFILES_DIR:-$HOME/dotfiles}"
-cd "$DOTFILES_DIR"
+#cd "$DOTFILES_DIR"
+cd _scripts
 chmod +x stowfile.sh
 ./stowfile.sh
 
