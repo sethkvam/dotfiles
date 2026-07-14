@@ -1,6 +1,11 @@
 *.local
-.zshrc.local
-.gitconfig.local
+#.zshrc.local
+#.gitconfig.local
+!.gitconfig.local.personal
+!.gitconfig.local.work
+!.gitconfig.local.example
+.gitconfig.personal
+.gitconfig.work
 .env
 .DS_Store
 .ssh/id_*

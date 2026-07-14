@@ -1,0 +1,8 @@
+# Copy this to ~/.gitconfig.local. It is deliberately ignored so author emails
+# never enter the dotfiles repository.
+
+[include]
+    path = ~/.gitconfig.personal
+
+# [includeIf "gitdir:~/work/"]
+#     path = ~/.gitconfig.work

@@ -1,5 +1,3 @@
-[user]
-	name = Seth K
 [include]
     path = ~/.gitconfig.local
 [init]
@@ -16,11 +14,12 @@
 	required = true
 	clean = git-lfs clean -- %f
 
-# delta package (brew)
+# Use Delta when it is installed; otherwise retain Git's normal pager and
+# interactive diff behavior. This keeps the config usable on fresh machines.
 [core]
-    pager = delta
+    pager = command -v delta >/dev/null 2>&1 && exec delta || exec less -FRX
 [interactive]
-    diffFilter = delta --color-only
+    diffFilter = command -v delta >/dev/null 2>&1 && exec delta --color-only || cat
 [delta]
     navigate = true  # use n and N to move between diff sections
     dark = true      # or light = true, or omit for auto-detection
