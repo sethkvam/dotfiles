@@ -1,0 +1,462 @@
+# Hetzner VPS Cloud Agentic Coding Plan
+
+## Outcome
+
+Bring a newly provisioned Hetzner Ubuntu VPS from first contact to a secure,
+rebuildable coding host where an AI coding agent can work as an unprivileged
+user in one repository worktree at a time.
+
+The target is an **interactive development host**, not a public application
+server and not an unattended general-purpose agent service. No web IDE,
+notebook, database, or development port is exposed to the public internet.
+
+## Working assumptions
+
+- Ubuntu 24.04 LTS or 26.04 LTS. Keep an already-provisioned supported LTS
+  rather than doing a release upgrade during bootstrap. If the server was
+  provisioned with a non-LTS release, rebuild it now rather than carrying that
+  choice forward.
+- One human administrator and one non-administrative coding identity.
+- SSH key authentication is available or can be added in the Hetzner console.
+- Source code is in Git; the VPS is replaceable compute, not the only copy.
+- Private network access will use standard SSH over Tailscale. Tailscale SSH is
+  a separate feature and is not required by this plan.
+- Codex CLI is the initial agent, but the operating-system boundaries are
+  intentionally agent-neutral.
+- No production credentials, production network routes, or personal master
+  SSH keys will be copied to the host.
+
+If any of these assumptions is wrong, resolve it before the affected phase;
+the rest of the plan still stands.
+
+## Isolation model
+
+| Boundary | Default | Purpose |
+| --- | --- | --- |
+| Provider | Dedicated Hetzner project, Cloud Firewall, backups | Keep the coding host away from production infrastructure |
+| Access | Tailscale plus public-key SSH | Remove public SSH after private access is proven |
+| Identity | `admin` with sudo; `coder` without sudo | Keep the agent away from host administration |
+| Agent | Workspace-write sandbox with approvals | Limit routine writes and network use |
+| Task | One Git worktree per task | Make concurrent work reviewable and disposable |
+| Untrusted code | Rootless container or separate disposable VPS | A worktree is organization, not a security boundary |
+| Credentials | Per-service, least-privilege, revocable credentials | Bound the damage if the coding account is compromised |
+| Recovery | Git remote, Hetzner backup, clean-baseline snapshot, runbook | Make rebuild preferable to heroic repair |
+
+The key design decision is to run the agent as `coder`, which has no sudo and
+no access to the administrator's home directory. Containers add a stronger
+boundary for builds or unknown repositories, but they do not replace this OS
+account separation.
+
+## Phase 0 - Record facts and establish recovery
+
+Do this in the Hetzner console before the first SSH session.
+
+- Record the server ID, name, location, architecture, Ubuntu image, public IPv4
+  and IPv6 addresses, and the SSH public key attached at provisioning.
+- Confirm the browser console and Rescue System are available. These are the
+  lockout recovery paths.
+- Put the VPS in a Hetzner project that contains no production servers or
+  credentials.
+- Enable server deletion protection.
+- Attach a Cloud Firewall with:
+  - inbound TCP 22 only from the current trusted public IP/CIDR;
+  - no other inbound rules;
+  - outbound allowed during bootstrap.
+- Enable Hetzner backups before putting unique state on the machine. Remember
+  that these backups are tied to the server and exclude attached Volumes.
+- Do not take a snapshot of the untouched image; rebuilding from the same image
+  is simpler. Take the first snapshot after hardening and validation.
+
+Gate:
+
+- The selected Ubuntu version is supported.
+- The attached SSH key fingerprint is known.
+- Browser-console or rescue access is confirmed.
+- Only SSH is reachable, and only from the expected source.
+
+## Phase 1 - Verify the host, patch it, and create identities
+
+Keep the initial root session open throughout this phase. Use a second terminal
+for every login test.
+
+1. Use the Hetzner browser console to display the server's ED25519 SSH host-key
+   fingerprint. Compare that with the key seen by the local SSH client before
+   accepting it.
+2. Log in using the provisioned method. Do not continue if the hostname, image,
+   addresses, or host key differ from the Phase 0 record.
+3. Inspect before changing anything:
+   - OS release and kernel;
+   - disks and mounts;
+   - listening sockets;
+   - failed systemd units;
+   - current SSH effective configuration;
+   - pending upgrades.
+4. Apply package and security updates, then reboot if required. Re-check the
+   host key and reconnect before continuing.
+5. Set a stable hostname and UTC timezone.
+6. Create two accounts:
+   - `admin`: member of `sudo`, used only for host maintenance;
+   - `coder`: not in `sudo`, used for Git, builds, editors, and agents.
+7. Install the authorized public key separately for each account. Keep each
+   home directory private and each `.ssh` directory/file at the normal strict
+   permissions.
+8. From the second terminal, prove both key logins work and prove `coder` cannot
+   use sudo.
+
+Do not install a desktop environment or expose a web administration panel.
+
+Gate:
+
+- `admin` can log in with a key and can sudo after human authentication.
+- `coder` can log in with a key and cannot sudo.
+- Package state is current, no failed units remain, and reboot recovery works.
+- The original root session remains open.
+
+Rollback: use the still-open root session to correct users or keys. If that is
+lost, use the Hetzner console or Rescue System rather than weakening SSH.
+
+## Phase 2 - Harden SSH without locking yourself out
+
+Use an early-numbered file such as
+`/etc/ssh/sshd_config.d/00-agent-host-hardening.conf` instead of rewriting the
+distribution file. OpenSSH generally uses the first value it encounters, so
+inspect cloud-init and other snippets before choosing the name. The intended
+policy is:
+
+```text
+PubkeyAuthentication yes
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+AllowUsers admin coder
+X11Forwarding no
+AllowAgentForwarding no
+GatewayPorts no
+PermitTunnel no
+```
+
+Leave normal local port forwarding enabled because Remote SSH tooling relies on
+it; `GatewayPorts no` prevents forwarded listeners from becoming externally
+reachable by default. Do not change the SSH port: source restriction and keys
+provide the useful protection, while a nonstandard port adds operational risk.
+
+For every SSH change:
+
+1. Validate syntax with `sshd -t`.
+2. Inspect the effective configuration with `sshd -T`.
+3. Reload, not stop, the SSH service.
+4. Test `admin` and `coder` from fresh terminals.
+5. Only then close the original root session.
+
+Gate:
+
+- Root, password, and keyboard-interactive SSH authentication fail.
+- Both named users still work with keys.
+- SSH is not listening on an unexpected address or port.
+- Agent forwarding is unavailable on the VPS.
+
+## Phase 3 - Move administration onto a private access plane
+
+1. Install Tailscale from its signed Ubuntu package repository.
+2. Enroll the server in a dedicated or appropriately tagged tailnet identity.
+3. Test ordinary OpenSSH to the Tailscale address as both `admin` and `coder`.
+4. Configure UFW to deny inbound traffic by default, allow outbound traffic,
+   and allow SSH on `tailscale0`.
+5. Validate UFW rules before enabling it, then test again from a new terminal.
+6. Remove the temporary public TCP 22 rule from the Hetzner Cloud Firewall.
+7. Confirm public-address SSH fails while Tailscale-address SSH succeeds.
+
+If Tailscale is not desired, retain public SSH but constrain TCP 22 in both
+Hetzner Cloud Firewall and UFW to a trusted source CIDR. Revisit the rule any
+time the trusted public IP changes.
+
+Do not install Docker in this phase. Docker's host networking and firewall
+behavior deserves a separate validation step; publishing a container port must
+never be treated as equivalent to an ordinary UFW allow rule.
+
+Tailscale can normally establish connectivity through outbound connections and
+fall back to its relay network. Do not open an inbound UDP port preemptively;
+measure with `tailscale netcheck` and add a narrowly documented rule only if it
+is useful.
+
+Gate:
+
+- No TCP service is reachable on the VPS public addresses. Any optional
+  Tailscale UDP transport rule is explicit and documented.
+- SSH works over Tailscale after a client reconnect and after a VPS reboot.
+- The browser console remains available as the out-of-band recovery path.
+
+Rollback: temporarily restore source-restricted public SSH in the Hetzner
+firewall from the provider console. Cloud Firewall changes apply to new
+connections, so use a new SSH session for the test. Do not add a global
+`0.0.0.0/0` SSH rule.
+
+## Phase 4 - Establish the minimal host baseline
+
+Install only host-level tools that are useful across repositories:
+
+- `git`, `git-lfs`, `curl`, CA certificates, `jq`, `ripgrep`, `fzf`, `tmux`,
+  `unzip`, compilers/build essentials, and the firewall/update packages;
+- language runtimes and managers only when the first repository requires them.
+
+Configure:
+
+- unattended security updates using Ubuntu's supported mechanism;
+- a predictable maintenance window and reboot check;
+- time synchronization;
+- Git identity in an untracked, machine-local file;
+- Git's global ignore path using `$HOME`, not a macOS absolute path;
+- a private `~/src` for canonical clones and `~/worktrees` for task work;
+- `umask 077` for credentials and sensitive agent state where compatible.
+
+After this gate passes, shut the VPS down cleanly and take the protected
+clean-baseline snapshot. Do this before installing or authenticating the agent
+so the snapshot contains no agent or Git access token.
+
+Do not run this repo's `_scripts/install-UNTESTED.sh`, Homebrew bundle, or bulk
+Stow script on Ubuntu. The current checkout contains macOS-only Homebrew,
+`UseKeychain`, `/Applications`, `/Users/kvams`, LM Studio, desktop notification,
+and plugin paths. Importing it wholesale would create a fragile hybrid setup.
+
+Gate:
+
+- A fresh login has a clean PATH and no shell startup errors.
+- Git can clone a public test repository without credentials.
+- `coder` can build a small test project but cannot write outside its home,
+  shared temporary locations, and explicitly allowed workspaces.
+- Automatic update configuration parses cleanly and reports the expected
+  security origins.
+
+## Phase 5 - Install and constrain the coding agent
+
+Install the native Codex CLI as `coder` using the current official Linux
+installer. Node.js is not a Codex runtime prerequisite. Do not install Codex
+with sudo, reuse the macOS Desktop binary, or copy the current generated
+`~/.codex` tree.
+
+Create a minimal Linux-specific configuration rather than copying the current
+file. Start with these behavioral defaults:
+
+```toml
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+
+[sandbox_workspace_write]
+network_access = false
+```
+
+Keep the initial configuration deliberately small:
+
+- no absolute local Mac paths;
+- no desktop notification helper;
+- no Desktop-only plugins or MCP servers;
+- no inherited API keys or cloud credentials;
+- no pre-trusted project entries;
+- no bypass/dangerously-unrestricted mode;
+- no background daemon or automatic startup.
+
+For a headless host, try the documented `codex login --device-auth` flow first.
+It is a beta flow and may need to be enabled in personal or workspace security
+settings; the companion research document records the supported fallbacks.
+Treat Codex auth state as a credential: keep the directory private, never
+commit it or put it in a reusable image, and know how to revoke the session
+before proceeding.
+
+First agent test:
+
+1. Create a disposable Git repository under `~/worktrees/smoke-test`.
+2. Ask the agent to inspect it without changing files.
+3. Ask it to create one file and run one local test.
+4. Confirm an out-of-workspace write is blocked.
+5. Confirm a network-dependent command requires approval or fails in the
+   sandbox.
+6. Review the full diff, then delete the disposable repository manually.
+
+Gate:
+
+- Codex starts as `coder` without config warnings.
+- It can read and write only the intended workspace during the smoke test.
+- It cannot sudo or silently use host/cloud credentials.
+- The user can revoke agent authentication and reproduce login.
+
+## Phase 6 - Set up Git access without handing the agent a master key
+
+Choose access per repository:
+
+- Public repositories: anonymous clone; no credential.
+- Private read-only work: repository-scoped read credential or deploy key.
+- Branch/PR publishing: a separate fine-grained credential limited to the
+  needed repositories and permissions.
+
+Avoid SSH-agent forwarding as the default. Any process running as `coder`
+during a forwarded session can request signatures from the forwarded agent.
+Never copy the workstation's general-purpose private key to the VPS.
+
+Use a two-step publishing workflow:
+
+1. The agent prepares changes, tests, and a proposed commit/PR message.
+2. The human reviews the diff and explicitly authorizes commit/push/PR actions.
+
+For higher assurance, keep the VPS credential read-only and perform the final
+push from the workstation after pulling or transferring the reviewed branch.
+
+Gate:
+
+- Credential scope and revocation procedure are documented.
+- The agent can fetch only the intended private repositories.
+- A push to an unapproved repository or protected branch fails.
+- No credential appears in shell history, repository files, process arguments,
+  or agent instructions.
+
+## Phase 7 - Add per-task and untrusted-code isolation
+
+Use Git worktrees for normal parallel tasks:
+
+```text
+~/src/example                 canonical clone and shared Git objects
+~/worktrees/example/task-a    agent workspace A
+~/worktrees/example/task-b    agent workspace B
+```
+
+One agent owns one worktree. Before deleting a worktree, verify its branch,
+status, untracked files, and remote state.
+
+For unknown repositories, dependency installers, or code that starts services,
+add a stronger boundary:
+
+- preferred: a rootless container with only that worktree bind-mounted;
+- stronger: a separate disposable VPS when kernel or container escape risk is
+  material;
+- never add `coder` to the rootful `docker` group, which is effectively root;
+- bind development services to loopback or the Tailscale interface only;
+- publish no container port until public-address scanning confirms it remains
+  closed;
+- mount only the selected worktree, not all of `$HOME`, `.ssh`, or agent auth;
+- use ephemeral package caches unless persistence is intentionally required.
+
+Validate the chosen agent inside the container before making containers the
+default: nested sandbox mechanisms, filesystem ownership, terminal behavior,
+and authentication can differ from the host.
+
+Gate:
+
+- An isolated task cannot read another task's workspace or host credentials.
+- Deleting the container leaves the Git worktree intact and reviewable.
+- Published test services are reachable only through an SSH tunnel or
+  Tailscale, never through the public interface.
+
+## Phase 8 - Make the dotfiles Linux-aware
+
+Do this as a separate reviewed change after the minimal VPS works.
+
+1. Split shared terminal behavior from OS-specific behavior.
+2. Add explicit Linux packages/profiles instead of teaching the Mac installer
+   to guess silently.
+3. Keep machine-local identity and credentials in ignored `.local` files.
+4. Create real `~/.codex` and `~/.agents/skills` directories before Stowing so
+   runtime directories are not accidentally folded into repo symlinks.
+5. Version only authored configuration and instructions. Keep Codex databases,
+   sessions, logs, caches, auth state, downloaded plugins, and other runtime
+   state local.
+6. Generate or curate a Linux Codex config containing only portable keys.
+7. Add a temporary-home Stow simulation and a Linux shell-startup test.
+
+Potential package shape:
+
+```text
+STOWED/zsh-common/
+STOWED/zsh-linux/
+STOWED/git-common/
+STOWED/git-linux/
+STOWED/agents-common/
+STOWED/agents-linux/
+```
+
+The exact split should follow Stow's real conflict behavior; do not rename the
+current packages until a temporary-home simulation proves the migration.
+
+Gate:
+
+- The simulated Linux home gets leaf links, not links for whole runtime dirs.
+- `zsh -lic exit`, Git config parsing, and Codex strict config validation pass.
+- No `/Users`, `/Applications`, Homebrew, `UseKeychain`, Mac app, secret, or
+  generated runtime path appears in the Linux result.
+- The existing macOS setup still validates.
+
+## Phase 9 - Recovery, monitoring, and reproducibility
+
+- Take a labeled, deletion-protected snapshot only after the hardened baseline
+  passes its gates. Shut down first for disk consistency, and create it before
+  agent/Git authentication.
+- Keep Hetzner backups enabled for accidental state loss, but treat Git and an
+  external secrets record as the authoritative recovery sources. Hetzner keeps
+  seven daily backup slots, deletes them with the server, and excludes attached
+  Volumes. Snapshots survive source-server deletion but also exclude Volumes.
+- Whole-server backups created after authentication contain the credential
+  state present on disk. Protect backup access, and revoke/reissue credentials
+  after restoring an older backup or before sharing an image for diagnosis.
+- Back up any attached Volume and unpushed work through an independent path.
+- Configure disk-usage and availability alerts; coding agents can fill disks
+  quickly with repositories, dependency caches, containers, and logs.
+- Review authentication logs, failed services, pending updates, open sockets,
+  UFW rules, and Hetzner firewall rules on a regular schedule.
+- Add resource ceilings for unattended experiments: task timeout, disk budget,
+  memory/CPU limits, and a maximum spend or server-size boundary.
+- Turn the validated manual procedure into idempotent cloud-init or Ansible.
+- Rebuild a second disposable VPS from that automation and run the same smoke
+  tests. Only then call the host reproducible.
+
+Rebuild drill:
+
+1. Revoke the old agent and Git credentials.
+2. Provision a fresh server from the recorded Ubuntu image.
+3. Apply firewall and access bootstrap.
+4. Run the automated baseline.
+5. Restore only repositories and curated configuration.
+6. Re-authenticate with newly issued credentials.
+7. Validate, then delete the old host and its snapshots/backups according to
+   the retention policy.
+
+## Tonight's stopping point
+
+A safe first-night milestone is the end of Phase 5:
+
+- patched Ubuntu host;
+- tested `admin` and non-sudo `coder` users;
+- key-only SSH over Tailscale;
+- no public listening services;
+- minimal CLI tools;
+- Codex installed with approvals and workspace-write sandboxing;
+- disposable local smoke test passed;
+- backups enabled and one pre-credential clean-baseline snapshot taken.
+
+Stop there. Private-repository write credentials, rootless containers, dotfiles
+porting, unattended agents, and automation are separate changes with separate
+failure modes.
+
+## Final acceptance checklist
+
+- [ ] Provider console/rescue access is known and tested.
+- [ ] Ubuntu is supported, updated, and reboot-tested.
+- [ ] `admin` has sudo; `coder` does not.
+- [ ] Root/password/keyboard-interactive SSH logins are disabled.
+- [ ] Public-address scans show no reachable TCP services.
+- [ ] Tailscale SSH access survives reconnect and reboot.
+- [ ] Host and cloud firewall rules match the recorded policy.
+- [ ] Automatic security updates are enabled and observable.
+- [ ] Agent runs only as `coder`, in workspace-write mode, with approvals.
+- [ ] Agent network access is off by default.
+- [ ] No production or general-purpose credentials exist on the VPS.
+- [ ] Git credentials are repository-scoped and revocable.
+- [ ] One task maps to one worktree.
+- [ ] Untrusted code uses a container or disposable VPS.
+- [ ] No Docker/container port is publicly reachable.
+- [ ] The clean snapshot predates agent and Git authentication.
+- [ ] Backup, snapshot, credential revocation, and rebuild procedures are
+      documented and tested.
+- [ ] Linux dotfiles are validated independently from the existing macOS setup.
+
+## Sources
+
+Primary-source research and links are maintained in the companion document:
+`_docs/hetzner-vps-agent-coding-research.md`.
