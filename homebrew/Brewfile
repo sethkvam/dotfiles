@@ -22,6 +22,8 @@ brew "fzf"
 brew "git-delta"
 # Quickly rewrite git repository history
 brew "git-filter-repo"
+# Agent multiplexer that lives in your terminal
+brew "herdr"
 # Lightweight and flexible command-line JSON processor
 brew "jq"
 # Polyglot runtime manager (asdf rust clone)
@@ -56,8 +58,7 @@ cask "codex"
 cask "emacs-app"
 # Terminal emulator that uses platform-native UI and GPU acceleration
 cask "ghostty"
-# A fast, out-of-the-box terminal built for AI coding
-cask "tw93/tap/kakuku"
+cask "kakuku"
 # Build, run, and govern agents across the software development lifecycle
 cask "docker/tap/sbx"
 # Open-source code editor
@@ -76,6 +77,7 @@ vscode "ms-vscode.cpp-devtools"
 vscode "ms-vscode.cpptools"
 vscode "ms-vscode.cpptools-extension-pack"
 vscode "ms-vscode.cpptools-themes"
+vscode "ms-vscode.makefile-tools"
 npm "corepack"
 npm "prettier"
 npm "sfw"
