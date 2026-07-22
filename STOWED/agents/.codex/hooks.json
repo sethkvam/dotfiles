@@ -1,12 +1,79 @@
 {
-  "hooks": {
-    "PreToolUse": [
+  "hooks" : {
+    "PermissionRequest" : [
       {
-        "matcher": "^Bash$",
-        "hooks": [
+        "hooks" : [
           {
-            "type": "command",
-            "command": "$HOME/.local/share/bash-guard/bash-guard.sh"
+            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
+            "timeout" : 7200,
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "PostToolUse" : [
+      {
+        "hooks" : [
+          {
+            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ],
+        "matcher" : ""
+      }
+    ],
+    "PreToolUse" : [
+      {
+        "hooks" : [
+          {
+            "command" : "$HOME\/.local\/share\/bash-guard\/bash-guard.sh",
+            "type" : "command"
+          }
+        ],
+        "matcher" : "^Bash$"
+      }
+    ],
+    "SessionStart" : [
+      {
+        "hooks" : [
+          {
+            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "Stop" : [
+      {
+        "hooks" : [
+          {
+            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "SubagentStop" : [
+      {
+        "hooks" : [
+          {
+            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit" : [
+      {
+        "hooks" : [
+          {
+            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
+            "timeout" : 5,
+            "type" : "command"
           }
         ]
       }
