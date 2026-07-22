@@ -695,3 +695,68 @@ Remove the operating-guide file. This changes documentation only.
 Remove the `RM_RE` denial and remove `trash` from file-operation path checking,
 then restore the two original `rm`-allowed fixtures. This rollback restores
 irreversible agent deletion and is not recommended.
+
+## Action 17 — Final integrated verification
+
+- **Approved:** 2026-07-21, when the user approved the optional final
+  verification action.
+- **Performed:** 2026-07-21 19:02:27 -0700 (PDT).
+- **Verified commit:** `ed09d87d9149779823e96b98a0e241388b7edd2d`
+  (`hardening`), which matched `origin/master` with a clean starting tree.
+- **Runtime changes:** none. Verification was read-only; this log entry is the
+  only resulting repository change.
+
+### Verification performed
+
+1. Validated `hooks.json` with `jq empty` and asserted that the global Bash
+   `PreToolUse` handler points to the Stow-managed guard and displays
+   `Checking command safety`.
+2. Ran Bash syntax validation and ShellCheck on the guard and its test harness.
+3. Ran the complete Bash-guard suite: **51/51 passed**.
+4. Loaded all 35 portable `prefix_rule` declarations and their embedded
+   `match`/`not_match` fixtures through `codex execpolicy check`.
+5. Rechecked representative integrated decisions:
+   - force push: `forbidden`;
+   - ordinary push: `prompt`;
+   - read-only Git status: no match;
+   - Docker run with the machine-local allow rules also loaded: `prompt`;
+   - force push with both rule files loaded: `forbidden`.
+6. Ran a live-home Stow simulation. It exited `0`, proposed no changes, and
+   reported every existing `agents` package link as already correct.
+7. Confirmed the live config, hooks, hardening-rule leaf link, and Bash-guard
+   directory resolve to their tracked repository files. Confirmed
+   `~/.codex/rules` remains a real directory and the guard remains executable.
+8. Ran `codex --strict-config doctor --json`. Strict configuration loading,
+   Git discovery, ripgrep discovery, restricted filesystem/network sandboxing,
+   on-request approval, state-database integrity, and rollout/database parity
+   all reported `ok`.
+9. Inspected environment variable names only. No inherited name matched
+   `KEY`, `SECRET`, `TOKEN`, or `PASSWORD`; no values were logged. The three
+   explicitly configured browser-integration variable names remain present and
+   contain no credential material.
+10. Confirmed the portable config, hooks, rule, guard, and guard-test files are
+    tracked. Reviewed the verified commit and found no generated Codex runtime
+    state. `git diff --check` and `git diff --cached --check` passed.
+
+### Doctor qualification
+
+Doctor exited `1` overall because required provider reachability is unavailable
+inside the deliberately network-restricted verification sandbox and because
+the noninteractive tool process reports `TERM=dumb`. It also reported optional
+MCP, WebSocket, and update-check reachability warnings for the same restricted
+environment. These findings do not indicate a configuration-load, sandbox,
+tool-discovery, or state-integrity failure and required no remediation.
+
+### Waiver retained
+
+The previously waived temporary-home Stow integration test remains waived.
+This action repeated only the non-mutating live-home Stow simulation and did
+not create a disposable home or alter live links.
+
+### Reproduction
+
+From the repository root, follow the validation commands in the operating
+guide's fresh-machine procedure. Treat a nonzero Doctor exit by individual
+check: require `config.load`, `git.environment`, `runtime.search`,
+`sandbox.helpers`, and state integrity to pass; separately evaluate network and
+terminal findings in the environment where Doctor was run.
