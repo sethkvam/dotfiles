@@ -1,9 +1,9 @@
 *.local
 # Keep this one portable script; its `.local` parent is otherwise ignored.
-!STOWED/local/.local/
-!STOWED/local/.local/share/
-!STOWED/local/.local/share/bash-guard/
-!STOWED/local/.local/share/bash-guard/bash-guard.sh
+!STOWED/agents/.local/
+!STOWED/agents/.local/share/
+!STOWED/agents/.local/share/bash-guard/
+!STOWED/agents/.local/share/bash-guard/bash-guard.sh
 #.zshrc.local
 #.gitconfig.local
 !.gitconfig.local.personal
