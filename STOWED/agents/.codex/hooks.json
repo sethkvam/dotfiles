@@ -28,6 +28,7 @@
         "hooks" : [
           {
             "command" : "$HOME\/.local\/share\/bash-guard\/bash-guard.sh",
+            "statusMessage" : "Checking command safety",
             "type" : "command"
           }
         ],

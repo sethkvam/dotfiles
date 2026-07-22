@@ -482,3 +482,137 @@ so end-to-end environment inheritance remains an integrated post-restart check.
 Remove `allow_login_shell` and the parent `[shell_environment_policy]` fields,
 leaving the existing `[shell_environment_policy.set]` browser overrides intact.
 Restart Codex after rollback.
+
+## Action 12 — Establish a red Bash-guard security test baseline
+
+- **Approved:** 2026-07-21, when the user approved the proposed table-driven
+  guard harness after requesting Git status.
+- **Performed:** 2026-07-21 18:44:05 -0700 (PDT).
+- **Starting commit:** `29a7e5d88ad475b43e6399967c28bbaf3208fbc8`
+  (`subagent hardening`); the tree was clean and `master` was one commit ahead
+  of `origin/master`.
+- **File added:** executable `_scripts/test-bash-guard.sh`.
+- **Guard behavior:** unchanged.
+
+### Test seam
+
+The harness tests only the guard’s public Codex hook interface:
+
+- JSON payload on stdin;
+- exit `0` to allow;
+- exit `2` with a nonempty stderr reason to deny.
+
+Fixture command strings are inspected by the guard and are never executed.
+
+### Coverage
+
+The 49 cases cover malformed and missing input, missing dependencies,
+privileged/system tools, destructive Git variants, GitHub merge/deletion,
+artifact and container publishing, infrastructure destruction, destructive file
+operations outside the working directory, wrapper bypasses, and representative
+allowed Git/build/test/workspace-local commands.
+
+The runner locates the repository guard by default and supports
+`BASH_GUARD_PATH` and `BASH_GUARD_TEST_CWD` overrides for reproduction.
+
+### Validation and red result
+
+- `bash -n _scripts/test-bash-guard.sh`: passed.
+- `shellcheck _scripts/test-bash-guard.sh`: passed.
+- `_scripts/test-bash-guard.sh`: exited `1` with **14/49 passed** and
+  **35 expected security failures** against the current guard.
+- Every allowed-operation case passed. The red cases align with the previously
+  observed fail-open and coverage gaps.
+
+This is the pre-fix regression baseline. Action 13 should change only enough
+guard behavior to make these public-interface cases pass.
+
+### Rollback
+
+Remove `_scripts/test-bash-guard.sh`. The production guard was not changed by
+this action.
+
+## Action 13 — Make the Bash guard fail closed
+
+- **Approved:** 2026-07-21, by the user in the active Codex task.
+- **Performed:** 2026-07-21 18:48:07 -0700 (PDT).
+- **Starting commit:** `29a7e5d88ad475b43e6399967c28bbaf3208fbc8`.
+- **File changed:**
+  `STOWED/agents/.local/share/bash-guard/bash-guard.sh`.
+- **Hook registration:** unchanged; timeout and status configuration remain a
+  separate approved action.
+
+### Implementation
+
+- Enabled `set -euo pipefail`.
+- Replaced external `cat` and `grep` dependencies with Bash built-ins; `jq` is
+  checked explicitly.
+- Validates that hook input is JSON containing a nonempty string
+  `tool_input.command` and an absolute string `cwd`.
+- Returns exit `2` with a concise stderr reason for malformed input, missing
+  fields, wrong types, or missing `jq`.
+- Recognizes common absolute executable paths and commands inside simple shell
+  wrappers without evaluating the command string.
+- Blocks the tested privileged/system operations, device-targeted `dd`,
+  destructive Git operations and option orderings, GitHub merge/deletion,
+  artifact/container publishing, destructive infrastructure operations, and
+  destructive file operations targeting paths outside `cwd`.
+- Rejects parent-directory traversal for destructive file operations and checks
+  every absolute path token, closing the prior cwd-substring bypass.
+- Continues to allow local stage/commit/test/build work, read-only inspection,
+  workspace-local cleanup, and ordinary push so the declarative prompt rule can
+  govern that final action.
+- Restored executable mode `0755` after replacing the script.
+
+### Red-to-green validation
+
+- Pre-fix Action 12 result: **14/49 passed**, exit `1`.
+- Post-fix result: **49/49 passed**, exit `0`.
+- `bash -n` passed for the guard.
+- `shellcheck` passed for the guard.
+- The test harness also continued to pass `bash -n` and `shellcheck`.
+- No allowed-operation regression occurred in the fixture set.
+
+### Rollback
+
+Restore the guard from commit
+`29a7e5d88ad475b43e6399967c28bbaf3208fbc8`. That rollback deliberately
+reintroduces fail-open behavior and should be used only for emergency
+compatibility while the hook is disabled or human approvals remain enforced.
+
+## Action 14 — Add visible Bash safety-check status
+
+- **Approved:** 2026-07-21, after the user approved the revised status-only
+  action.
+- **Performed:** 2026-07-21 18:50:26 -0700 (PDT).
+- **Starting commit:** `29a7e5d88ad475b43e6399967c28bbaf3208fbc8`.
+- **File changed:** `STOWED/agents/.codex/hooks.json`.
+
+### Change
+
+Added `statusMessage: "Checking command safety"` only to the existing global
+`PreToolUse` Bash command handler. The guard command, matcher, handler type, and
+all Vibe Island hooks remain unchanged.
+
+No explicit timeout was added. Official Codex documentation specifies a
+600-second default but does not document whether a timed-out `PreToolUse` hook
+denies or continues the pending tool call. Because failed hook paths can be
+fail-open, timeout behavior must be verified separately before shortening it on
+a security-enforcement hook.
+
+### Validation
+
+1. Run `jq empty STOWED/agents/.codex/hooks.json`.
+2. Confirm the focused diff contains only the new status field.
+3. Re-run the Bash-guard test harness and ShellCheck.
+4. Run `git diff --check`.
+
+Validation passed: `hooks.json` is valid, the Bash handler reports the expected
+command/status/type with timeout unset, both shell files pass ShellCheck, the
+guard remains **49/49 green**, and `git diff --check` passes. The JSON file also
+gained a standard trailing newline; no existing hook value changed.
+
+### Rollback
+
+Remove only the `statusMessage` field from the Bash `PreToolUse` command
+handler. No restart-independent runtime data is affected.
