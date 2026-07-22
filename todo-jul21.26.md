@@ -1,2 +1,13 @@
 https://github.com/davidondrej/skills/tree/main
 https://x.com/NathanFlurry/status/2071672946859688352?s=42
+https://x.com/_clem/status/2075432582376808594?s=42
+https://x.com/mattpocockuk/status/2077743625639714850?s=20
+https://x.com/VictorTaelin/status/2078123769378283967?s=42
+https://x.com/callumflack/status/2078294929839951904?s=42
+https://x.com/TridhatriV/status/2078194897329295494?s=42
+https://x.com/NathanFlurry/status/2078294483675009289?s=42
+https://x.com/leilavclark/status/2078686833446367477?s=42
+https://x.com/kaushikgopal/status/2079391464631742475?s=42
+https://x.com/theo/status/2078967740115923292
+https://x.com/aijoey/status/2078955932445536405
+https://x.com/kaushikgopal/status/2079391464631742475
