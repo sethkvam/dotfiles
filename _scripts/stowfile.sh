@@ -19,6 +19,14 @@ stow --target="$HOME" --verbose mise
 stow --target="$HOME" --verbose uv
 #stow --target="$HOME" --verbose codex
 #stow --target="$HOME" --verbose opencode
+
+# Pre-create machine-local target directories so a fresh install gets leaf
+# links instead of folding runtime directories into the repository.
+mkdir -p \
+  "$HOME/.codex/rules" \
+  "$HOME/.agents/skills" \
+  "$HOME/.local/share/bash-guard" \
+  "$HOME/.config/opencode"
 stow -R --target="$HOME" --verbose agents
 
 reloadzsh

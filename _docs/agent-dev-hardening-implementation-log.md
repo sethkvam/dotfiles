@@ -107,3 +107,332 @@ history.
 Restore the four `.gitignore` exception paths from `STOWED/agents/.local/...`
 to `STOWED/local/.local/...`. This intentionally returns the guard to its prior
 ignored state.
+
+## Action 4 — Prepare the Codex rules target for Stow
+
+- **Approved:** 2026-07-21, when the user requested execution of the
+  `.codex/rules` actions.
+- **Performed:** 2026-07-21 18:11:56 -0700 (PDT).
+- **Starting commit:** `80629e3747fcf97d0034690399c57a5ff530771d`
+  (`fix bashguard gitignore`); `master` matched `origin/master`.
+- **File changed:** `_scripts/stowfile.sh`.
+- **Change:** create the real, machine-local `~/.codex/rules` directory before
+  refreshing the `agents` Stow package.
+- **Behavioral impact:** future bootstrap runs can install individual tracked
+  rule files without replacing the runtime rules directory or the local
+  `default.rules` file with a repository-owned directory symlink.
+
+### Validation
+
+1. Run `sh -n _scripts/stowfile.sh`.
+2. Confirm the `mkdir -p "$HOME/.codex/rules"` command occurs before the
+   `stow -R --target="$HOME" --verbose agents` command.
+3. Run `git diff --check`.
+
+This action does not execute the bootstrap or mutate the live home directory.
+
+### Rollback
+
+Remove the target-directory comment and `mkdir -p "$HOME/.codex/rules"` from
+`_scripts/stowfile.sh`. Existing live rule files remain untouched.
+
+## Action 5 — Author and validate portable hardening rules
+
+- **Approved:** 2026-07-21, when the user replied “yes go” to the proposed
+  repository-only rule authoring action.
+- **Performed:** 2026-07-21 18:17:34 -0700 (PDT).
+- **Starting commit:** `80629e3747fcf97d0034690399c57a5ff530771d`.
+- **File added:** `STOWED/agents/.codex/rules/hardening.rules`.
+- **Runtime activation:** not performed; the live
+  `~/.codex/rules/default.rules` file was not changed.
+
+### Policy added
+
+The file contains 35 `prefix_rule` declarations with inline `match` and
+`not_match` examples:
+
+- prompt for shell and environment wrappers, container execution, ordinary Git
+  push, GitHub mutations, workflow dispatch, and recognized deployment or
+  infrastructure changes;
+- forbid common privileged containers, force push, destructive Git commands,
+  pull-request merge, repository or release deletion, artifact publishing,
+  container publishing, and destructive infrastructure operations;
+- leave representative read-only inspection commands unmatched.
+
+Every forbidden rule directs the user to perform the operation manually after
+reviewing the relevant target and recovery conditions.
+
+### Validation
+
+1. Loaded the file with `codex execpolicy check`; Codex validated every inline
+   `match` and `not_match` fixture.
+2. Ran a 48-case representative matrix covering all prompt, forbidden, and
+   no-match categories: **48/48 passed**.
+3. Confirmed the strictest result wins for `git push --force` and privileged
+   container execution.
+4. Tested the policy together with the live `default.rules`: the hardening
+   prompts override its broad `docker run` and `docker exec` allow entries.
+5. Current CLI `0.145.0` did not split any tested `bash`, `zsh`, or `sh`
+   `-c`/`-lc` wrapper in the standalone checker. An explicit wrapper prompt rule
+   was added so compound commands cannot inherit an automatic allow decision.
+   Content-aware denial remains assigned to the Phase 4 Bash guard.
+6. Run `git diff --check` and inspect `git status --short` before activation.
+
+### Reproduction
+
+On a new machine, first create a real `~/.codex/rules` directory, Stow the
+`agents` package so only `hardening.rules` is linked into it, then restart Codex.
+Keep generated `default.rules` machine-local and evaluate both files together
+with repeated `--rules` arguments before trusting local allows.
+
+### Rollback
+
+Before activation, remove the repository rule file. After activation, remove
+only the `~/.codex/rules/hardening.rules` leaf link and restart Codex; preserve
+the machine-local `default.rules` file.
+
+## Action 6 — Simulate live-home rules activation with Stow
+
+- **Approved:** 2026-07-21, by the user in the active Codex task.
+- **Performed:** 2026-07-21 18:23:21 -0700 (PDT).
+- **Starting commit:** `80629e3747fcf97d0034690399c57a5ff530771d`.
+- **Runtime activation:** not performed; Stow ran in simulation mode.
+
+### Procedure
+
+From the repository’s `STOWED` directory, run:
+
+```sh
+stow --simulate -R --verbose=2 --target="$HOME" agents
+```
+
+Then repeat without `-R` to identify the narrowest activation path:
+
+```sh
+stow --simulate --verbose=2 --target="$HOME" agents
+```
+
+### Result
+
+- Stow exited `0` and reported that simulation mode did not modify the
+  filesystem.
+- It proposed one new leaf link:
+  `~/.codex/rules/hardening.rules` →
+  `../../.dotfiles/STOWED/agents/.codex/rules/hardening.rules`.
+- It did not propose replacing or folding the real `~/.codex/rules` directory.
+- It found no conflict with the machine-local `default.rules` file.
+- Because `-R` performs a restow, it also planned to unlink and recreate the
+  existing `agents` package links for `.agents`, Codex config and hooks,
+  OpenCode files, Bash guard, and `skills-lock.json`. Each was reported as
+  reverting the preceding simulated unlink, so their final targets were
+  unchanged.
+- A post-simulation inspection confirmed that live `~/.codex/rules` still
+  contains only `default.rules`; `hardening.rules` is not active.
+- The second simulation, without `-R`, skipped every existing correct link and
+  proposed only the new `hardening.rules` leaf link. Use this narrower command
+  for activation.
+- Repository status was unchanged by the simulation.
+
+### Rollback
+
+None required; this action made no live filesystem changes.
+
+## Action 7 — Activate portable hardening rules
+
+- **Approved:** 2026-07-21, by the user in the active Codex task.
+- **Performed:** 2026-07-21 18:24:59 -0700 (PDT).
+- **Starting commit:** `80629e3747fcf97d0034690399c57a5ff530771d`.
+- **Live change:** added one Stow-managed leaf link under the user’s Codex rules
+  directory.
+
+### Procedure
+
+From the repository’s `STOWED` directory, run the narrow command proven by
+Action 6:
+
+```sh
+stow --verbose=2 --target="$HOME" agents
+```
+
+### Result
+
+- Stow exited `0`.
+- Existing correct `agents` package links were skipped rather than cycled.
+- Created:
+  `~/.codex/rules/hardening.rules` →
+  `../../.dotfiles/STOWED/agents/.codex/rules/hardening.rules`.
+- `~/.codex/rules/default.rules` remains a machine-local regular file.
+- Explicit evaluation of both live rule files returned:
+  - `forbidden` for `git push --force origin main`;
+  - `prompt` for `docker run` and `docker exec`, overriding their older
+    `default.rules` allow decisions;
+  - no match for read-only `git status`.
+- A fresh `codex --strict-config doctor --summary --no-color` process confirmed
+  that configuration loaded with restricted filesystem/network sandboxing and
+  on-request approval. It exited `1` for separate environment findings.
+- That doctor run newly reported a Codex state-database integrity failure. The
+  Action 1 doctor run had reported state databases healthy. No database was
+  moved, repaired, or otherwise changed, and no causal link to rule activation
+  has been established.
+- The current Codex task was not restarted. A new Codex process or explicit app
+  restart is still required to confirm automatic discovery at startup.
+
+### Rollback
+
+Remove only the Stow-managed leaf link, preserving `default.rules`:
+
+```sh
+rm "$HOME/.codex/rules/hardening.rules"
+```
+
+Then restart Codex. Re-running the plain Stow command recreates the link.
+
+## Action 8 — Diagnose transient Codex database-integrity failure
+
+- **Approved:** 2026-07-21, when the user said to proceed and reported that
+  Codex had already been restarted.
+- **Performed:** 2026-07-21 18:30:26 -0700 (PDT).
+- **Starting commit:** `80629e3747fcf97d0034690399c57a5ff530771d`.
+- **Scope:** read-only diagnosis; no database repair, move, deletion,
+  checkpoint, or schema change was performed.
+
+### Feedback loop
+
+The direct red/green signal was:
+
+```sh
+codex --strict-config doctor --json
+```
+
+Before the restart, Doctor reported state-database integrity failure. After the
+restart, the state check passed four consecutive runs, reporting integrity `ok`
+for `state_5.sqlite`, `logs_2.sqlite`, `goals_1.sqlite`, and
+`memories_1.sqlite`. Rollout/database parity also passed.
+
+The overall Doctor command still exits nonzero under this Codex tool session
+because its network checks cannot resolve or reach provider endpoints and the
+non-interactive terminal has `TERM=dumb`; those results are independent of
+SQLite integrity.
+
+### Read-only probes and findings
+
+- Ran SQLite `PRAGMA quick_check`, full `PRAGMA integrity_check`, journal-mode,
+  and locking-mode queries using `sqlite3 -readonly` against all four active
+  databases. Every integrity query returned `ok`; each database uses WAL mode
+  with normal locking.
+- Confirmed the active `state_5.sqlite` inode was born on 2026-05-07. The
+  restart did not replace or recreate it.
+- The active WAL and shared-memory sidecars were present and continued to be
+  updated normally.
+- A second database set under `~/.codex/sqlite/` contains smaller, older files
+  last modified in June. Current Doctor explicitly selects the active
+  top-level files under `~/.codex/`; the legacy set was not modified.
+- Open-file inspection showed both a Homebrew Codex app server and the restarted
+  ChatGPT-bundled Codex app server holding normal connections to the active
+  databases.
+- Searches of the configured Codex log directories found no matching
+  `SQLITE_CORRUPT`, malformed-database, locking, quick-check, or integrity-check
+  error record.
+- The user-initiated Codex restart updated only the generated
+  `marketplaces.openai-bundled.last_updated` timestamp in the tracked
+  `STOWED/agents/.codex/config.toml`. This was not an Action 8 edit. The user
+  explicitly chose to retain it on 2026-07-21 because the generated timestamp
+  churn is harmless for this repository.
+
+### Conclusion
+
+Persistent corruption and database replacement are falsified. The evidence is
+most consistent with a transient Doctor integrity-check failure involving a WAL
+snapshot, connection, or checkpoint timing window. Concurrent app-server access
+is relevant context but is not sufficient to prove causation, especially
+because repeated checks pass while both current servers have the databases open.
+
+No repair is warranted while integrity and rollout parity remain green.
+
+### Recurrence capture
+
+If the state check fails again, do not restart immediately. First capture the
+redacted Doctor JSON, active Codex process start times, open database handles,
+database/WAL/SHM metadata, and read-only SQLite integrity results. That evidence
+can distinguish a lock or snapshot race from durable corruption before any
+database is moved aside.
+
+### Rollback
+
+None required; this action made no runtime or repository changes except this log
+entry.
+
+## Action 9 — Complete fresh-machine Stow target preparation
+
+- **Approved:** 2026-07-21, by the user in the active Codex task.
+- **Performed:** 2026-07-21 18:33:37 -0700 (PDT).
+- **Starting commit:** `80629e3747fcf97d0034690399c57a5ff530771d`.
+- **File changed:** `_scripts/stowfile.sh`.
+- **Live-machine mutation:** none; the bootstrap was not executed.
+
+### Change
+
+Before refreshing the `agents` Stow package, the bootstrap now creates these
+real target directories on a fresh machine:
+
+- `~/.codex/rules`
+- `~/.agents/skills`
+- `~/.local/share/bash-guard`
+- `~/.config/opencode`
+
+Pre-creating the directories prevents GNU Stow from folding those runtime
+directories wholesale into the dotfiles repository. Instead, Stow can install
+the package’s individual files or subdirectories as leaf links.
+
+The current machine’s existing `~/.agents` and Bash-guard symlinks were not
+migrated or modified.
+
+### Validation
+
+1. Run `sh -n _scripts/stowfile.sh`.
+2. Confirm all four `mkdir -p` targets occur before the `agents` Stow command.
+3. Run `git diff --check`.
+
+### Rollback
+
+Restore the bootstrap to creating only `~/.codex/rules` before Stowing the
+`agents` package. Existing live symlinks are unaffected because this action did
+not run the bootstrap.
+
+## Action 10 — Apply human-gated Codex authority defaults
+
+- **Approved:** 2026-07-21, by the user in the active Codex task.
+- **Performed:** 2026-07-21 18:35:10 -0700 (PDT).
+- **Starting commit:** `80629e3747fcf97d0034690399c57a5ff530771d`.
+- **File changed:** `STOWED/agents/.codex/config.toml`.
+- **Live effect:** the user config is linked from the repository; new Codex
+  processes load these settings immediately. Existing tasks may retain their
+  startup configuration until restarted.
+
+### Changes
+
+- Kept `approval_policy = "on-request"` and changed
+  `approvals_reviewer` from `"auto_review"` to `"user"` so eligible approval
+  prompts require the user rather than the reviewer subagent.
+- Kept `sandbox_mode = "workspace-write"` and explicitly set
+  `sandbox_workspace_write.network_access = false`.
+- Kept indexed web search enabled; disabling subprocess network does not remove
+  the separately governed native web-search capability.
+- Changed `desktop.browser-download-prompt-enabled` from `false` to `true`.
+- Preserved plugin enablement, MCP configuration, generated marketplace state,
+  project trust, memories settings, hook trust, and shell-environment policy.
+
+### Validation
+
+1. Run `codex --strict-config doctor --json` and confirm `config.load` is `ok`.
+2. Confirm Doctor reports restricted filesystem and restricted network with
+   on-request approval.
+3. Inspect the focused diff for only the three approved setting changes.
+4. Run `git diff --check`.
+
+### Rollback
+
+Set `approvals_reviewer` back to `"auto_review"`, remove the explicit
+`[sandbox_workspace_write]` table, and set
+`desktop.browser-download-prompt-enabled` back to `false`. Restart Codex after
+rollback.
