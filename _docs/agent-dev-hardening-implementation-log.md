@@ -616,3 +616,82 @@ gained a standard trailing newline; no existing hook value changed.
 
 Remove only the `statusMessage` field from the Bash `PreToolUse` command
 handler. No restart-independent runtime data is affected.
+
+## Action 15 — Create the hardening operating guide with a subagent
+
+- **Approved:** 2026-07-21, when the user explicitly requested a subagent to
+  create the guide.
+- **Performed:** 2026-07-21, then reviewed and finalized at 18:58:53 -0700
+  (PDT).
+- **Starting commit:** `65c6125546aa5f95b04d6877a042158bfd56e07a`
+  (`harden bash guard`).
+- **File added:** `_docs/agent-dev-hardening-operating-guide.md`.
+- **Delegation:** the subagent was restricted to the guide file and did not
+  stage, commit, or edit implementation files.
+
+### Contents
+
+The guide documents the layered operating model; allowed, prompted, and
+forbidden actions; prompt review; manual handling of blocked operations;
+credential hygiene; unfamiliar-repository workflow; rollback and recovery;
+fresh-machine reproduction; verified controls; known limitations and waivers;
+and the read-only host/remote hardening checklist.
+
+It explicitly records that the temporary-home Stow test was waived and the
+hook timeout remains unset pending verified fail-closed timeout behavior.
+
+After Action 16, the same subagent updated the guide to document Trash-based
+workspace cleanup and the final 51-case guard result.
+
+### Validation
+
+- Main-agent review confirmed the guide matches the implemented config, rules,
+  hook, guard, test, and recorded waivers.
+- `git diff --check` passed.
+
+### Rollback
+
+Remove the operating-guide file. This changes documentation only.
+
+## Action 16 — Block rm and direct agents to macOS Trash
+
+- **Approved:** 2026-07-21, when the user accepted the simplified
+  block-and-redirect approach instead of transparent shell-command rewriting.
+- **Performed:** 2026-07-21 18:58:53 -0700 (PDT).
+- **Starting commit:** `65c6125546aa5f95b04d6877a042158bfd56e07a`.
+- **Files changed:**
+  - `STOWED/agents/.local/share/bash-guard/bash-guard.sh`
+  - `_scripts/test-bash-guard.sh`
+  - `_docs/agent-dev-hardening-operating-guide.md`
+- **No alias, PATH shim, helper, or automatic command rewrite was installed.**
+
+### Behavior
+
+- Confirmed this host provides `/usr/bin/trash` and the user Trash directory.
+- Every agent-issued `rm` command form recognized by the Bash guard now exits
+  `2` with the instruction to use `/usr/bin/trash -- <paths>`.
+- Workspace-local Trash commands remain allowed subject to normal task scope
+  and sandbox permissions.
+- `trash`, `mv`, `rsync`, and `shred` share the existing outside-cwd and
+  parent-traversal checks. Their executable token is skipped while every path
+  operand remains subject to the working-directory boundary.
+- Trash targeting an absolute path outside the working directory is denied.
+- Irreversible deletion remains manual-terminal-only after independent review.
+
+### Red-to-green validation
+
+1. Added a public-interface test requiring workspace-local `rm` to exit `2`
+   with `/usr/bin/trash` in stderr: **49/50 passed**, red as expected.
+2. Added the minimal guard denial and replaced the two former allowed cleanup
+   fixtures with allowed Trash commands: **50/50 passed**.
+3. Added an outside-workspace Trash fixture: **50/51 passed**, red as expected.
+4. Added Trash to path-boundary enforcement while preserving its executable
+   path: **51/51 passed**.
+5. Both shell files pass `shellcheck` and syntax validation; `git diff --check`
+   passes.
+
+### Rollback
+
+Remove the `RM_RE` denial and remove `trash` from file-operation path checking,
+then restore the two original `rm`-allowed fixtures. This rollback restores
+irreversible agent deletion and is not recommended.

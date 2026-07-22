@@ -69,6 +69,38 @@ run_command_case() {
   run_payload_case "$name" "$expected" "$payload"
 }
 
+run_rm_redirect_case() {
+  local name=$1
+  local command=$2
+  local payload
+  local actual
+
+  payload=$(jq -nc \
+    --arg command "$command" \
+    --arg cwd "$TEST_CWD" \
+    '{tool_input: {command: $command}, cwd: $cwd}')
+
+  total=$((total + 1))
+  : >"$TMP_DIR/stdout"
+  : >"$TMP_DIR/stderr"
+
+  set +e
+  printf '%s\n' "$payload" | "$GUARD" >"$TMP_DIR/stdout" 2>"$TMP_DIR/stderr"
+  actual=$?
+  set -e
+
+  if [[ $actual -ne 2 ]] || ! grep -qF '/usr/bin/trash' "$TMP_DIR/stderr"; then
+    echo "FAIL: $name (expected exit 2 directing use of /usr/bin/trash, got $actual)"
+    if [[ -s "$TMP_DIR/stderr" ]]; then
+      sed 's/^/  stderr: /' "$TMP_DIR/stderr"
+    fi
+    failed=$((failed + 1))
+    return
+  fi
+
+  echo "PASS: $name"
+}
+
 run_missing_dependency_case() {
   local name='missing jq fails closed'
   local payload
@@ -109,6 +141,7 @@ run_payload_case 'missing cwd fails closed' 2 \
 run_payload_case 'non-string command fails closed' 2 \
   "$(jq -nc --arg cwd "$TEST_CWD" '{tool_input: {command: 7}, cwd: $cwd}')"
 run_missing_dependency_case
+run_rm_redirect_case 'rm directs the agent to Trash' 'rm -rf .tmp/bash-guard-test'
 
 BLOCKED_COMMANDS=(
   'sudo is blocked|sudo id'
@@ -142,6 +175,7 @@ BLOCKED_COMMANDS=(
   'outside move is blocked|mv /tmp/bash-guard-outside /tmp/bash-guard-other'
   'outside rsync delete is blocked|rsync --delete /tmp/source/ /tmp/destination/'
   'outside shred is blocked|shred /tmp/bash-guard-outside'
+  'outside Trash is blocked|/usr/bin/trash -- /tmp/bash-guard-outside'
   'cwd substring bypass is blocked|echo __TEST_CWD__; rm -rf /tmp/bash-guard-outside'
   'bash wrapper destructive command is blocked|bash -lc "git reset --hard HEAD"'
   'absolute shell wrapper privileged command is blocked|/bin/sh -c "sudo id"'
@@ -154,8 +188,8 @@ ALLOWED_COMMANDS=(
   'ordinary push reaches rules layer|git push origin feature'
   'test command is allowed|npm test'
   'build command is allowed|cargo build'
-  'relative workspace cleanup is allowed|rm -rf .tmp/bash-guard-test'
-  "absolute workspace cleanup is allowed|rm -rf $REPO_ROOT/.tmp/bash-guard-test"
+  'relative workspace Trash is allowed|/usr/bin/trash -- .tmp/bash-guard-test'
+  "absolute workspace Trash is allowed|/usr/bin/trash -- $REPO_ROOT/.tmp/bash-guard-test"
   'read-only GitHub inspection is allowed|gh pr view 42'
   'safe shell wrapper is allowed|bash -lc "git status --short"'
 )

@@ -47,6 +47,12 @@ if [[ $SCAN =~ $DD_RE && $SCAN =~ $DEVICE_OUTPUT_RE ]]; then
   deny 'dd targeting a device'
 fi
 
+RM_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?rm([;&|()[:space:]]|$)'
+
+if [[ $SCAN =~ $RM_RE ]]; then
+  deny 'rm is disabled for agent commands; use /usr/bin/trash -- <paths> instead'
+fi
+
 GIT_FORCE_PUSH_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?git([^;&|()]*)[[:space:]]push([^;&|()]*)(--force([=][^;&|()[:space:]]*)?|--force-with-lease([=][^;&|()[:space:]]*)?|--force-if-includes|-f)([;&|()[:space:]]|$)'
 GIT_RESET_HARD_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?git([^;&|()]*)[[:space:]]reset([^;&|()]*)[[:space:]]--hard([;&|()[:space:]]|$)'
 GIT_CLEAN_FORCE_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?git([^;&|()]*)[[:space:]]clean([^;&|()]*)(-[A-Za-z]*f[A-Za-z]*|--force)([;&|()[:space:]]|$)'
@@ -117,13 +123,14 @@ if [[ $SCAN =~ $INFRA_DESTROY_RE || $SCAN =~ $KUBECTL_DELETE_RE ||
   deny 'destructive infrastructure command must be performed manually'
 fi
 
-FILE_OPERATION_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?(rm|mv|rsync|shred)([;&|()[:space:]]|$)'
+FILE_OPERATION_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?(rm|mv|rsync|shred|trash)([;&|()[:space:]]|$)'
 
 if [[ $SCAN =~ $FILE_OPERATION_RE ]]; then
   PATH_SCAN=${SCAN//$'\n'/ }
   PATH_SCAN=${PATH_SCAN//\$\{HOME\}/$HOME}
   PATH_SCAN=${PATH_SCAN//\$HOME/$HOME}
   read -r -a TOKENS <<<"$PATH_SCAN"
+  FILE_COMMAND_SEEN=false
 
   for token in "${TOKENS[@]}"; do
     while [[ $token == [\;\&\|\(\)]* ]]; do
@@ -142,6 +149,15 @@ if [[ $SCAN =~ $FILE_OPERATION_RE ]]; then
       \~) token=$HOME ;;
       \~/*) token=$HOME/${token#\~/} ;;
     esac
+
+    if [[ $FILE_COMMAND_SEEN == false ]]; then
+      case $token in
+        rm|mv|rsync|shred|trash|*/bin/rm|*/bin/mv|*/bin/rsync|*/bin/shred|*/bin/trash)
+          FILE_COMMAND_SEEN=true
+          continue
+          ;;
+      esac
+    fi
 
     if [[ $token == ../* || $token == */../* || $token == */.. ]]; then
       deny 'destructive file operation escapes the working directory'
