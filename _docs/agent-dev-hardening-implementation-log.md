@@ -436,3 +436,49 @@ Set `approvals_reviewer` back to `"auto_review"`, remove the explicit
 `[sandbox_workspace_write]` table, and set
 `desktop.browser-download-prompt-enabled` back to `false`. Restart Codex after
 rollback.
+
+## Action 11 — Restrict subprocess environment inheritance
+
+- **Approved:** 2026-07-21, by the user in the active Codex task.
+- **Performed:** 2026-07-21 18:39:03 -0700 (PDT).
+- **Starting commit:** `80629e3747fcf97d0034690399c57a5ff530771d`.
+- **File changed:** `STOWED/agents/.codex/config.toml`.
+- **Live effect:** new Codex processes load this linked user configuration;
+  existing tasks may retain their startup environment policy until restarted.
+
+### Changes
+
+- Added `allow_login_shell = false`, causing omitted-login shell requests to use
+  non-login semantics and rejecting explicit login-shell requests.
+- Added `shell_environment_policy.inherit = "core"` to replace full parent
+  environment inheritance with Codex’s core allowlist.
+- Explicitly kept `ignore_default_excludes = false`, retaining Codex’s default
+  exclusion of variable names containing `KEY`, `SECRET`, or `TOKEN`.
+- Explicitly set `experimental_use_profile = false`, preventing shell-profile
+  environment loading.
+- Preserved the three existing browser integration values under
+  `shell_environment_policy.set`; added no credential variables.
+
+### Validation
+
+1. Run `codex --strict-config doctor --json` and confirm configuration loads.
+2. Confirm Doctor can still discover Git and ripgrep from a fresh process.
+3. Inspect environment variable names only; do not print values.
+4. Confirm no added variable name contains `KEY`, `SECRET`, `TOKEN`, or
+   `PASSWORD`.
+5. Run `git diff --check`.
+
+Validation passed: strict configuration loading, Git discovery, ripgrep
+discovery, and sandbox inspection all returned `ok`. The only explicitly
+injected names are `BROWSER_USE_AVAILABLE_BACKENDS`,
+`NODE_REPL_TRUSTED_BROWSER_CLIENT_SHA256S`, and
+`NODE_REPL_TRUSTED_CODE_PATHS`; none is a credential variable. A nested
+`codex sandbox` runtime probe is unavailable inside this already-sandboxed task,
+so end-to-end environment inheritance remains an integrated post-restart check.
+`git diff --check` passed.
+
+### Rollback
+
+Remove `allow_login_shell` and the parent `[shell_environment_policy]` fields,
+leaving the existing `[shell_environment_policy.set]` browser overrides intact.
+Restart Codex after rollback.
