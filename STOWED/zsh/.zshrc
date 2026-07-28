@@ -131,6 +131,8 @@ alias cargo='sfw cargo' # Rust
 export PATH="$PATH:/Users/kvams/.lmstudio/bin"
 # End of LM Studio CLI section
 
+export DOTNET_ROOT="/opt/homebrew/opt/dotnet/libexec"
+
 [[ -f "$HOME/.zshrc.emacs" ]] && source "$HOME/.zshrc.emacs"
 [[ -f "$HOME/.zshrc.tmux" ]] && source "$HOME/.zshrc.tmux"
 
@@ -153,3 +155,10 @@ fi
 ### MANAGED BY RANCHER DESKTOP START (DO NOT EDIT)
 export PATH="/Users/kvams/.rd/bin:$PATH"
 ### MANAGED BY RANCHER DESKTOP END (DO NOT EDIT)
+
+# bun completions
+[ -s "/Users/kvams/.bun/_bun" ] && source "/Users/kvams/.bun/_bun"
+
+# bun
+export BUN_INSTALL="$HOME/.bun"
+export PATH="$BUN_INSTALL/bin:$PATH"
