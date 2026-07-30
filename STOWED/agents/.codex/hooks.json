@@ -11,6 +11,18 @@
         ]
       }
     ],
+    "PostCompact" : [
+      {
+        "hooks" : [
+          {
+            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ],
+        "matcher" : "manual|auto"
+      }
+    ],
     "PostToolUse" : [
       {
         "hooks" : [
@@ -21,6 +33,18 @@
           }
         ],
         "matcher" : ""
+      }
+    ],
+    "PreCompact" : [
+      {
+        "hooks" : [
+          {
+            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
+            "timeout" : 5,
+            "type" : "command"
+          }
+        ],
+        "matcher" : "manual|auto"
       }
     ],
     "PreToolUse" : [
@@ -35,6 +59,17 @@
         "matcher" : "^Bash$"
       }
     ],
+    "SessionEnd" : [
+      {
+        "hooks" : [
+          {
+            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
+            "timeout" : 3,
+            "type" : "command"
+          }
+        ]
+      }
+    ],
     "SessionStart" : [
       {
         "hooks" : [
@@ -43,7 +78,8 @@
             "timeout" : 5,
             "type" : "command"
           }
-        ]
+        ],
+        "matcher" : "startup|resume|clear"
       }
     ],
     "Stop" : [
