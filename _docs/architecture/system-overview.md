@@ -1,0 +1,142 @@
+# Dotfiles system overview
+
+This view shows how tracked files become configuration on a workstation or an
+optional remote host. It is a static repository view, not proof that an
+installation path has run successfully.
+
+```mermaid
+flowchart TD
+    developer["Developer or Codex"]
+    repository["Git checkout of ~/.dotfiles"]
+
+    developer -->|clone, review, edit| repository
+
+    subgraph tracked["Tracked sources"]
+        direction TB
+
+        %% source[stowedPackages]: STOWED/**
+        stowedPackages["STOWED package tree"]
+
+        %% source[stowRunner]: _scripts/stowfile.sh
+        stowRunner["_scripts/stowfile.sh"]
+
+        %% source[brewManifest]: homebrew/Brewfile
+        brewManifest["homebrew/Brewfile"]
+
+        %% source[toolManifests]: STOWED/npm/global-packages.txt, _scripts/uv-tools.txt
+        toolManifests["npm and uv tool manifests"]
+
+        %% source[codexEnvironment]: .codex/environments/environment.toml
+        codexEnvironment["Codex worktree environment"]
+
+        %% source[macosDefaults]: macos/macos.sh
+        macosDefaults["macos/macos.sh"]
+
+        %% source[keyboardLayout]: keyboard/iris-rev-4/iris_rev__4.layout.json
+        keyboardLayout["Iris keyboard layout"]
+
+        %% source[vpsRunbook]: _scripts/hetzner-vps/**, _docs/hetzner-vps-hardening-checklist.md
+        vpsRunbook["Hetzner VPS scripts and runbook"]
+
+        %% source[draftInstaller]: _scripts/install-UNTESTED.sh
+        draftInstaller["install-UNTESTED.sh"]
+    end
+
+    repository --> tracked
+
+    subgraph consumers["Provisioning and validation tools"]
+        direction TB
+        gnuStow["GNU Stow"]
+        packageManagers["Homebrew, npm, and uv"]
+        codexWorktree["Codex managed worktree"]
+        macosDefaultsCli["macOS defaults CLI"]
+        via["VIA keyboard configurator"]
+        vpsOperator["Guarded operator workflow"]
+    end
+
+    stowRunner -->|selects packages| stowedPackages
+    stowedPackages -->|input| gnuStow
+    brewManifest -->|manifest| packageManagers
+    toolManifests -.->|manual or unfinished path| packageManagers
+    codexEnvironment -->|setup and actions| codexWorktree
+    macosDefaults -->|manual script| macosDefaultsCli
+    keyboardLayout -->|manual import| via
+    vpsRunbook -->|dry run, then apply| vpsOperator
+
+    subgraph targets["Managed targets"]
+        direction TB
+        homeLinks["Home-directory symlinks"]
+        agentConfig["Codex, OpenCode, skills, hooks, and Bash guard"]
+        shellConfig["Shell, Git, SSH, tmux, editor, and runtime config"]
+        localTools["Local applications and CLI tools"]
+        worktreeChecks["Read-only prerequisites and Bash guard validation"]
+        macosHost["macOS user defaults"]
+        keyboardFirmware["Keyboard layout state"]
+        remoteVps["Remote Ubuntu VPS"]
+    end
+
+    gnuStow -->|creates or refreshes| homeLinks
+    homeLinks --> agentConfig
+    homeLinks --> shellConfig
+    packageManagers -->|installs or updates| localTools
+    codexWorktree -->|runs| worktreeChecks
+    macosDefaultsCli -->|writes| macosHost
+    via -->|applies| keyboardFirmware
+    vpsOperator -->|applies with stop/go gates| remoteVps
+
+    draftInstaller -.->|unfinished orchestration| stowRunner
+    draftInstaller -.->|unfinished orchestration| packageManagers
+
+    classDef draft fill:#fff4cc,stroke:#9a6700,stroke-dasharray: 5 5,color:#3d2b00;
+    classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
+    class draftInstaller draft;
+    class macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator manual;
+```
+
+## Scope and evidence
+
+| Area                | Source of truth                                | What the diagram claims                                                                                                    |
+| ------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`            | GNU Stow maps selected packages into the user's home directory.                                                            |
+| Local tools         | `homebrew/Brewfile`, npm and uv manifests      | The Brewfile has a dedicated runner; npm and uv lists feed manual or unfinished paths. None proves installation on a host. |
+| Codex worktrees     | `.codex/environments/environment.toml`         | New managed worktrees run read-only prerequisite checks and expose validation actions.                                     |
+| Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/` | These are separate, operator-invoked paths rather than one automatic installer.                                            |
+| Draft orchestration | `_scripts/install-UNTESTED.sh`                 | The script intends to connect setup steps but remains explicitly unfinished and unverified.                                |
+
+## Refresh contract
+
+Review this diagram when a change affects any of these paths:
+
+- `STOWED/` package boundaries;
+- `_scripts/stowfile.sh`, package manifests, or host setup scripts;
+- `.codex/environments/environment.toml`;
+- a managed target or the direction of a configuration flow.
+
+Use this refresh prompt from the repository root:
+
+```text
+Review _docs/architecture/system-overview.md against the tracked repository.
+Update only relationships that changed. Preserve the diagram's configuration
+and provisioning abstraction level, stable node IDs, source comments, manual
+and unfinished labels, and existing styling. Do not infer runtime state or
+claim that an unexecuted script works. Validate the Mermaid diagram afterward.
+```
+
+Validate locally with:
+
+```bash
+bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md
+```
+
+The validator uses an installed `mmdc` by default and reuses a supported local
+Chrome, Chromium, or Edge binary when it can find one. To explicitly allow a
+one-time npx download of Mermaid CLI into npm's cache, run:
+
+```bash
+MERMAID_USE_NPX=1 bash _scripts/validate-mermaid.sh \
+  _docs/architecture/system-overview.md
+```
+
+No hook or CI job regenerates this file. That keeps architecture changes
+reviewable and avoids granting an automated agent write credentials for a
+small, manually maintained repository.
