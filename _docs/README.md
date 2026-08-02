@@ -37,6 +37,7 @@ Use sfw to intercept package safety.
 ---------------------
 Future thoughts
 ---------------------
+- durable todo workflow: [todo-workflow.md](todo-workflow.md)
 - more hooks: https://agentpatterns.ai/verification/hooks-vs-prompts/#what-hooks-can-enforce
 - starship (zsh)
 - more macos default scripts

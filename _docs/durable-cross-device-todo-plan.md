@@ -1,6 +1,6 @@
 # Durable Cross-Device Todo System
 
-Status: Proposed
+Status: Implemented on 2026-08-02. Personal-device acceptance checks remain.
 
 ## Goal
 
@@ -14,6 +14,19 @@ only on the personal MacBook and iPhone for genuinely time-sensitive items.
 
 Do not add a GitHub Project, database, custom service, or two-way
 synchronization initially.
+
+## Implementation Record
+
+- The private `sethkvam/todo` repository was initialized with its README and
+  issue template at commit `0f41759`.
+- The `inbox`, `explore`, `implement`, and `reminder` labels were created.
+- Twenty unique legacy entries were migrated to issues #1–#20; the duplicate
+  URL formerly present on lines 10 and 13 was consolidated into issue #10.
+- The global agent capture contract and GitHub worktree safety guidance were
+  added to `STOWED/agents/.agents/AGENTS.md`.
+- The active operator workflow is in [`todo-workflow.md`](todo-workflow.md), and
+  the legacy reconciliation record is under
+  [`zzzz_Archive/todos-migrated-2026-08-02/`](zzzz_Archive/todos-migrated-2026-08-02/).
 
 ## Capture Contract
 
