@@ -9,14 +9,14 @@ Choose the skills you want. --copy ensures their actual contents—rather than l
     STOWED/agents/.agents/skills/
 
 Then track and activate them:
-    git -C ~/.dotfiles add STOWED/agents/.agents
+    git -C ~/.dotfiles add STOWED/agents/.agents STOWED/agents/skills-lock.json
     git -C ~/.dotfiles diff --cached
 
     stow --dir="$HOME/.dotfiles/STOWED" \
     --target="$HOME" \
     --restow agents
 
-Commit both the skill directories and .skill-lock.json if generated. The files are the reproducible source of truth; the lock file is useful update/inventory metadata but isn’t sufficient by itself for a fresh-machine restore.
+Commit both the skill directories and `STOWED/agents/skills-lock.json`. The files are the reproducible source of truth; the root lock file is the updater inventory but isn’t sufficient by itself for a fresh-machine restore. Do not keep a second `.agents/.skill-lock.json`.
 
 For future updates:
     cd ~/.dotfiles/STOWED/agents
