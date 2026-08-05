@@ -187,6 +187,12 @@
       "skillPath": "skills/engineering/wayfinder/SKILL.md",
       "computedHash": "f343ecf46157cb645a5494644418308ad95391e9fc696faa47ae5a412bf5f6e4"
     },
+    "wayfinder-maps": {
+      "source": "rengwu/wayfinder-maps",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "117928f52ede576c4e49aaa336b3285266ccf9c970abea287c5dbcb0163cd805"
+    },
     "wizard": {
       "source": "mattpocock/skills",
       "sourceType": "github",
