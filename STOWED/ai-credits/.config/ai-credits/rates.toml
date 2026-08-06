@@ -1,0 +1,69 @@
+# Credits per 1,000,000 tokens. Keep old versions in the local ledger by
+# changing both version and effective_date whenever this file changes.
+# Sources:
+# https://learn.chatgpt.com/docs/pricing
+# https://learn.chatgpt.com/docs/agent-configuration/speed
+version = "openai-enterprise-2026-08-05"
+effective_date = 2026-08-05
+allowance_credits = 1000
+window_hours = 168
+monthly_credits = 4000
+
+[models."gpt-5.6-sol"]
+input = 125
+cached_input = 12.5
+output = 750
+
+[models."gpt-5.6-sol".tier_multipliers]
+default = 1
+fast = 2.5
+# Codex records the public Fast mode as the internal priority request tier.
+priority = 2.5
+
+[models."gpt-5.6-terra"]
+input = 50
+cached_input = 5
+output = 300
+
+[models."gpt-5.6-terra".tier_multipliers]
+default = 1
+fast = 2.5
+priority = 2.5
+
+[models."gpt-5.6-luna"]
+input = 5
+cached_input = 0.5
+output = 30
+
+[models."gpt-5.6-luna".tier_multipliers]
+default = 1
+fast = 2.5
+priority = 2.5
+
+[models."gpt-5.5"]
+input = 125
+cached_input = 12.5
+output = 750
+
+[models."gpt-5.5".tier_multipliers]
+default = 1
+fast = 2.5
+priority = 2.5
+
+[models."gpt-5.4"]
+input = 62.5
+cached_input = 6.25
+output = 375
+
+[models."gpt-5.4".tier_multipliers]
+default = 1
+fast = 2
+priority = 2
+
+[models."gpt-5.4-mini"]
+input = 18.75
+cached_input = 1.875
+output = 113
+
+[models."gpt-5.4-mini".tier_multipliers]
+default = 1

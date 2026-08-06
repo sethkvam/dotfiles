@@ -1,0 +1,20 @@
+{
+  "role": "assistant",
+  "providerID": "openai",
+  "modelID": "gpt-5.6-luna",
+  "tokens": {
+    "input": 1000,
+    "output": 100,
+    "reasoning": 20,
+    "cache": {
+      "read": 800,
+      "write": 0
+    }
+  },
+  "time": {
+    "completed": 1786039200000
+  },
+  "finish": "stop",
+  "content": "SYNTHETIC_FORBIDDEN_CONTENT_SENTINEL",
+  "path": "/synthetic/forbidden/path"
+}
