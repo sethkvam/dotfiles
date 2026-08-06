@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # USAGE: -D to delete. -R to refresh. --simulate to test
 
 #stow --simulate --verbose --target="$HOME" zsh git tmux ssh npm mise
@@ -6,7 +7,7 @@
 # stow tmux emacs zsh git ssh npm mise codex opencode agents
 
 # cd ~/.dotfiles/STOWED #FROM INSIDE OF /STOWED
-cd $STOW_DIR
+cd "$STOW_DIR" || exit
 
 stow --target="$HOME" --verbose stow
 stow --target="$HOME" --verbose tmux
@@ -17,6 +18,7 @@ stow --target="$HOME" --verbose ssh
 stow --target="$HOME" --verbose npm
 stow --target="$HOME" --verbose mise
 stow --target="$HOME" --verbose uv
+stow --target="$HOME" --verbose ai-credits
 #stow --target="$HOME" --verbose codex
 #stow --target="$HOME" --verbose opencode
 

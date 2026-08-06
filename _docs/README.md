@@ -35,6 +35,11 @@ Use uv for Python tools.
 Use sfw to intercept package safety.
 
 ---------------------
+Operational guides
+---------------------
+- [local AI credit tracker](ai-credit-tracker.md)
+
+---------------------
 Future thoughts
 ---------------------
 - durable todo workflow: [todo-workflow.md](todo-workflow.md)

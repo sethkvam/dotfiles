@@ -17,6 +17,9 @@ flowchart TD
         %% source[stowedPackages]: STOWED/**
         stowedPackages["STOWED package tree"]
 
+        %% source[aiCreditsPackage]: STOWED/ai-credits/**, STOWED/tmux/.tmux.conf
+        aiCreditsPackage["AI credit tracker package"]
+
         %% source[stowRunner]: _scripts/stowfile.sh
         stowRunner["_scripts/stowfile.sh"]
 
@@ -44,6 +47,11 @@ flowchart TD
 
     repository --> tracked
 
+    subgraph runtimeInputs["Runtime inputs not managed by this repository"]
+        direction TB
+        nativeUsageMetadata["Codex and OpenCode local metadata"]
+    end
+
     subgraph consumers["Provisioning and validation tools"]
         direction TB
         gnuStow["GNU Stow"]
@@ -52,10 +60,13 @@ flowchart TD
         macosDefaultsCli["macOS defaults CLI"]
         via["VIA keyboard configurator"]
         vpsOperator["Guarded operator workflow"]
+        aiCreditsRuntime["Python and SQLite credit estimator"]
     end
 
     stowRunner -->|selects packages| stowedPackages
+    stowRunner -->|selects package| aiCreditsPackage
     stowedPackages -->|input| gnuStow
+    aiCreditsPackage -->|input| gnuStow
     brewManifest -->|manifest| packageManagers
     toolManifests -.->|manual or unfinished path| packageManagers
     codexEnvironment -->|setup and actions| codexWorktree
@@ -73,6 +84,8 @@ flowchart TD
         macosHost["macOS user defaults"]
         keyboardFirmware["Keyboard layout state"]
         remoteVps["Remote Ubuntu VPS"]
+        usageLedger["Metadata-only usage ledger"]
+        creditStatus["tmux and optional SwiftBar status"]
     end
 
     gnuStow -->|creates or refreshes| homeLinks
@@ -83,6 +96,10 @@ flowchart TD
     macosDefaultsCli -->|writes| macosHost
     via -->|applies| keyboardFirmware
     vpsOperator -->|applies with stop/go gates| remoteVps
+    nativeUsageMetadata -->|read only| aiCreditsRuntime
+    homeLinks -->|command and rates| aiCreditsRuntime
+    aiCreditsRuntime -->|writes locally| usageLedger
+    aiCreditsRuntime -->|renders estimate| creditStatus
 
     draftInstaller -.->|unfinished orchestration| stowRunner
     draftInstaller -.->|unfinished orchestration| packageManagers
@@ -90,18 +107,19 @@ flowchart TD
     classDef draft fill:#fff4cc,stroke:#9a6700,stroke-dasharray: 5 5,color:#3d2b00;
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class draftInstaller draft;
-    class macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator manual;
+    class macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus manual;
 ```
 
 ## Scope and evidence
 
-| Area                | Source of truth                                | What the diagram claims                                                                                                    |
-| ------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`            | GNU Stow maps selected packages into the user's home directory.                                                            |
-| Local tools         | `homebrew/Brewfile`, npm and uv manifests      | The Brewfile has a dedicated runner; npm and uv lists feed manual or unfinished paths. None proves installation on a host. |
-| Codex worktrees     | `.codex/environments/environment.toml`         | New managed worktrees run read-only prerequisite checks and expose validation actions.                                     |
-| Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/` | These are separate, operator-invoked paths rather than one automatic installer.                                            |
-| Draft orchestration | `_scripts/install-UNTESTED.sh`                 | The script intends to connect setup steps but remains explicitly unfinished and unverified.                                |
+| Area                | Source of truth                                  | What the diagram claims                                                                                                    |
+| ------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`              | GNU Stow maps selected packages into the user's home directory.                                                            |
+| Local tools         | `homebrew/Brewfile`, npm and uv manifests        | The Brewfile has a dedicated runner; npm and uv lists feed manual or unfinished paths. None proves installation on a host. |
+| Codex worktrees     | `.codex/environments/environment.toml`           | New managed worktrees run read-only prerequisite checks and expose validation actions.                                     |
+| AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf` | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.            |
+| Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`   | These are separate, operator-invoked paths rather than one automatic installer.                                            |
+| Draft orchestration | `_scripts/install-UNTESTED.sh`                   | The script intends to connect setup steps but remains explicitly unfinished and unverified.                                |
 
 ## Refresh contract
 
