@@ -44,7 +44,7 @@ COMPLETION_WAITING_DOTS="true"
 # "mm/dd/yyyy"|"dd.mm.yyyy"|"yyyy-mm-dd"
 # or set a custom format using the strftime function format specifications,
 # see 'man strftime' for details.
-HIST_STAMPS="dd.mm.yyyy"
+HIST_STAMPS="yyyy-mm-dd"
 
 # Would you like to use another custom folder than $ZSH/custom?
 # ZSH_CUSTOM=/path/to/new-custom-folder
@@ -58,9 +58,9 @@ plugins=(git mise tmux eza alias-finder zsh-interactive-cd fzf)
 
 # tmux / Oh My Zsh integration
 # tmux autostart via Oh My Zsh tmux plugin
-#ZSH_TMUX_AUTOSTART=true
-#ZSH_TMUX_AUTOCONNECT=true
-#ZSH_TMUX_AUTOSTART_ONCE=true
+ZSH_TMUX_AUTOSTART=true
+ZSH_TMUX_AUTOCONNECT=true
+ZSH_TMUX_AUTOSTART_ONCE=true
 ZSH_TMUX_AUTOQUIT=false
 ZSH_TMUX_AUTOREFRESH=true
 ZSH_TMUX_FIXTERM=true
@@ -78,7 +78,7 @@ export MANPATH="/usr/local/man:$MANPATH"
 if [[ -n $SSH_CONNECTION ]]; then
     export EDITOR='vim'
     else
-    export EDITOR='emacs'
+    export EDITOR='emacs -nw'
 fi
 
 # Compilation flags
@@ -96,7 +96,53 @@ fi
 # alias zshconfig="mate ~/.zshrc"
 # alias ohmyzsh="mate ~/.oh-my-zsh"
 ######################## END OMZ CONFIG ########################
+SAVEHIST=9000
+HISTSIZE=9999 # set HISTSIZE > SAVEHIST
+HISTFILE=~/.zsh_history       
+setopt EXTENDED_HISTORY         # include timestamp
+setopt HIST_BEEP                # beep if attempting to access a history entry which isn’t there
+setopt HIST_EXPIRE_DUPS_FIRST   # trim dupes first if history is full
+#setopt HIST_IGNORE_ALL_DUPS     # Delete old event if new is dup
+setopt HIST_FIND_NO_DUPS        # do not display previously found command
+setopt HIST_IGNORE_DUPS         # do not save duplicate of prior command
+setopt HIST_IGNORE_SPACE        # do not save if line starts with space
+setopt HIST_REDUCE_BLANKS       # strip superfluous blanks
+setopt SHARE_HISTORY       # don’t wait for shell to exit to save history lines
+
 source <(fzf --zsh)
+
+autoload -Uz compinit && compinit
+autoload -U colors && colors
+
+bindkey '^[[A' history-beginning-search-backward
+bindkey '^[[B' history-beginning-search-forward
+
+autoload -Uz zmv
+alias zcp='zmv -C'
+alias zln='zmv -L'
+
+# "If a command is issued that can’t be executed as a normal command,
+  # and the command is the name of a directory, perform the cd command
+  # to that directory."
+  # https://zsh.sourceforge.io/Doc/Release/Options.html#Changing-Directories
+  #
+  # That is, enter a path to cd to it
+setopt auto_cd auto_pushd
+
+# zsh options
+  # "If a completion is performed with the cursor within a word, and a
+  # full completion is inserted, the cursor is moved to the end of the
+  # word."
+  # https://zsh.sourceforge.io/Doc/Release/Options.html#Completion-4
+  setopt always_to_end
+
+# "Turns on interactive comments; comments begin with a #."
+  # https://zsh.sourceforge.io/Intro/intro_16.html
+  #
+  # That is, enable comments in the terminal. Nice when copying and
+  # pasting from documentation/tutorials, and disable part of
+  # a command pulled up from history.
+  setopt interactivecomments
 
 alias cat='bat'
 alias man='batman'
@@ -142,11 +188,11 @@ export DOTNET_ROOT="/opt/homebrew/opt/dotnet/libexec"
 
 #alias firefox-dev='~/.local/share/umake/web/firefox-dev/firefox'
 #alias ll='ls -alF'
-#alias la='ls -A'
+alias ls='ls -G'
+alias la='ls -la'
 #alias enteruni='ssh -p 922 user@linux.example.edu'
 #alias enterpcx='ssh -p 922 user@proj.example.edu'
-# trying to add l='ls -la -Rt' to list sorted by date
-# none of these were working at all tho 8-2-17
+alias l='ls -lat'   # newest first
 
 # mise
 if command -v mise >/dev/null 2>&1; then
@@ -162,3 +208,7 @@ export PATH="/Users/kvams/.rd/bin:$PATH"
 # bun
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
+
+path+=$HOME/bin
+source /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+
