@@ -22,6 +22,11 @@ From an iPhone, use GitHub Mobile or bookmark:
 https://github.com/sethkvam/todo/issues/new?labels=inbox
 ```
 
+To review X bookmarks on a Mac and classify each as `explore` (read later),
+`inbox` (todo), or skip, use the [`x-bookmarks`](x-bookmark-todos.md) importer.
+It is a manual, one-way workflow; GitHub remains canonical after a bookmark is
+captured.
+
 ## Labels and Saved Views
 
 - [`inbox`](https://github.com/sethkvam/todo/issues?q=is%3Aissue+is%3Aopen+label%3Ainbox)

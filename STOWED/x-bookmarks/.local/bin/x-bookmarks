@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly x_bookmarks_libexec="${X_BOOKMARKS_LIBEXEC:-$HOME/.local/lib/x-bookmarks/x_bookmarks.py}"
+
+if [[ ! -f "$x_bookmarks_libexec" ]]; then
+  printf 'x-bookmarks: ERROR: importer is missing at %s\n' "$x_bookmarks_libexec" >&2
+  exit 2
+fi
+
+exec python3 "$x_bookmarks_libexec" "$@"

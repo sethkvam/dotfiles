@@ -38,6 +38,7 @@ Use sfw to intercept package safety.
 Operational guides
 ---------------------
 - [local AI credit tracker](ai-credit-tracker.md)
+- [X bookmarks to todos and read later](x-bookmark-todos.md)
 
 ---------------------
 Future thoughts

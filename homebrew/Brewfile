@@ -1,5 +1,6 @@
 tap "docker/tap"
 tap "tw93/tap"
+tap "xdevplatform/tap"
 # Static analysis and lint tool, for (ba)sh scripts
 brew "shellcheck"
 # Static checker for GitHub Actions workflow files
@@ -56,6 +57,8 @@ brew "yarn"
 brew "zizmor"
 # OpenAI's coding agent that runs in your terminal
 cask "codex"
+# Official OAuth-aware CLI for the X API
+cask "xdevplatform/tap/xurl"
 # Text editor
 cask "emacs-app"
 # Terminal emulator that uses platform-native UI and GPU acceleration

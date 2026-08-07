@@ -19,6 +19,7 @@ stow --target="$HOME" --verbose npm
 stow --target="$HOME" --verbose mise
 stow --target="$HOME" --verbose uv
 stow --target="$HOME" --verbose ai-credits
+stow --target="$HOME" --verbose x-bookmarks
 #stow --target="$HOME" --verbose codex
 #stow --target="$HOME" --verbose opencode
 

@@ -20,6 +20,9 @@ flowchart TD
         %% source[aiCreditsPackage]: STOWED/ai-credits/**, STOWED/tmux/.tmux.conf
         aiCreditsPackage["AI credit tracker package"]
 
+        %% source[xBookmarksPackage]: STOWED/x-bookmarks/**, _scripts/test-x-bookmarks.py
+        xBookmarksPackage["X bookmark importer package"]
+
         %% source[stowRunner]: _scripts/stowfile.sh
         stowRunner["_scripts/stowfile.sh"]
 
@@ -50,6 +53,8 @@ flowchart TD
     subgraph runtimeInputs["Runtime inputs not managed by this repository"]
         direction TB
         nativeUsageMetadata["Codex and OpenCode local metadata"]
+        xBookmarkAccess["X OAuth app, credits, and bookmarks"]
+        githubTodoAccess["GitHub CLI auth and private todo repository"]
     end
 
     subgraph consumers["Provisioning and validation tools"]
@@ -61,12 +66,15 @@ flowchart TD
         via["VIA keyboard configurator"]
         vpsOperator["Guarded operator workflow"]
         aiCreditsRuntime["Python and SQLite credit estimator"]
+        xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
     end
 
     stowRunner -->|selects packages| stowedPackages
     stowRunner -->|selects package| aiCreditsPackage
+    stowRunner -->|selects package| xBookmarksPackage
     stowedPackages -->|input| gnuStow
     aiCreditsPackage -->|input| gnuStow
+    xBookmarksPackage -->|input| gnuStow
     brewManifest -->|manifest| packageManagers
     toolManifests -.->|manual or unfinished path| packageManagers
     codexEnvironment -->|setup and actions| codexWorktree
@@ -86,6 +94,8 @@ flowchart TD
         remoteVps["Remote Ubuntu VPS"]
         usageLedger["Metadata-only usage ledger"]
         creditStatus["tmux and optional SwiftBar status"]
+        todoInbox["Private GitHub todo issues"]
+        xBookmarkReceipts["Local bookmark ID receipts"]
     end
 
     gnuStow -->|creates or refreshes| homeLinks
@@ -100,6 +110,12 @@ flowchart TD
     homeLinks -->|command and rates| aiCreditsRuntime
     aiCreditsRuntime -->|writes locally| usageLedger
     aiCreditsRuntime -->|renders estimate| creditStatus
+    homeLinks -->|command| xBookmarksRuntime
+    xBookmarkAccess -->|read-only OAuth and paid reads| xBookmarksRuntime
+    githubTodoAccess -->|authenticated issue access| xBookmarksRuntime
+    localTools -->|xurl and GitHub CLI| xBookmarksRuntime
+    xBookmarksRuntime -->|creates only with apply| todoInbox
+    xBookmarksRuntime -->|records returned issue URLs| xBookmarkReceipts
 
     draftInstaller -.->|unfinished orchestration| stowRunner
     draftInstaller -.->|unfinished orchestration| packageManagers
@@ -107,7 +123,7 @@ flowchart TD
     classDef draft fill:#fff4cc,stroke:#9a6700,stroke-dasharray: 5 5,color:#3d2b00;
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class draftInstaller draft;
-    class macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus manual;
+    class macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,xBookmarksRuntime manual;
 ```
 
 ## Scope and evidence
@@ -118,6 +134,7 @@ flowchart TD
 | Local tools         | `homebrew/Brewfile`, npm and uv manifests        | The Brewfile has a dedicated runner; npm and uv lists feed manual or unfinished paths. None proves installation on a host. |
 | Codex worktrees     | `.codex/environments/environment.toml`           | New managed worktrees run read-only prerequisite checks and expose validation actions.                                     |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf` | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.            |
+| X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; only `--apply` creates private GitHub issues and local receipts. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`   | These are separate, operator-invoked paths rather than one automatic installer.                                            |
 | Draft orchestration | `_scripts/install-UNTESTED.sh`                   | The script intends to connect setup steps but remains explicitly unfinished and unverified.                                |
 
