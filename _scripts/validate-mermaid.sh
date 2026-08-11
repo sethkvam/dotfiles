@@ -64,7 +64,7 @@ elif [[ ${MERMAID_USE_NPX:-0} == 1 ]]; then
     printf 'MERMAID_USE_NPX=1 requires npx on PATH.\n' >&2
     exit 2
   fi
-  renderer=(npx --yes --package @mermaid-js/mermaid-cli mmdc)
+  renderer=(npx --yes --package @mermaid-js/mermaid-cli@11.16.0 mmdc)
 else
   cat >&2 <<'EOF'
 Mermaid CLI (mmdc) is not installed.

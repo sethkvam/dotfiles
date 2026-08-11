@@ -1,0 +1,3 @@
+model_reasoning_summary = "concise"
+model_verbosity = "medium"
+web_search = "cached"

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Initialize Codex Worktree"
+  short_description: "Set up safe Codex worktree automation"
+  default_prompt: "Use $initialize-codex-worktree to inspect this repository and create a safe, validated local worktree environment."
