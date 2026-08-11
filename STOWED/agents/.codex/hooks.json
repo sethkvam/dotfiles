@@ -1,118 +1,15 @@
 {
-  "hooks" : {
-    "PermissionRequest" : [
+  "hooks": {
+    "PreToolUse": [
       {
-        "hooks" : [
+        "hooks": [
           {
-            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
-            "timeout" : 7200,
-            "type" : "command"
-          }
-        ]
-      }
-    ],
-    "PostCompact" : [
-      {
-        "hooks" : [
-          {
-            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
-            "timeout" : 5,
-            "type" : "command"
+            "command": "$HOME/.local/share/bash-guard/bash-guard.sh",
+            "statusMessage": "Checking command safety",
+            "type": "command"
           }
         ],
-        "matcher" : "manual|auto"
-      }
-    ],
-    "PostToolUse" : [
-      {
-        "hooks" : [
-          {
-            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
-            "timeout" : 5,
-            "type" : "command"
-          }
-        ],
-        "matcher" : ""
-      }
-    ],
-    "PreCompact" : [
-      {
-        "hooks" : [
-          {
-            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
-            "timeout" : 5,
-            "type" : "command"
-          }
-        ],
-        "matcher" : "manual|auto"
-      }
-    ],
-    "PreToolUse" : [
-      {
-        "hooks" : [
-          {
-            "command" : "$HOME\/.local\/share\/bash-guard\/bash-guard.sh",
-            "statusMessage" : "Checking command safety",
-            "type" : "command"
-          }
-        ],
-        "matcher" : "^Bash$"
-      }
-    ],
-    "SessionEnd" : [
-      {
-        "hooks" : [
-          {
-            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
-            "timeout" : 3,
-            "type" : "command"
-          }
-        ]
-      }
-    ],
-    "SessionStart" : [
-      {
-        "hooks" : [
-          {
-            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
-            "timeout" : 5,
-            "type" : "command"
-          }
-        ],
-        "matcher" : "startup|resume|clear"
-      }
-    ],
-    "Stop" : [
-      {
-        "hooks" : [
-          {
-            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
-            "timeout" : 5,
-            "type" : "command"
-          }
-        ]
-      }
-    ],
-    "SubagentStop" : [
-      {
-        "hooks" : [
-          {
-            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
-            "timeout" : 5,
-            "type" : "command"
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit" : [
-      {
-        "hooks" : [
-          {
-            "command" : "'\/Users\/kvams\/.vibe-island\/bin\/vibe-island-bridge' --source codex",
-            "timeout" : 5,
-            "type" : "command"
-          }
-        ]
+        "matcher": "^Bash$"
       }
     ]
   }

@@ -1,5 +1,5 @@
 tap "docker/tap"
-tap "tw93/tap"
+tap "xdevplatform/tap"
 # Static analysis and lint tool, for (ba)sh scripts
 brew "shellcheck"
 # Static checker for GitHub Actions workflow files
@@ -12,6 +12,8 @@ brew "bat-extras"
 brew "coreutils"
 # Pack, ship and run any application as a lightweight container
 brew "docker"
+# GNU Emacs text editor
+brew "emacs"
 # Run arbitrary commands when files change
 brew "entr"
 # Modern, maintained replacement for ls
@@ -66,8 +68,8 @@ brew "zsh-syntax-highlighting"
 cask "1password-cli"
 # OpenAI's coding agent that runs in your terminal
 cask "codex"
-# GNU Emacs text editor
-cask "emacs-app"
+# Official OAuth-aware CLI for the X API
+cask "xdevplatform/tap/xurl"
 # Build, run, and govern agents across the software development lifecycle
 cask "docker/tap/sbx"
 # Open-source code editor
@@ -88,6 +90,7 @@ vscode "ms-vscode.cpptools-extension-pack"
 vscode "ms-vscode.cpptools-themes"
 vscode "ms-vscode.makefile-tools"
 uv "blender-mcp-server", with: ["mcp==1.29.0"], source: "git+https://github.com/djeada/blender-mcp-server.git@7eed33edf4aca2ab0ca84a6da27321f89f68b504"
+npm "@mermaid-js/mermaid-cli"
 npm "corepack"
 npm "prettier"
 npm "sfw"

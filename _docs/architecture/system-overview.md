@@ -128,15 +128,15 @@ flowchart TD
 
 ## Scope and evidence
 
-| Area                | Source of truth                                  | What the diagram claims                                                                                                    |
-| ------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`              | GNU Stow maps selected packages into the user's home directory.                                                            |
-| Local tools         | `homebrew/Brewfile`, npm and uv manifests        | The Brewfile has a dedicated runner; npm and uv lists feed manual or unfinished paths. None proves installation on a host. |
-| Codex worktrees     | `.codex/environments/environment.toml`           | New managed worktrees run read-only prerequisite checks and expose validation actions.                                     |
-| AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf` | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.            |
-| X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; only `--apply` creates private GitHub issues and local receipts. |
-| Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`   | These are separate, operator-invoked paths rather than one automatic installer.                                            |
-| Draft orchestration | `_scripts/install-UNTESTED.sh`                   | The script intends to connect setup steps but remains explicitly unfinished and unverified.                                |
+| Area                | Source of truth                                         | What the diagram claims                                                                                                                                            |
+| ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`                     | GNU Stow maps selected packages into the user's home directory.                                                                                                    |
+| Local tools         | `homebrew/Brewfile`, npm and uv manifests               | The Brewfile has a dedicated runner; npm and uv lists feed manual or unfinished paths. None proves installation on a host.                                         |
+| Codex worktrees     | `.codex/environments/environment.toml`                  | New managed worktrees run read-only prerequisite checks and expose validation actions.                                                                             |
+| AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
+| X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
+| Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
+| Draft orchestration | `_scripts/install-UNTESTED.sh`                          | The script intends to connect setup steps but remains explicitly unfinished and unverified.                                                                        |
 
 ## Refresh contract
 

@@ -211,4 +211,3 @@ export PATH="$BUN_INSTALL/bin:$PATH"
 
 path+=$HOME/bin
 source /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
-
