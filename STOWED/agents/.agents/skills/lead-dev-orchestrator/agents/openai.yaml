@@ -1,0 +1,4 @@
+interface:
+  display_name: "Lead Dev Orchestrator"
+  short_description: "Orchestrate implementation with subagents"
+  default_prompt: "Use $lead-dev-orchestrator to lead and deliver this implementation with bounded subagent delegation."
