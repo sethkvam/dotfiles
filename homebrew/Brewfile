@@ -1,6 +1,5 @@
 tap "docker/tap"
 tap "tw93/tap"
-tap "xdevplatform/tap"
 # Static analysis and lint tool, for (ba)sh scripts
 brew "shellcheck"
 # Static checker for GitHub Actions workflow files
@@ -39,6 +38,8 @@ brew "ripgrep"
 brew "opencode"
 # Package compiler and linker metadata toolkit
 brew "pkgconf"
+# Command-line shell and scripting language
+brew "powershell"
 # Fast Git hook manager written in Rust, drop-in alternative to pre-commit
 brew "prek"
 # Rust toolchain installer
@@ -51,19 +52,22 @@ brew "sevenzip"
 brew "stow"
 # Terminal multiplexer
 brew "tmux"
+# CLI tool that moves files or folder to the trash
+brew "trash"
+# Display directories as trees (with optional color/HTML output)
+brew "tree"
 # JavaScript package manager
 brew "yarn"
 # Find security issues in GitHub Actions setups
 brew "zizmor"
+# Fish shell like syntax highlighting for zsh
+brew "zsh-syntax-highlighting"
+# Command-line interface for 1Password
+cask "1password-cli"
 # OpenAI's coding agent that runs in your terminal
 cask "codex"
-# Official OAuth-aware CLI for the X API
-cask "xdevplatform/tap/xurl"
-# Text editor
+# GNU Emacs text editor
 cask "emacs-app"
-# Terminal emulator that uses platform-native UI and GPU acceleration
-cask "ghostty"
-cask "kakuku"
 # Build, run, and govern agents across the software development lifecycle
 cask "docker/tap/sbx"
 # Open-source code editor
@@ -83,8 +87,8 @@ vscode "ms-vscode.cpptools"
 vscode "ms-vscode.cpptools-extension-pack"
 vscode "ms-vscode.cpptools-themes"
 vscode "ms-vscode.makefile-tools"
+uv "blender-mcp-server", with: ["mcp==1.29.0"], source: "git+https://github.com/djeada/blender-mcp-server.git@7eed33edf4aca2ab0ca84a6da27321f89f68b504"
 npm "corepack"
 npm "prettier"
 npm "sfw"
 npm "typescript"
-brew "1password-cli"
