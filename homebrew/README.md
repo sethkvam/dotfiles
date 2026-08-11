@@ -1,3 +1,176 @@
-see:
-- _scripts/install-brewfile.sh
-- _scripts/update-brewfile.sh
+# Homebrew quick reference
+
+[`Brewfile`](Brewfile) is the tracked package inventory for this dotfiles
+repository. It contains 57 declarations: 3 taps, 28 formulae, 7 casks, 15
+Visual Studio Code extensions, and 4 global npm packages.
+
+This documents the repository's desired state, not a fresh scan of the current
+machine. An item can be listed here even when it is not presently installed,
+and locally installed items or transitive dependencies are out of scope unless
+they are declared explicitly in the Brewfile.
+
+Each item below links to its official project, vendor documentation, or package
+listing. Descriptions are intentionally short so this stays useful as a quick
+reference.
+
+## Relationship map
+
+Solid arrows show declared package, provider, runtime, or extension
+relationships. Dotted arrows show common workflow relationships, not Homebrew
+dependencies. The map highlights connected tools; standalone utilities remain
+in the tables below. Extension relationships follow the official
+[Python extension](https://marketplace.visualstudio.com/items?itemName=ms-python.python)
+and [C/C++ Extension Pack](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools-extension-pack)
+listings.
+
+```mermaid
+flowchart TD
+    %% source[brewManifest]: homebrew/Brewfile
+    brewManifest["homebrew/Brewfile"]
+    taps["Taps"]
+    formulae["Formulae"]
+    casks["Casks"]
+    vscodeExtensions["VS Code extensions"]
+    npmGlobals["Global npm packages"]
+
+    brewManifest -->|declares| taps
+    brewManifest -->|declares| formulae
+    brewManifest -->|declares| casks
+    brewManifest -->|declares| vscodeExtensions
+    brewManifest -->|declares| npmGlobals
+
+    dockerTap["docker/tap"] -->|provides| sbx["sbx"]
+    tw93Tap["tw93/tap"] -->|provides| kaku["Kaku / kakuku"]
+    xdevTap["xdevplatform/tap"] -->|provides| xurl["xurl"]
+    taps --> dockerTap
+    taps --> tw93Tap
+    taps --> xdevTap
+    casks --> sbx
+    casks --> kaku
+    casks --> xurl
+
+    visualStudioCode["Visual Studio Code"] -->|hosts| vscodeExtensions
+    casks --> visualStudioCode
+
+    pythonExtension["Python"] -->|optionally installs| pythonAddons["Pylance<br/>Python Debugger<br/>Python Environments"]
+    cppPack["C/C++ Extension Pack"] -->|bundles| cppAddons["C/C++<br/>C/C++ Themes<br/>C/C++ DevTools<br/>CMake Tools"]
+    vscodeExtensions --> pythonExtension
+    vscodeExtensions --> cppPack
+
+    %% source[npmRuntime]: STOWED/npm/README.md
+    mise["mise"] -->|manages outside Brewfile| nodeRuntime["Node.js runtime"]
+    nodeRuntime -->|provides| npm["npm"]
+    npm -->|installs| npmGlobals
+    npmGlobals --> sfw["sfw"]
+    sfw -.->|wraps package installs| npm
+    formulae --> mise
+
+    batExtras["bat-extras"] -->|extends| bat["bat"]
+    formulae --> batExtras
+    formulae --> bat
+
+    containerExtensions["Containers<br/>Dev Containers"] -.->|use a container engine| dockerCli["Docker CLI"]
+    vscodeExtensions --> containerExtensions
+    formulae --> dockerCli
+
+    ghostty["Ghostty"] -.->|hosts| multiplexers["tmux / herdr"]
+    kaku -.->|hosts| multiplexers
+    multiplexers -.->|run| codex["Codex"]
+    multiplexers -.->|run| opencode["OpenCode"]
+    casks --> ghostty
+    formulae --> multiplexers
+    casks --> codex
+    formulae --> opencode
+```
+
+## Taps
+
+Taps add package repositories to Homebrew; they are sources for packages rather
+than end-user tools themselves.
+
+| Item                                                               | What it provides                                                |
+| ------------------------------------------------------------------ | --------------------------------------------------------------- |
+| [`docker/tap`](https://github.com/docker/homebrew-tap)             | Docker's Homebrew releases, used here for `sbx`.                |
+| [`tw93/tap`](https://github.com/tw93/homebrew-tap)                 | tw93's Homebrew releases, used here for `kakuku`.               |
+| [`xdevplatform/tap`](https://github.com/xdevplatform/homebrew-tap) | X Developer Platform's Homebrew releases, used here for `xurl`. |
+
+## Formulae
+
+Formulae are command-line tools and libraries installed by Homebrew.
+
+| Item                                                           | What it does                                                                           |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [`shellcheck`](https://www.shellcheck.net/)                    | Finds bugs and portability problems in shell scripts.                                  |
+| [`actionlint`](https://rhysd.github.io/actionlint/)            | Checks GitHub Actions workflow files for syntax and semantic errors.                   |
+| [`bat`](https://github.com/sharkdp/bat)                        | Displays files with syntax highlighting, Git integration, and paging.                  |
+| [`bat-extras`](https://github.com/eth-p/bat-extras)            | Adds helper scripts that integrate `bat` with tools such as `man`, `grep`, and `diff`. |
+| [`coreutils`](https://www.gnu.org/software/coreutils/)         | Provides GNU file, shell, and text-processing utilities.                               |
+| [`docker`](https://docs.docker.com/reference/cli/docker/)      | Provides the Docker CLI for building and managing containers.                          |
+| [`entr`](https://eradman.com/entrproject/)                     | Runs a command whenever watched files change.                                          |
+| [`eza`](https://eza.rocks/)                                    | Provides a modern, colorized replacement for `ls`.                                     |
+| [`fzf`](https://junegunn.github.io/fzf/)                       | Adds an interactive command-line fuzzy finder.                                         |
+| [`gh`](https://cli.github.com/)                                | Works with GitHub repositories, issues, pull requests, and Actions from the terminal.  |
+| [`git-delta`](https://dandavison.github.io/delta/)             | Renders readable, syntax-highlighted Git diffs.                                        |
+| [`git-filter-repo`](https://github.com/newren/git-filter-repo) | Rewrites Git history quickly and safely.                                               |
+| [`herdr`](https://herdr.dev/)                                  | Multiplexes coding agents in terminal-based workflows.                                 |
+| [`jq`](https://jqlang.github.io/jq/)                           | Filters, transforms, and queries JSON from the command line.                           |
+| [`mise`](https://mise.jdx.dev/)                                | Installs and selects project-specific language runtimes and tools.                     |
+| [`sqlite`](https://sqlite.org/index.html)                      | Provides the SQLite database engine and command-line shell.                            |
+| [`ripgrep`](https://github.com/BurntSushi/ripgrep)             | Searches text recursively with fast, Git-aware defaults.                               |
+| [`opencode`](https://opencode.ai/)                             | Runs an open-source AI coding agent in the terminal.                                   |
+| [`pkgconf`](https://github.com/pkgconf/pkgconf)                | Resolves compiler and linker flags from package metadata.                              |
+| [`prek`](https://prek.j178.dev/)                               | Runs and manages pre-commit hooks with a fast Rust implementation.                     |
+| [`rustup`](https://rust-lang.github.io/rustup/)                | Installs and switches Rust toolchains and targets.                                     |
+| [`sdl2-compat`](https://github.com/libsdl-org/sdl2-compat)     | Runs SDL2 software through an SDL3-backed compatibility layer.                         |
+| [`sevenzip`](https://7-zip.org/)                               | Creates and extracts 7-Zip and other archive formats.                                  |
+| [`stow`](https://www.gnu.org/software/stow/)                   | Manages symlink trees, used here to deploy dotfiles into the home directory.           |
+| [`tmux`](https://tmux.github.io/)                              | Creates persistent terminal sessions with multiple windows and panes.                  |
+| [`yarn`](https://yarnpkg.com/)                                 | Installs and manages JavaScript project dependencies.                                  |
+| [`zizmor`](https://docs.zizmor.sh/)                            | Audits GitHub Actions workflows for security problems.                                 |
+| [`1password-cli`](https://developer.1password.com/docs/cli/)   | Accesses 1Password vault data and integrations from the command line.                  |
+
+## Casks
+
+Casks install macOS applications and vendor-distributed command-line tools.
+
+| Item                                                      | What it does                                                       |
+| --------------------------------------------------------- | ------------------------------------------------------------------ |
+| [`codex`](https://learn.chatgpt.com/docs/codex/cli)       | Runs OpenAI's coding agent from the terminal.                      |
+| [`xdevplatform/tap/xurl`](https://docs.x.com/tools/xurl)  | Sends authenticated, curl-like requests to the X API.              |
+| [`emacs-app`](https://emacsformacosx.com/)                | Installs the macOS application build of the GNU Emacs text editor. |
+| [`ghostty`](https://ghostty.org/)                         | Provides a fast, native, GPU-accelerated terminal emulator.        |
+| [`kakuku`](https://github.com/tw93/Kaku)                  | Installs Kaku, a terminal designed for AI coding workflows.        |
+| [`docker/tap/sbx`](https://docs.docker.com/ai/sandboxes/) | Runs AI coding agents in isolated microVM environments.            |
+| [`visual-studio-code`](https://code.visualstudio.com/)    | Provides Microsoft's extensible source-code editor.                |
+
+## Visual Studio Code extensions
+
+| Item                                                                                                                               | What it does                                                               |
+| ---------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| [`github.vscode-github-actions`](https://marketplace.visualstudio.com/items?itemName=github.vscode-github-actions)                 | Authors workflows and manages GitHub Actions runs from VS Code.            |
+| [`ms-azuretools.vscode-bicep`](https://marketplace.visualstudio.com/items?itemName=ms-azuretools.vscode-bicep)                     | Adds validation, IntelliSense, and other language tooling for Bicep.       |
+| [`ms-azuretools.vscode-containers`](https://marketplace.visualstudio.com/items?itemName=ms-azuretools.vscode-containers)           | Builds, manages, deploys, and debugs containerized applications.           |
+| [`ms-dotnettools.vscode-dotnet-runtime`](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.vscode-dotnet-runtime) | Installs .NET runtimes and SDKs needed by other extensions.                |
+| [`ms-python.debugpy`](https://marketplace.visualstudio.com/items?itemName=ms-python.debugpy)                                       | Debugs Python with breakpoints, stepping, and variable inspection.         |
+| [`ms-python.python`](https://marketplace.visualstudio.com/items?itemName=ms-python.python)                                         | Adds core Python editing, testing, debugging, and environment integration. |
+| [`ms-python.vscode-pylance`](https://marketplace.visualstudio.com/items?itemName=ms-python.vscode-pylance)                         | Provides fast, type-aware Python language support and IntelliSense.        |
+| [`ms-python.vscode-python-envs`](https://marketplace.visualstudio.com/items?itemName=ms-python.vscode-python-envs)                 | Creates, selects, and manages Python environments and packages.            |
+| [`ms-vscode-remote.remote-containers`](https://marketplace.visualstudio.com/items?itemName=ms-vscode-remote.remote-containers)     | Uses a container as a reproducible, full-featured development environment. |
+| [`ms-vscode.cmake-tools`](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cmake-tools)                               | Configures, builds, tests, and debugs CMake projects.                      |
+| [`ms-vscode.cpp-devtools`](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpp-devtools)                             | Exposes C++ and CMake-aware tools to GitHub Copilot agent mode.            |
+| [`ms-vscode.cpptools`](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools)                                     | Adds C and C++ IntelliSense, code navigation, and debugging.               |
+| [`ms-vscode.cpptools-extension-pack`](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools-extension-pack)       | Bundles Microsoft's core C/C++ and CMake extensions.                       |
+| [`ms-vscode.cpptools-themes`](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools-themes)                       | Adds Visual Studio-inspired themes with C/C++ semantic coloring.           |
+| [`ms-vscode.makefile-tools`](https://marketplace.visualstudio.com/items?itemName=ms-vscode.makefile-tools)                         | Configures and builds Makefile projects with VS Code integration.          |
+
+## Global npm packages
+
+These packages are installed globally by `brew bundle`, not managed by a
+project's local `package.json`.
+
+| Item                                                | What it does                                                                    |
+| --------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [`corepack`](https://github.com/nodejs/corepack)    | Selects and launches the package-manager version declared by a Node.js project. |
+| [`prettier`](https://prettier.io/)                  | Formats source code consistently across supported languages.                    |
+| [`sfw`](https://github.com/SocketDev/sfw-installer) | Wraps npm with Socket Firewall package-safety checks.                           |
+| [`typescript`](https://www.typescriptlang.org/)     | Provides the TypeScript compiler and language tooling.                          |
