@@ -40,4 +40,4 @@ fi
 
 echo "Done."
 
-# TODO ./uv-install.sh
+# Persistent uv tools are declared in homebrew/Brewfile and installed above.

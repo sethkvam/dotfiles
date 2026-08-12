@@ -32,8 +32,8 @@ flowchart TD
         %% source[brewManifest]: homebrew/Brewfile
         brewManifest["homebrew/Brewfile"]
 
-        %% source[toolManifests]: STOWED/npm/global-packages.txt, STOWED/npm/npx-packages.txt, _scripts/uv-tools.txt
-        toolManifests["npm, npx, and uv tool manifests"]
+        %% source[toolManifests]: STOWED/npm/global-packages.txt, STOWED/npm/npx-packages.txt
+        toolManifests["npm and npx tool manifests"]
 
         %% source[codexEnvironment]: .codex/environments/environment.toml
         codexEnvironment["Codex worktree environment"]
@@ -144,7 +144,7 @@ flowchart TD
 | Area                | Source of truth                                         | What the diagram claims                                                                                                                                            |
 | ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`                     | GNU Stow maps selected packages into the user's home directory.                                                                                                    |
-| Local tools         | `homebrew/Brewfile`, npm, npx, and uv manifests         | The Brewfile has a dedicated runner; npm and uv lists feed manual or unfinished paths, while the npx cache restore remains operator-invoked. None proves installation on a host. |
+| Local tools         | `homebrew/Brewfile` plus npm and npx manifests           | The Brewfile declares Homebrew packages plus persistent npm and uv tools; separate npm and npx lists feed manual or unfinished paths. None proves installation on a host. |
 | Codex worktrees     | `.codex/environments/environment.toml`                  | New managed worktrees run read-only prerequisite checks and expose validation actions.                                                                             |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |

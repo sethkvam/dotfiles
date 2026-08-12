@@ -24,14 +24,16 @@ cd ~/dotfiles
 Python
 ---------------------
 mise manages global/default Python versions.
-uv manages project environments and standalone Python CLI tools.
+uv manages Python project environments, dependencies, and lockfiles.
+The Brewfile declares persistent Python CLI tools; use uvx for one-off tools
+and keep project linters and formatters in each project's lockfile.
 
 ---------------------
 Tooling/Versioning Strategy
 ---------------------
 Use mise for Node/Python/Go.
 Use rustup for Rust.
-Use uv for Python tools.
+Use uv for Python projects and Python CLI tools.
 Use sfw to intercept package safety.
 
 ---------------------

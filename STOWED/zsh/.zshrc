@@ -54,7 +54,7 @@ HIST_STAMPS="yyyy-mm-dd"
 # Custom plugins may be added to $ZSH_CUSTOM/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
-plugins=(git mise tmux eza alias-finder zsh-interactive-cd fzf)
+plugins=(git tmux eza alias-finder zsh-interactive-cd fzf)
 
 # tmux / Oh My Zsh integration
 # tmux autostart via Oh My Zsh tmux plugin
@@ -194,10 +194,6 @@ alias la='ls -la'
 #alias enterpcx='ssh -p 922 user@proj.example.edu'
 alias l='ls -lat'   # newest first
 
-# mise
-if command -v mise >/dev/null 2>&1; then
-  eval "$(mise activate zsh)"
-fi
 ### MANAGED BY RANCHER DESKTOP START (DO NOT EDIT)
 export PATH="/Users/kvams/.rd/bin:$PATH"
 ### MANAGED BY RANCHER DESKTOP END (DO NOT EDIT)
@@ -211,3 +207,8 @@ export PATH="$BUN_INSTALL/bin:$PATH"
 
 path+=$HOME/bin
 source /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+
+# mise
+if command -v mise >/dev/null 2>&1; then
+  eval "$(mise activate zsh)"
+fi

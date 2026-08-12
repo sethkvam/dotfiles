@@ -20,9 +20,6 @@ stow --target="$HOME" --verbose mise
 stow --target="$HOME" --verbose uv
 stow --target="$HOME" --verbose ai-credits
 stow --target="$HOME" --verbose x-bookmarks
-#stow --target="$HOME" --verbose codex
-#stow --target="$HOME" --verbose opencode
-
 # Pre-create machine-local target directories so a fresh install gets leaf
 # links instead of folding runtime directories into the repository.
 mkdir -p \
@@ -32,7 +29,8 @@ mkdir -p \
   "$HOME/.local/share/bash-guard" \
   "$HOME/.local/share/imessage-todo" \
   "$HOME/.config/opencode"
-stow -R --target="$HOME" --verbose agents
+stow -R --target="$HOME" --verbose agents # codex, opencode, etc.
 
+rehash
 reloadzsh
 bupd

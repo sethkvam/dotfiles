@@ -1,8 +1,8 @@
 # Homebrew quick reference
 
 [`Brewfile`](Brewfile) is the tracked package inventory for this dotfiles
-repository. It contains 60 declarations: 2 taps, 32 formulae, 5 casks, 15
-Visual Studio Code extensions, 1 uv tool, and 5 global npm packages.
+repository. It contains 62 declarations: 2 taps, 33 formulae, 5 casks, 15
+Visual Studio Code extensions, 2 uv tools, and 5 global npm packages.
 
 This documents the repository's desired state, not a fresh scan of the current
 machine. An item can be listed here even when it is not presently installed,
@@ -65,6 +65,9 @@ flowchart TD
     sfw -.->|wraps package installs| npm
     formulae --> mise
 
+    uvRuntime["uv"] -->|installs| uvTools
+    formulae --> uvRuntime
+
     batExtras["bat-extras"] -->|extends| bat["bat"]
     formulae --> batExtras
     formulae --> bat
@@ -126,6 +129,7 @@ Formulae are command-line tools and libraries installed by Homebrew.
 | [`tmux`](https://tmux.github.io/)                                                 | Creates persistent terminal sessions with multiple windows and panes.                  |
 | [`trash`](https://github.com/ali-rantakari/trash)                                 | Moves files and folders to the macOS Trash from the command line.                      |
 | [`tree`](https://oldmanprogrammer.net/source.php?dir=projects/tree)               | Displays directory structures as indented trees.                                       |
+| [`uv`](https://docs.astral.sh/uv/)                                               | Manages Python projects, environments, dependencies, and standalone CLI tools.          |
 | [`yarn`](https://yarnpkg.com/)                                                    | Installs and manages JavaScript project dependencies.                                  |
 | [`zizmor`](https://docs.zizmor.sh/)                                               | Audits GitHub Actions workflows for security problems.                                 |
 | [`zsh-syntax-highlighting`](https://github.com/zsh-users/zsh-syntax-highlighting) | Adds interactive syntax highlighting to Zsh.                                           |
@@ -169,6 +173,12 @@ These Python CLI tools are installed through the Brewfile's `uv` stanza.
 | Item                                                                 | What it does                                                         |
 | -------------------------------------------------------------------- | -------------------------------------------------------------------- |
 | [`blender-mcp-server`](https://github.com/djeada/blender-mcp-server) | Exposes Blender operations through MCP for agent-assisted workflows. |
+| [`ipython`](https://ipython.org/)                                   | Provides an enhanced interactive Python shell for cross-project use.  |
+
+Project linters and formatters such as Ruff and Black belong in each project's
+`pyproject.toml` and lockfile. Use `uvx` for an occasional unpinned run instead
+of adding another global tool entry. `prek`, declared above as a Homebrew
+formula, is the global pre-commit hook runner.
 
 ## Global npm packages
 
