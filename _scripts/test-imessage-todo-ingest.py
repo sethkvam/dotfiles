@@ -1,0 +1,762 @@
+#!/usr/bin/env python3
+"""Privacy and recovery regression tests for the iMessage todo importer."""
+
+from __future__ import annotations
+
+import contextlib
+import datetime as dt
+import importlib.util
+import io
+from pathlib import Path
+import sqlite3
+import stat
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest import mock
+
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+MODULE_PATH = (
+    REPOSITORY
+    / "STOWED/agents/.local/share/imessage-todo/ingest.py"
+)
+
+SPEC = importlib.util.spec_from_file_location("imessage_todo_ingest", MODULE_PATH)
+if SPEC is None or SPEC.loader is None:
+    raise RuntimeError(f"cannot import {MODULE_PATH}")
+imessage_todo = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = imessage_todo
+SPEC.loader.exec_module(imessage_todo)
+
+
+UTC = dt.timezone.utc
+NOW = dt.datetime(2026, 8, 11, 12, 30, tzinfo=UTC)
+
+
+def apple_nanoseconds(value: dt.datetime) -> int:
+    delta = value.astimezone(UTC) - imessage_todo.APPLE_EPOCH
+    return int(delta.total_seconds() * 1_000_000_000)
+
+
+def create_messages_database(
+    path: Path,
+    *,
+    chats: tuple[tuple[int, str], ...] = ((1, "Self"),),
+    messages: tuple[tuple[int, int, str, str | None, dt.datetime], ...] = (),
+) -> None:
+    """Create the small Messages schema subset consumed by the importer."""
+
+    connection = sqlite3.connect(path)
+    try:
+        connection.executescript(
+            """
+            CREATE TABLE chat (
+                guid TEXT NOT NULL,
+                display_name TEXT,
+                chat_identifier TEXT,
+                service_name TEXT
+            );
+            CREATE TABLE message (
+                guid TEXT,
+                text TEXT,
+                attributedBody BLOB,
+                date INTEGER,
+                associated_message_type INTEGER DEFAULT 0,
+                cache_has_attachments INTEGER DEFAULT 0
+            );
+            CREATE TABLE chat_message_join (
+                chat_id INTEGER NOT NULL,
+                message_id INTEGER NOT NULL
+            );
+            CREATE TABLE message_attachment_join (
+                message_id INTEGER NOT NULL,
+                attachment_id INTEGER NOT NULL
+            );
+            CREATE TABLE attachment (guid TEXT);
+            """
+        )
+        for chat_id, name in chats:
+            connection.execute(
+                "INSERT INTO chat(ROWID, guid, display_name, chat_identifier, "
+                "service_name) VALUES (?, ?, ?, ?, ?)",
+                (chat_id, f"chat-{chat_id}", name, name, "iMessage"),
+            )
+        for row_id, chat_id, guid, text, sent_at in messages:
+            connection.execute(
+                "INSERT INTO message(ROWID, guid, text, attributedBody, date, "
+                "associated_message_type, cache_has_attachments) "
+                "VALUES (?, ?, ?, NULL, ?, 0, 0)",
+                (row_id, guid, text, apple_nanoseconds(sent_at)),
+            )
+            connection.execute(
+                "INSERT INTO chat_message_join(chat_id, message_id) VALUES (?, ?)",
+                (chat_id, row_id),
+            )
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def source_message(
+    text: str,
+    *,
+    row_id: int = 1,
+    chat_id: int = 1,
+    sent_at: dt.datetime = NOW,
+    source_hash: str | None = None,
+) -> imessage_todo.SourceMessage:
+    return imessage_todo.SourceMessage(
+        row_id=row_id,
+        chat_id=chat_id,
+        source_hash=source_hash or imessage_todo._hash("test-source", str(row_id)),
+        text=text,
+        sent_at=sent_at,
+    )
+
+
+def one_candidate(text: str, **kwargs: object) -> imessage_todo.Candidate:
+    candidates = imessage_todo.occurrence_candidates(
+        [source_message(text, **kwargs)]
+    )
+    if len(candidates) != 1:
+        raise AssertionError(f"expected one candidate, got {len(candidates)}")
+    return candidates[0]
+
+
+def write_config(path: Path, chat_ids: tuple[int, ...] = (1,)) -> bytes:
+    imessage_todo.write_json_atomic(
+        path,
+        {
+            "version": 1,
+            "chat_ids": list(chat_ids),
+            "initial_review_start": "2026-06-01T00:00:00+00:00",
+            "repository": "sethkvam/todo",
+            "configured_at": "2026-08-11T12:00:00+00:00",
+        },
+    )
+    return path.read_bytes()
+
+
+class SelectAllFzf:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def choose_action(
+        self, candidates: list[imessage_todo.Candidate]
+    ) -> tuple[str, list[str]] | None:
+        self.calls += 1
+        return "enter", [candidate.candidate_id for candidate in candidates]
+
+
+class FakeGitHub:
+    def __init__(self, outcomes: list[object] | None = None) -> None:
+        self.outcomes = list(outcomes or [])
+        self.created: list[imessage_todo.IssueDraft] = []
+        self.existing_calls = 0
+
+    def existing_issues(self) -> imessage_todo.ExistingIssues:
+        self.existing_calls += 1
+        return imessage_todo.ExistingIssues.empty()
+
+    def create_issue(self, draft: imessage_todo.IssueDraft) -> str:
+        self.created.append(draft)
+        if not self.outcomes:
+            raise AssertionError("unexpected GitHub create")
+        outcome = self.outcomes.pop(0)
+        if isinstance(outcome, Exception):
+            raise outcome
+        return str(outcome)
+
+
+class IMessageTodoImporterTest(unittest.TestCase):
+    def test_setup_uses_fixed_two_calendar_month_window_and_multiple_chats(self) -> None:
+        class SetupFzf:
+            def select_conversations(self, conversations: object) -> tuple[int, ...]:
+                self.seen = list(conversations)
+                return (1, 2)
+
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            root = Path(directory)
+            database = root / "chat.db"
+            create_messages_database(
+                database,
+                chats=((1, "Self iMessage"), (2, "Self SMS")),
+            )
+            paths = imessage_todo.Paths(
+                config=root / "config/config.json",
+                state=root / "state/state.sqlite3",
+                lock=root / "state/review.lock",
+                messages_db=database,
+            )
+            fzf = SetupFzf()
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = imessage_todo.run_setup(
+                    SimpleNamespace(repo="sethkvam/todo"),
+                    paths,
+                    now=dt.datetime(2026, 3, 31, 9, 15, tzinfo=UTC),
+                    fzf=fzf,
+                    require_tty=False,
+                )
+            config = imessage_todo.load_config(paths.config)
+
+            self.assertEqual(result, 0)
+            self.assertEqual(config.chat_ids, (1, 2))
+            self.assertEqual(
+                config.initial_review_start,
+                dt.datetime(2026, 1, 31, 9, 15, tzinfo=UTC),
+            )
+            self.assertEqual(len(fzf.seen), 2)
+            self.assertEqual(stat.S_IMODE(paths.config.stat().st_mode), 0o600)
+
+    def test_discovery_respects_boundary_and_selected_conversations(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            database = Path(directory) / "chat.db"
+            boundary = dt.datetime(2026, 6, 11, 12, 0, tzinfo=UTC)
+            create_messages_database(
+                database,
+                chats=((1, "First self chat"), (2, "Second self chat"), (3, "Other")),
+                messages=(
+                    (1, 1, "old", "too old", boundary - dt.timedelta(seconds=1)),
+                    (2, 1, "edge", "at boundary", boundary),
+                    (3, 2, "new", "second selected", boundary + dt.timedelta(days=1)),
+                    (4, 3, "excluded", "not selected", boundary + dt.timedelta(days=1)),
+                ),
+            )
+
+            messages, stats = imessage_todo.MessagesDatabase(database).messages(
+                (1, 2), boundary
+            )
+
+            self.assertEqual([item.text for item in messages], ["at boundary", "second selected"])
+            self.assertEqual({item.chat_id for item in messages}, {1, 2})
+            self.assertEqual(stats.before_window, 1)
+            self.assertEqual(stats.readable_messages, 2)
+
+    def test_discovery_counts_all_omitted_attachments_and_attachment_only_rows(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            database = Path(directory) / "chat.db"
+            create_messages_database(
+                database,
+                messages=(
+                    (1, 1, "text-and-image", "readable text", NOW),
+                    (2, 1, "image-only", None, NOW + dt.timedelta(seconds=1)),
+                ),
+            )
+            connection = sqlite3.connect(database)
+            try:
+                connection.executemany(
+                    "INSERT INTO message_attachment_join(message_id, attachment_id) "
+                    "VALUES (?, ?)",
+                    ((1, 101), (2, 102)),
+                )
+                connection.commit()
+            finally:
+                connection.close()
+
+            messages, stats = imessage_todo.MessagesDatabase(database).messages(
+                (1,), NOW - dt.timedelta(days=1)
+            )
+
+            self.assertEqual([message.text for message in messages], ["readable text"])
+            self.assertEqual(stats.readable_messages, 1)
+            self.assertEqual(stats.attachments_omitted, 2)
+            self.assertEqual(stats.attachment_only, 1)
+
+    def test_prefix_precedence_and_per_link_candidates(self) -> None:
+        prefixed = imessage_todo.occurrence_candidates(
+            [source_message("  ADD IMPLEMENT: compare https://one.test and https://two.test")]
+        )
+        prefix_labels = [
+            one_candidate("todo: one", row_id=10).suggested_label,
+            one_candidate("ADD TODO: two", row_id=11).suggested_label,
+            one_candidate("explore: three", row_id=12).suggested_label,
+            one_candidate("add implement: four", row_id=13).suggested_label,
+        ]
+        links = imessage_todo.occurrence_candidates(
+            [source_message("Compare https://one.test/a and https://two.test/b.", row_id=2)]
+        )
+
+        self.assertEqual(len(prefixed), 1)
+        self.assertEqual(prefixed[0].kind, imessage_todo.CandidateKind.MESSAGE)
+        self.assertEqual(prefixed[0].suggested_label, "implement")
+        self.assertIsNone(prefixed[0].url)
+        self.assertEqual(prefix_labels, ["inbox", "inbox", "explore", "implement"])
+        self.assertEqual(len(links), 2)
+        self.assertEqual(
+            [candidate.url for candidate in links],
+            ["https://one.test/a", "https://two.test/b"],
+        )
+        self.assertTrue(all(item.text == "Compare and" for item in links))
+
+    def test_exact_url_consolidation_uses_newest_note_and_occurrence_count(self) -> None:
+        older = source_message(
+            "old note https://example.test/path",
+            row_id=1,
+            sent_at=NOW - dt.timedelta(days=2),
+        )
+        newer = source_message(
+            "new note https://example.test/path",
+            row_id=2,
+            sent_at=NOW,
+        )
+        distinct = source_message(
+            "case differs https://example.test/Path",
+            row_id=3,
+            sent_at=NOW - dt.timedelta(days=1),
+        )
+
+        prepared, _ = imessage_todo.prepare_candidates(
+            imessage_todo.occurrence_candidates([older, newer, distinct]),
+            imessage_todo.StateSnapshot.empty(),
+            imessage_todo.ExistingIssues.empty(),
+        )
+
+        exact = [item for item in prepared if item.url == "https://example.test/path"]
+        self.assertEqual(len(exact), 1)
+        self.assertEqual(exact[0].text, "new note")
+        self.assertEqual(exact[0].occurrence_count, 2)
+        self.assertEqual(len(exact[0].occurrence_hashes), 2)
+        self.assertEqual(len(prepared), 2, "URL identity must remain exact")
+
+    def test_picker_and_summary_views_distinguish_sibling_links(self) -> None:
+        candidates = imessage_todo.occurrence_candidates(
+            [source_message("compare https://one.test/a with https://two.test/b")]
+        )
+        first, second = candidates
+
+        first_display = imessage_todo.candidate_display(first)
+        second_display = imessage_todo.candidate_display(second)
+        self.assertIn(first.url, first_display)
+        self.assertNotIn(second.url, first_display)
+        self.assertIn(second.url, second_display)
+        self.assertNotIn(first.url, second_display)
+
+        for candidate, sibling in ((first, second), (second, first)):
+            selection = imessage_todo.ReviewSelection(
+                creates=[candidate],
+                dismissals=[],
+                labels={candidate.candidate_id: "explore"},
+                url_overrides=set(),
+            )
+            output = io.StringIO()
+            answers = iter(["", "no"])
+            with contextlib.redirect_stdout(output):
+                self.assertFalse(
+                    imessage_todo.finalize_selection(
+                        selection, input_fn=lambda _: next(answers)
+                    )
+                )
+            self.assertIn(candidate.url, output.getvalue())
+            self.assertNotIn(sibling.url, output.getvalue())
+
+    def test_preview_and_picker_output_remove_control_and_multiline_characters(self) -> None:
+        candidate = one_candidate("todo: first\nsecond\tthird\x00fourth")
+
+        preview = imessage_todo.sanitize_preview(candidate.text)
+        display = imessage_todo.candidate_display(candidate)
+
+        self.assertEqual(preview, "first second third fourth")
+        self.assertNotIn("\n", display)
+        self.assertNotIn("\x00", display)
+        self.assertEqual(display.count("\t"), 0)
+
+    def test_review_picker_stages_create_dismiss_and_leaves_pending_on_cancel(self) -> None:
+        candidates = [
+            one_candidate("first", row_id=1),
+            one_candidate("second", row_id=2),
+            one_candidate("third", row_id=3),
+        ]
+
+        class ScriptedFzf:
+            def __init__(self) -> None:
+                self.responses = [
+                    ("enter", [candidates[0].candidate_id]),
+                    ("ctrl-x", [candidates[1].candidate_id]),
+                    None,
+                ]
+
+            def choose_action(self, ignored: object) -> object:
+                return self.responses.pop(0)
+
+        selection = imessage_todo.review_picker(candidates, ScriptedFzf())
+
+        self.assertEqual(selection.creates, [candidates[0]])
+        self.assertEqual(selection.dismissals, [candidates[1]])
+        staged = {item.candidate_id for item in selection.creates + selection.dismissals}
+        self.assertNotIn(candidates[2].candidate_id, staged)
+
+    def test_summary_supports_label_correction_and_explicit_url_override(self) -> None:
+        candidate = one_candidate("note https://example.test/path")
+        candidate = imessage_todo.dataclasses.replace(
+            candidate,
+            existing_url_issue="https://github.com/sethkvam/todo/issues/9",
+        )
+        selection = imessage_todo.ReviewSelection(
+            creates=[candidate],
+            dismissals=[],
+            labels={candidate.candidate_id: "explore"},
+            url_overrides=set(),
+        )
+        answers = iter(["implement", "OVERRIDE", "CONFIRM"])
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            confirmed = imessage_todo.finalize_selection(
+                selection, input_fn=lambda _: next(answers)
+            )
+
+        self.assertTrue(confirmed)
+        self.assertEqual(selection.labels[candidate.candidate_id], "implement")
+        self.assertEqual(selection.url_overrides, {candidate.candidate_id})
+
+    def test_issue_for_link_exports_only_its_url_note_timestamp_and_marker(self) -> None:
+        candidates = imessage_todo.occurrence_candidates(
+            [
+                source_message(
+                    "compare these https://one.test/a and https://two.test/b",
+                    sent_at=NOW,
+                )
+            ]
+        )
+        first, second = candidates
+
+        draft = imessage_todo.issue_for(first, "explore")
+
+        self.assertIn(first.url, draft.body)
+        self.assertNotIn(second.url, draft.body)
+        self.assertIn("compare these and", draft.body)
+        self.assertIn(imessage_todo.iso_z(NOW), draft.body)
+        self.assertIn(first.source_marker, draft.body)
+        self.assertNotIn("chat-", draft.body)
+
+    def test_issue_body_preserves_newlines_and_removes_unsafe_controls(self) -> None:
+        candidate = one_candidate(
+            "todo: first line\nsecond line with \x00NUL \x1bESC and \x7fDEL"
+        )
+
+        draft = imessage_todo.issue_for(candidate, "inbox")
+
+        self.assertIn("first line\nsecond line", draft.body)
+        self.assertNotIn("\x00", draft.body)
+        self.assertNotIn("\x1b", draft.body)
+        self.assertNotIn("\x7f", draft.body)
+
+    def test_existing_source_and_url_matches_are_exact_and_url_needs_override(self) -> None:
+        original = one_candidate("note https://example.test/Exact")
+        same_url_new_source = one_candidate(
+            "later https://example.test/Exact", row_id=2
+        )
+        issue_url = "https://github.com/sethkvam/todo/issues/41"
+        existing = imessage_todo.extract_existing_issues(
+            [
+                {
+                    "url": issue_url,
+                    "body": (
+                        f"iMessage-Todo-Source: `{original.source_marker}`\n"
+                        f"URL: {original.url}\n"
+                    ),
+                }
+            ]
+        )
+
+        prepared, _ = imessage_todo.prepare_candidates(
+            [original, same_url_new_source],
+            imessage_todo.StateSnapshot.empty(),
+            existing,
+        )
+
+        self.assertEqual(len(prepared), 1, "same exact URL consolidates locally")
+        combined = prepared[0]
+        self.assertEqual(combined.existing_source_issue, issue_url)
+        self.assertEqual(combined.existing_url_issue, issue_url)
+        self.assertFalse(combined.creatable)
+        self.assertNotIn(
+            "https://example.test/exact",
+            existing.urls,
+            "URL matching must not case-fold or normalize",
+        )
+
+        url_only = imessage_todo.dataclasses.replace(
+            same_url_new_source,
+            existing_url_issue=issue_url,
+        )
+        selection = imessage_todo.review_picker([url_only], SelectAllFzf())
+        self.assertEqual(selection.creates, [url_only])
+        self.assertEqual(selection.url_overrides, set())
+
+    def test_config_and_state_are_0600_and_do_not_store_message_text_or_source_url(self) -> None:
+        raw_text = "very private project thought"
+        raw_url = "https://secret.example/private/path"
+        candidate = one_candidate(f"{raw_text} {raw_url}")
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            root = Path(directory)
+            config_path = root / "config/config.json"
+            state_path = root / "state/state.sqlite3"
+            write_config(config_path)
+            state = imessage_todo.StateStore(state_path)
+            state.dismiss(candidate)
+
+            config_bytes = config_path.read_bytes()
+            state_bytes = state_path.read_bytes()
+
+            self.assertEqual(stat.S_IMODE(config_path.stat().st_mode), 0o600)
+            self.assertEqual(stat.S_IMODE(state_path.stat().st_mode), 0o600)
+            self.assertNotIn(raw_text.encode(), config_bytes + state_bytes)
+            self.assertNotIn(raw_url.encode(), config_bytes + state_bytes)
+            self.assertNotIn(candidate.text.encode(), state_bytes)
+
+    def test_messages_access_and_schema_fail_with_actionable_diagnostics(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            root = Path(directory)
+            missing = root / "missing-chat.db"
+            with self.assertRaisesRegex(
+                imessage_todo.MessagesAccessError, "personal Mac"
+            ):
+                imessage_todo.MessagesDatabase(missing).probe()
+
+            blocked = root / "blocked-chat.db"
+            blocked.touch()
+            with mock.patch.object(
+                imessage_todo.sqlite3,
+                "connect",
+                side_effect=sqlite3.OperationalError("authorization denied"),
+            ):
+                with self.assertRaisesRegex(
+                    imessage_todo.MessagesAccessError, "Full Disk Access"
+                ):
+                    imessage_todo.MessagesDatabase(blocked).probe()
+
+            malformed = root / "malformed.db"
+            sqlite3.connect(malformed).close()
+            with self.assertRaisesRegex(
+                imessage_todo.MessagesSchemaError, "missing table"
+            ):
+                imessage_todo.MessagesDatabase(malformed).probe()
+
+    def test_dry_run_performs_review_but_writes_no_config_state_or_github_issue(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            root = Path(directory)
+            paths = imessage_todo.Paths(
+                config=root / "config/config.json",
+                state=root / "state/state.sqlite3",
+                lock=root / "state/review.lock",
+                messages_db=root / "chat.db",
+            )
+            create_messages_database(
+                paths.messages_db,
+                messages=((1, 1, "dry", "todo: keep this local", NOW),),
+            )
+            config_before = write_config(paths.config)
+            github = FakeGitHub()
+            output = io.StringIO()
+            answers = iter(["", "CONFIRM"])
+
+            with contextlib.redirect_stdout(output):
+                result = imessage_todo.run_review(
+                    SimpleNamespace(repo=None, dry_run=True),
+                    paths,
+                    fzf=SelectAllFzf(),
+                    github_factory=lambda _: github,
+                    input_fn=lambda _: next(answers),
+                    require_tty=False,
+                )
+
+            self.assertEqual(result, 0)
+            self.assertEqual(paths.config.read_bytes(), config_before)
+            self.assertFalse(paths.state.exists())
+            self.assertEqual(github.created, [])
+            self.assertEqual(github.existing_calls, 1)
+            self.assertIn("Dry run complete", output.getvalue())
+
+    def test_partial_success_retries_only_failed_approved_candidate(self) -> None:
+        issue_one = "https://github.com/sethkvam/todo/issues/51"
+        issue_two = "https://github.com/sethkvam/todo/issues/52"
+        failure = imessage_todo.CaptureError(
+            "GitHub issue creation failed (exit 1)",
+            safe_detail="GitHub issue creation failed (exit 1)",
+        )
+        github = FakeGitHub([issue_one, failure, issue_two])
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            root = Path(directory)
+            paths = imessage_todo.Paths(
+                config=root / "config/config.json",
+                state=root / "state/state.sqlite3",
+                lock=root / "state/review.lock",
+                messages_db=root / "chat.db",
+            )
+            create_messages_database(
+                paths.messages_db,
+                messages=(
+                    (1, 1, "first", "todo: first private item", NOW),
+                    (2, 1, "second", "todo: second private item", NOW + dt.timedelta(seconds=1)),
+                ),
+            )
+            write_config(paths.config)
+
+            first_answers = iter(["", "", "CONFIRM"])
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                first_result = imessage_todo.run_review(
+                    SimpleNamespace(repo=None, dry_run=False),
+                    paths,
+                    fzf=SelectAllFzf(),
+                    github_factory=lambda _: github,
+                    input_fn=lambda _: next(first_answers),
+                    require_tty=False,
+                )
+            first_snapshot = imessage_todo.StateStore(paths.state).snapshot()
+            first_decisions = [record.decision for record in first_snapshot.decisions.values()]
+            self.assertEqual(first_result, 1)
+            self.assertCountEqual(
+                first_decisions,
+                [imessage_todo.Decision.CAPTURED, imessage_todo.Decision.APPROVED],
+            )
+
+            retry_answers = iter(["", "CONFIRM"])
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                retry_result = imessage_todo.run_review(
+                    SimpleNamespace(repo=None, dry_run=False),
+                    paths,
+                    fzf=SelectAllFzf(),
+                    github_factory=lambda _: github,
+                    input_fn=lambda _: next(retry_answers),
+                    require_tty=False,
+                )
+            final_snapshot = imessage_todo.StateStore(paths.state).snapshot()
+            self.assertEqual(retry_result, 0)
+            self.assertTrue(
+                all(
+                    record.decision is imessage_todo.Decision.CAPTURED
+                    for record in final_snapshot.decisions.values()
+                )
+            )
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                final_result = imessage_todo.run_review(
+                    SimpleNamespace(repo=None, dry_run=False),
+                    paths,
+                    fzf=SelectAllFzf(),
+                    github_factory=lambda _: github,
+                    input_fn=lambda _: self.fail("no prompt expected"),
+                    require_tty=False,
+                )
+            self.assertEqual(final_result, 0)
+            self.assertEqual(len(github.created), 3)
+            self.assertEqual({draft.title for draft in github.created}, {"first private item", "second private item"})
+
+    def test_future_occurrence_of_dismissed_exact_url_reappears(self) -> None:
+        old = one_candidate("old note https://example.test/read", row_id=1)
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            state = imessage_todo.StateStore(Path(directory) / "state.sqlite3")
+            state.dismiss(old)
+            newer = one_candidate(
+                "new note https://example.test/read",
+                row_id=2,
+                sent_at=NOW + dt.timedelta(days=1),
+            )
+
+            prepared, _ = imessage_todo.prepare_candidates(
+                [old, newer], state.snapshot(), imessage_todo.ExistingIssues.empty()
+            )
+
+            self.assertEqual(prepared, [newer])
+            self.assertEqual(prepared[0].occurrence_count, 1)
+
+    def test_issue_body_temp_file_is_0600_while_github_reads_it(self) -> None:
+        observed: dict[str, object] = {}
+
+        class InspectingGitHub(imessage_todo.GitHubClient):
+            def __init__(self) -> None:
+                super().__init__("sethkvam/todo", executable="gh")
+
+            def _run(self, arguments: list[str]) -> SimpleNamespace:
+                body_path = Path(arguments[arguments.index("--body-file") + 1])
+                observed["mode"] = stat.S_IMODE(body_path.stat().st_mode)
+                observed["body"] = body_path.read_text(encoding="utf-8")
+                observed["path"] = body_path
+                return SimpleNamespace(
+                    returncode=0,
+                    stdout="https://github.com/sethkvam/todo/issues/61\n",
+                    stderr="",
+                )
+
+        draft = imessage_todo.issue_for(one_candidate("todo: private"), "inbox")
+        receipt = InspectingGitHub().create_issue(draft)
+
+        self.assertEqual(receipt, "https://github.com/sethkvam/todo/issues/61")
+        self.assertEqual(observed["mode"], 0o600)
+        self.assertEqual(observed["body"], draft.body)
+        self.assertFalse(Path(observed["path"]).exists())
+
+    def test_echoed_github_failure_never_reaches_error_or_durable_state(self) -> None:
+        private_text = "classified launch plan"
+
+        class EchoingFailureGitHub(imessage_todo.GitHubClient):
+            def __init__(self) -> None:
+                super().__init__("sethkvam/todo", executable="gh")
+                self.echoed_outputs: list[str] = []
+
+            def existing_issues(self) -> imessage_todo.ExistingIssues:
+                return imessage_todo.ExistingIssues.empty()
+
+            def _run(self, arguments: list[str]) -> SimpleNamespace:
+                title = arguments[arguments.index("--title") + 1]
+                body_path = Path(arguments[arguments.index("--body-file") + 1])
+                echoed = title + "\n" + body_path.read_text(encoding="utf-8")
+                self.echoed_outputs.append(echoed)
+                return SimpleNamespace(returncode=1, stdout=echoed, stderr=echoed)
+
+        github = EchoingFailureGitHub()
+        candidate = one_candidate(f"todo: {private_text}")
+        draft = imessage_todo.issue_for(candidate, "inbox")
+        with self.assertRaises(imessage_todo.CaptureError) as caught:
+            github.create_issue(draft)
+        self.assertIn(private_text, github.echoed_outputs[0])
+        self.assertNotIn(private_text, caught.exception.detail)
+        self.assertNotIn(private_text, caught.exception.safe_detail)
+        self.assertEqual(
+            caught.exception.safe_detail,
+            "GitHub issue creation failed (exit 1)",
+        )
+
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            root = Path(directory)
+            paths = imessage_todo.Paths(
+                config=root / "config/config.json",
+                state=root / "state/state.sqlite3",
+                lock=root / "state/review.lock",
+                messages_db=root / "chat.db",
+            )
+            create_messages_database(
+                paths.messages_db,
+                messages=((1, 1, "private", f"todo: {private_text}", NOW),),
+            )
+            write_config(paths.config)
+            answers = iter(["", "CONFIRM"])
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+                result = imessage_todo.run_review(
+                    SimpleNamespace(repo=None, dry_run=False),
+                    paths,
+                    fzf=SelectAllFzf(),
+                    github_factory=lambda _: github,
+                    input_fn=lambda _: next(answers),
+                    require_tty=False,
+                )
+
+            state_bytes = paths.state.read_bytes()
+            self.assertEqual(result, 1)
+            self.assertIn(private_text, github.echoed_outputs[-1])
+            self.assertNotIn(private_text, stderr.getvalue())
+            self.assertNotIn(private_text.encode(), state_bytes)
+            snapshot = imessage_todo.StateStore(paths.state).snapshot()
+            record = next(iter(snapshot.decisions.values()))
+            self.assertEqual(record.decision, imessage_todo.Decision.APPROVED)
+            self.assertEqual(
+                record.failure_detail,
+                "GitHub issue creation failed (exit 1)",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

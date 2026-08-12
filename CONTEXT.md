@@ -37,3 +37,43 @@ Token usage that cannot be converted to credits because its model or service tie
 
 **Calibration**:
 An explicitly reviewed comparison between a credit estimate and an observed quota boundary, used to correct future estimates without silently rewriting history.
+
+## Durable todo ingestion
+
+**Source conversation**:
+An exact Messages conversation explicitly selected as containing messages sent to or from the owner. One ingestion setup may include more than one source conversation.
+_Avoid_: Self handle, self contact
+
+**Initial review window**:
+The fixed two-calendar-month historical span used to seed the first review of a configured self-conversation; it does not move after that review begins.
+_Avoid_: Rolling window
+
+**Candidate message**:
+A nonempty message from the configured self-conversation that is eligible for local review. Its content remains local unless part of it is explicitly approved for capture.
+
+**Message candidate**:
+A candidate message carrying a recognized todo, explore, or implement prefix and therefore reviewed as one whole item even when it contains links.
+
+**Link candidate**:
+One HTTP or HTTPS link extracted from an unprefixed candidate message and reviewed independently, even when the message contains other links.
+
+**Repeated link**:
+Multiple occurrences of the exact same URL represented by one link candidate, using the newest accompanying note and retaining an occurrence count.
+_Avoid_: Duplicate candidate
+
+**Pending candidate**:
+A candidate for which neither capture nor dismissal has been chosen. Pending candidates remain available for later review.
+_Avoid_: Unselected, skipped
+
+**Dismissed candidate**:
+A reviewed candidate occurrence explicitly excluded from capture and future review. A newly received occurrence of the same link is a new candidate.
+
+**Approved candidate**:
+A candidate explicitly selected for issue creation but not yet confirmed as captured.
+
+**Captured item**:
+An approved candidate for which GitHub returned a durable issue URL.
+_Avoid_: Submitted item
+
+**Already captured**:
+A candidate whose exact source or URL is already represented by a durable todo issue and is therefore excluded from creation unless explicitly overridden.

@@ -28,7 +28,9 @@ stow --target="$HOME" --verbose x-bookmarks
 mkdir -p \
   "$HOME/.codex/rules" \
   "$HOME/.agents/skills" \
+  "$HOME/.local/bin" \
   "$HOME/.local/share/bash-guard" \
+  "$HOME/.local/share/imessage-todo" \
   "$HOME/.config/opencode"
 stow -R --target="$HOME" --verbose agents
 

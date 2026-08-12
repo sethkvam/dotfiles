@@ -27,6 +27,11 @@ To review X bookmarks on a Mac and classify each as `explore` (read later),
 It is a manual, one-way workflow; GitHub remains canonical after a bookmark is
 captured.
 
+To locally review selected self-iMessages before capturing them as issues, use
+the manual [`imessage-todo`](imessage-todo-ingestion.md) workflow. Its confirmed
+privacy and candidate model is recorded in
+[`imessage-todo-ingestion-plan.md`](imessage-todo-ingestion-plan.md).
+
 ## Labels and Saved Views
 
 - [`inbox`](https://github.com/sethkvam/todo/issues?q=is%3Aissue+is%3Aopen+label%3Ainbox)

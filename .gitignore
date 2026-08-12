@@ -1,9 +1,13 @@
 *.local
 # Keep this one portable script; its `.local` parent is otherwise ignored.
 !STOWED/agents/.local/
+!STOWED/agents/.local/bin/
+!STOWED/agents/.local/bin/imessage-todo
 !STOWED/agents/.local/share/
 !STOWED/agents/.local/share/bash-guard/
 !STOWED/agents/.local/share/bash-guard/bash-guard.sh
+!STOWED/agents/.local/share/imessage-todo/
+!STOWED/agents/.local/share/imessage-todo/ingest.py
 # Keep the X bookmark importer in its Stow package.
 !STOWED/x-bookmarks/.local/
 !STOWED/x-bookmarks/.local/bin/
