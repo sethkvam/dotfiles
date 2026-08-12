@@ -130,6 +130,8 @@ if systemctl is-active --quiet tailscaled &&
   [[ $(tailscale status --json 2>/dev/null | jq -r '.BackendState // empty') == "Running" ]]; then
   pass_check "Tailscale is running"
   tailscale ip || true
+  tailscale status --json 2>/dev/null |
+    jq '{self: {hostName: .Self.HostName, tailscaleIPs: .Self.TailscaleIPs, tags: .Self.Tags, keyExpiry: .Self.KeyExpiry}}' || true
 else
   fail_check "Tailscale is not running"
 fi
@@ -184,8 +186,11 @@ warn_check "Review every listener above. This script cannot prove public reachab
 section "Manual provider checks still required"
 warn_check "Confirm Hetzner Cloud Firewall has no public TCP 22 rule"
 warn_check "Confirm deletion protection and backups are enabled"
-warn_check "Confirm a powered-off, pre-agent/Git-credential clean snapshot exists and is protected when the checklist reaches that gate"
-warn_check "From the Mac, confirm public-IP SSH fails and Tailscale SSH succeeds"
+warn_check "Confirm the protected reusable snapshot predates Tailscale and all agent/Git/service credentials"
+warn_check "Confirm Tailscale policy permits TCP 22 only from the designated Mac and no broader additive rule bypasses it"
+warn_check "Confirm the Tailscale key-expiry choice and provider-console recovery path are recorded"
+warn_check "If a post-Tailscale DR snapshot exists, confirm it is labeled non-clonable and includes the node-reset restore rule"
+warn_check "From the Mac, confirm public-IP SSH fails and ordinary SSH over Tailscale succeeds"
 warn_check "Confirm both YubiKeys and offline recovery methods are enrolled as intended"
 
 section "Summary"

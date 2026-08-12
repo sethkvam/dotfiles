@@ -6,6 +6,9 @@ Bring a newly provisioned Hetzner Ubuntu VPS from first contact to a secure,
 rebuildable coding host where an AI coding agent can work as an unprivileged
 user in one repository worktree at a time.
 
+Last guidance refresh: 2026-08-11. The hardening checklist is the executable
+operator sequence; this document describes the surrounding development model.
+
 The target is an **interactive development host**, not a public application
 server and not an unattended general-purpose agent service. No web IDE,
 notebook, database, or development port is exposed to the public internet.
@@ -65,7 +68,8 @@ Do this in the Hetzner console before the first SSH session.
 - Enable Hetzner backups before putting unique state on the machine. Remember
   that these backups are tied to the server and exclude attached Volumes.
 - Do not take a snapshot of the untouched image; rebuilding from the same image
-  is simpler. Take the first snapshot after hardening and validation.
+  is simpler. Take the first reusable snapshot after SSH hardening and before
+  Tailscale enrollment or any development credentials.
 
 Gate:
 
@@ -157,14 +161,26 @@ Gate:
 
 ## Phase 3 - Move administration onto a private access plane
 
+Before installing Tailscale, power off and take the protected reusable baseline
+snapshot described in the hardening checklist. It must contain no Tailscale
+state, agent/Git/service credentials, or application secrets. Restart and prove
+fresh `admin` and `coder` logins through the source-restricted public rule.
+
 1. Install Tailscale from its signed Ubuntu package repository.
-2. Enroll the server in a dedicated or appropriately tagged tailnet identity.
-3. Test ordinary OpenSSH to the Tailscale address as both `admin` and `coder`.
-4. Configure UFW to deny inbound traffic by default, allow outbound traffic,
+2. Enroll the server and apply a server identity such as `tag:agent-vps`.
+3. Add a Tailscale grant allowing TCP 22 to that tag only from the designated
+   Mac's Tailscale IP. Review the entire policy for broader additive rules that
+   would bypass the grant.
+4. Intentionally choose and record key expiry. For this trusted single-user
+   server, the default recommendation is disabled expiry plus strong tailnet
+   account MFA, the narrow grant, and prompt removal of retired nodes. If
+   expiry remains enabled, record the renewal date and console recovery path.
+5. Test ordinary OpenSSH to the Tailscale address as both `admin` and `coder`.
+6. Configure UFW to deny inbound traffic by default, allow outbound traffic,
    and allow SSH on `tailscale0`.
-5. Validate UFW rules before enabling it, then test again from a new terminal.
-6. Remove the temporary public TCP 22 rule from the Hetzner Cloud Firewall.
-7. Confirm public-address SSH fails while Tailscale-address SSH succeeds.
+7. Validate UFW rules before enabling it, then test again from a new terminal.
+8. Remove the temporary public TCP 22 rule from the Hetzner Cloud Firewall.
+9. Confirm public-address SSH fails while Tailscale-address SSH succeeds.
 
 If Tailscale is not desired, retain public SSH but constrain TCP 22 in both
 Hetzner Cloud Firewall and UFW to a trusted source CIDR. Revisit the rule any
@@ -183,6 +199,9 @@ Gate:
 
 - No TCP service is reachable on the VPS public addresses. Any optional
   Tailscale UDP transport rule is explicit and documented.
+- The reusable snapshot predates Tailscale node state and development secrets.
+- The designated Mac is the only tailnet source granted TCP 22 to the VPS, and
+  the key-expiry decision has a documented recovery path.
 - SSH works over Tailscale after a client reconnect and after a VPS reboot.
 - The browser console remains available as the out-of-band recovery path.
 
@@ -209,9 +228,10 @@ Configure:
 - a private `~/src` for canonical clones and `~/worktrees` for task work;
 - `umask 077` for credentials and sensitive agent state where compatible.
 
-After this gate passes, shut the VPS down cleanly and take the protected
-clean-baseline snapshot. Do this before installing or authenticating the agent
-so the snapshot contains no agent or Git access token.
+Do not take another snapshot here merely to capture installed tools. The
+reusable baseline belongs before Tailscale. A later disaster-recovery snapshot
+is optional, must be labeled non-clonable, and must carry the Tailscale
+reset/re-enrollment rules from the hardening checklist.
 
 Do not run this repo's `_scripts/install-UNTESTED.sh`, Homebrew bundle, or bulk
 Stow script on Ubuntu. The current checkout contains macOS-only Homebrew,
@@ -385,9 +405,12 @@ Gate:
 
 ## Phase 9 - Recovery, monitoring, and reproducibility
 
-- Take a labeled, deletion-protected snapshot only after the hardened baseline
-  passes its gates. Shut down first for disk consistency, and create it before
-  agent/Git authentication.
+- Maintain a labeled, deletion-protected reusable snapshot taken after OpenSSH
+  hardening but before Tailscale and agent/Git/service authentication.
+- If a post-Tailscale disaster-recovery snapshot is useful, shut down first and
+  label it non-clonable. Never boot it alongside the original with duplicated
+  Tailscale state. A clone must be reset, re-enrolled as a new node, re-tagged,
+  and matched to the current least-privilege grant before normal network use.
 - Keep Hetzner backups enabled for accidental state loss, but treat Git and an
   external secrets record as the authoritative recovery sources. Hetzner keeps
   seven daily backup slots, deletes them with the server, and excludes attached
@@ -424,11 +447,13 @@ A safe first-night milestone is the end of Phase 5:
 - patched Ubuntu host;
 - tested `admin` and non-sudo `coder` users;
 - key-only SSH over Tailscale;
+- TCP 22 permitted by tailnet policy only from the designated Mac;
+- an intentional Tailscale key-expiry choice with console recovery recorded;
 - no public listening services;
 - minimal CLI tools;
 - Codex installed with approvals and workspace-write sandboxing;
 - disposable local smoke test passed;
-- backups enabled and one pre-credential clean-baseline snapshot taken.
+- backups enabled and one reusable pre-Tailscale baseline snapshot taken.
 
 Stop there. Private-repository write credentials, rootless containers, dotfiles
 porting, unattended agents, and automation are separate changes with separate
@@ -441,7 +466,9 @@ failure modes.
 - [ ] `admin` has sudo; `coder` does not.
 - [ ] Root/password/keyboard-interactive SSH logins are disabled.
 - [ ] Public-address scans show no reachable TCP services.
-- [ ] Tailscale SSH access survives reconnect and reboot.
+- [ ] SSH over Tailscale survives reconnect and reboot.
+- [ ] Tailnet policy grants TCP 22 to the VPS only from the designated Mac.
+- [ ] Tailscale key expiry and console recovery are intentional and recorded.
 - [ ] Host and cloud firewall rules match the recorded policy.
 - [ ] Automatic security updates are enabled and observable.
 - [ ] Agent runs only as `coder`, in workspace-write mode, with approvals.
@@ -451,7 +478,8 @@ failure modes.
 - [ ] One task maps to one worktree.
 - [ ] Untrusted code uses a container or disposable VPS.
 - [ ] No Docker/container port is publicly reachable.
-- [ ] The clean snapshot predates agent and Git authentication.
+- [ ] The reusable snapshot predates Tailscale and agent/Git/service authentication.
+- [ ] Any post-Tailscale DR snapshot is labeled non-clonable with node-reset instructions.
 - [ ] Backup, snapshot, credential revocation, and rebuild procedures are
       documented and tested.
 - [ ] Linux dotfiles are validated independently from the existing macOS setup.

@@ -109,4 +109,4 @@ else
 fi
 
 section "Audit limitation"
-info "This host audit cannot see Hetzner Cloud Firewall, deletion protection, backups, snapshots, 1Password, or YubiKey enrollment. Check those manually."
+info "This host audit cannot see Hetzner Cloud Firewall, deletion protection, backups, snapshots, Tailscale grants/key-expiry policy, 1Password, or YubiKey enrollment. Check those manually."

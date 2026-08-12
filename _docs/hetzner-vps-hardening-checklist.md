@@ -5,8 +5,14 @@ interactive cloud agentic coding. It assumes Ubuntu 24.04 LTS or 26.04 LTS,
 `admin` as the human sudo account, `coder` as the non-sudo development account,
 ordinary OpenSSH over Tailscale, and a Mac using the 1Password SSH agent.
 
+Last guidance refresh: 2026-08-11. The bundle supports both Ubuntu releases,
+but it has only received local/static validation; its behavior on your VPS is
+not proven until every live gate below passes.
+
 The scripts live in `_scripts/hetzner-vps/`. They are dry-run by default and do
-not contact or modify the VPS until you copy and run them there.
+not contact or modify the VPS until you copy and run them there. Run
+`./_scripts/hetzner-vps/operator-wizard.sh` on the Mac for a browser-assisted
+walkthrough of the manual gates; it stores no credentials or account values.
 
 ## Run order at a glance
 
@@ -18,10 +24,12 @@ not contact or modify the VPS until you copy and run them there.
 | 4 | VPS | Run `00-audit.sh` | Every listener, user, key, and failed unit is explained |
 | 5 | VPS | Dry-run/apply `10-bootstrap-users.sh` | Fresh `admin` and `coder` sessions work; only `admin` can sudo |
 | 6 | VPS | Dry-run/apply `20-harden-ssh.sh` | Fresh user logins work; root/password login fails |
-| 7 | VPS and Mac | Install/enroll Tailscale | Fresh `admin` and `coder` Tailscale sessions work |
-| 8 | VPS and Hetzner | Dry-run/apply `30-lockdown-ufw-tailscale.sh`, then remove public SSH | Tailscale SSH works; public-IP SSH fails |
-| 9 | VPS and Hetzner | Run `90-verify.sh` and sign off manual warnings | Zero verifier failures |
-| 10 | Hetzner Console | Power off and take protected pre-agent/Git-credential snapshot | Restarted host reconnects and re-verifies |
+| 7 | Hetzner Console | Power off and take the reusable baseline snapshot | Snapshot predates Tailscale and all agent/Git/service credentials |
+| 8 | VPS, Mac, and Tailscale | Install/enroll Tailscale; restrict TCP 22; decide key expiry | Only the designated Mac can reach the VPS on TCP 22 |
+| 9 | VPS and Hetzner | Dry-run/apply `30-lockdown-ufw-tailscale.sh`, then remove public SSH | SSH over Tailscale works; public-IP SSH fails |
+| 10 | VPS and Hetzner | Run `90-verify.sh` and sign off manual warnings | Zero verifier failures |
+| 11 | Hetzner Console | Optionally take a non-clonable disaster-recovery snapshot | Restore restrictions are recorded with the snapshot |
+| 12 | VPS | Begin isolated development setup | No personal/control-plane credentials are installed |
 
 ## Safety rules
 
@@ -32,10 +40,12 @@ not contact or modify the VPS until you copy and run them there.
 - Keep the Hetzner browser console or Rescue System available throughout.
 - Run each mutating script once without `--apply`, review its output, then run
   the same command with `--apply`.
-- Do not install Docker, Codex, Git write credentials, `op`, or other agent
-  tooling until the clean pre-credential snapshot is complete.
+- Do not install Tailscale, Docker, Codex, Git write credentials, `op`, or other
+  agent tooling until the reusable pre-Tailscale snapshot is complete.
 - Never copy a private SSH key to the VPS. Only copy public keys.
 - Do not put the Hetzner API token on the VPS.
+- Never boot two machines from a snapshot containing the same Tailscale node
+  state. A clone must be reset and re-enrolled before normal network use.
 - Stop immediately when a gate fails. Do not compensate by opening SSH to the
   world or re-enabling password/root SSH.
 
@@ -49,6 +59,8 @@ The scripts intentionally cannot or should not automate:
 - verification of the server's host key through an independent channel;
 - setting the administrator's local sudo password;
 - Tailscale browser enrollment;
+- applying a least-privilege Tailscale grant and reviewing broader policy;
+- choosing and recording the server's Tailscale key-expiry behavior;
 - proving fresh SSH connections from the Mac;
 - proving the public IP is unreachable from outside Hetzner.
 
@@ -57,6 +69,7 @@ The scripts intentionally cannot or should not automate:
 | Script | Mutates host | Purpose |
 | --- | --- | --- |
 | `00-audit.sh` | No | Inventory OS, services, sockets, SSH, users, firewall, Tailscale, and updates |
+| `operator-wizard.sh` | No | On the Mac, open provider consoles and require confirmation of manual gates; store no values |
 | `10-bootstrap-users.sh` | With `--apply` | Patch Ubuntu, install baseline packages, create users, install public keys, enable update timers |
 | `20-harden-ssh.sh` | With `--apply` | Install and validate the key-only SSH policy, then reload SSH |
 | `30-lockdown-ufw-tailscale.sh` | With all confirmation flags and `--apply` | Back up and replace UFW rules with Tailscale-only SSH |
@@ -176,7 +189,13 @@ Keep that root session open. From a second Mac terminal:
 ```sh
 ssh hetzner-bootstrap \
   'install -d -m 0755 /usr/local/lib/hetzner-hardening; install -d -m 0700 /root/hetzner-hardening/keys'
-scp _scripts/hetzner-vps/*.sh \
+scp \
+  _scripts/hetzner-vps/lib.sh \
+  _scripts/hetzner-vps/00-audit.sh \
+  _scripts/hetzner-vps/10-bootstrap-users.sh \
+  _scripts/hetzner-vps/20-harden-ssh.sh \
+  _scripts/hetzner-vps/30-lockdown-ufw-tailscale.sh \
+  _scripts/hetzner-vps/90-verify.sh \
   hetzner-bootstrap:/usr/local/lib/hetzner-hardening/
 scp ~/Downloads/hetzner-vps-keys/admin.keys \
   ~/Downloads/hetzner-vps-keys/coder.keys \
@@ -188,7 +207,13 @@ ssh hetzner-bootstrap \
 Optional integrity comparison:
 
 ```sh
-shasum -a 256 _scripts/hetzner-vps/*.sh
+shasum -a 256 \
+  _scripts/hetzner-vps/lib.sh \
+  _scripts/hetzner-vps/00-audit.sh \
+  _scripts/hetzner-vps/10-bootstrap-users.sh \
+  _scripts/hetzner-vps/20-harden-ssh.sh \
+  _scripts/hetzner-vps/30-lockdown-ufw-tailscale.sh \
+  _scripts/hetzner-vps/90-verify.sh
 ssh hetzner-bootstrap 'sha256sum /usr/local/lib/hetzner-hardening/*.sh'
 ```
 
@@ -329,7 +354,56 @@ has the expected result.
 
 Source: [Ubuntu OpenSSH hardening](https://documentation.ubuntu.com/server/how-to/security/openssh-server/).
 
-## 7. Install and prove ordinary SSH over Tailscale
+## 7. Take the reusable pre-Tailscale baseline snapshot
+
+This is the reusable clean baseline. It contains the patched OS, replacement
+users, authorized public keys, and hardened OpenSSH policy. It must not contain
+Tailscale state, agent tooling, Git credentials, `op`, or application secrets.
+
+1. Run the host-visible portion of the verifier. Tailscale and UFW failures are
+   expected at this point; account, SSH, update, service, and listener checks
+   must otherwise be understood:
+
+   ```sh
+   cd /usr/local/lib/hetzner-hardening
+   sudo ./90-verify.sh || true
+   ```
+
+2. Confirm Tailscale has not been installed or enrolled:
+
+   ```sh
+   ! command -v tailscale
+   test ! -e /var/lib/tailscale/tailscaled.state
+   ```
+
+3. Shut down cleanly:
+
+   ```sh
+   sudo poweroff
+   ```
+
+4. In Hetzner Console, wait until the server is fully off.
+5. Create a snapshot named like
+   `agent-vps-reusable-pre-tailscale-YYYY-MM-DD`.
+6. Enable deletion protection on the snapshot.
+7. Record beside it: **Reusable baseline; contains no Tailscale node state and
+   no agent/Git/service credentials.**
+8. Start the VPS and re-test fresh `admin` and `coder` public-IP sessions through
+   the still source-restricted Hetzner Cloud Firewall rule.
+
+Gate 7:
+
+- The protected snapshot predates Tailscale and all development credentials.
+- The restarted server accepts fresh key-only `admin` and `coder` sessions.
+- Root and password SSH remain disabled.
+- Daily backups remain enabled.
+
+Sources: [Hetzner backups and snapshots](https://docs.hetzner.com/cloud/servers/backups-snapshots/overview/),
+[backup/snapshot behavior](https://docs.hetzner.com/cloud/servers/backups-snapshots/faq/).
+
+## 8. Install, constrain, and prove ordinary SSH over Tailscale
+
+### 8.1 Enroll the server
 
 Installation is manual because tailnet authentication requires the human:
 
@@ -342,7 +416,67 @@ tailscale netcheck
 ```
 
 Follow the browser enrollment URL. Do not store a reusable Tailscale auth key in
-the dotfiles or VPS shell history.
+the dotfiles, VPS filesystem, or shell history. This runbook uses ordinary
+OpenSSH over Tailscale, not the separate Tailscale SSH server feature.
+
+### 8.2 Restrict tailnet access to this server
+
+In the Tailscale admin console, edit the tailnet policy before public SSH is
+removed. Use a tag such as `tag:agent-vps` for this non-human server and a grant
+that permits only the designated Mac's Tailscale IPv4 address to reach TCP 22.
+Merge this into the existing policy; do not erase unrelated controls.
+
+Example with placeholders:
+
+```json
+{
+  "tagOwners": {
+    "tag:agent-vps": ["autogroup:admin"]
+  },
+  "grants": [
+    {
+      "src": ["<MAC_TAILSCALE_IPV4>/32"],
+      "dst": ["tag:agent-vps"],
+      "ip": ["tcp:22"]
+    }
+  ]
+}
+```
+
+Then apply `tag:agent-vps` to the VPS from the Machines page. Applying a tag
+replaces the device's user identity with a server/tag identity; that is intended
+for this VPS, not for the Mac. Review the entire policy for broad ACLs or grants
+that also reach `tag:agent-vps`: permissions are additive, so an existing
+allow-all rule would defeat the narrow grant.
+
+Before saving, use the Tailscale policy editor's validation and preview. After
+saving, prove that:
+
+- the designated Mac can `tailscale ping <TAILSCALE_NAME>`;
+- another tailnet device, if available, cannot reach TCP 22 on the VPS;
+- the Mac cannot reach any new VPS port merely because it can reach TCP 22.
+
+If the Mac is re-enrolled and receives a new Tailscale IP, update the grant from
+the provider console/public-recovery path before expecting SSH to work.
+
+### 8.3 Make and record the key-expiry decision
+
+Tagging a server disables Tailscale key expiry by default. For this single-user,
+Tailscale-only VPS, the recommended choice is to keep expiry disabled and rely
+on the tightly scoped grant, strong tailnet-account MFA, device review, and
+prompt node removal if the VPS is retired or compromised.
+
+If you deliberately enable expiry instead:
+
+- record the expiry date in your private operations notes;
+- set a reminder well before it;
+- keep Hetzner console/Rescue access ready;
+- never run `tailscale up --force-reauth` over the only remote session without
+  an alternate recovery path, because reauthentication can drop connectivity.
+
+Record the chosen state and rationale. Do not leave it as an accidental default.
+
+### 8.4 Configure and test the Mac aliases
 
 Add permanent Mac aliases using the Tailscale MagicDNS name or IP and the same
 1Password public-key matching used during bootstrap:
@@ -372,19 +506,23 @@ ssh hetzner-admin
 ssh hetzner-coder
 ```
 
-Gate 7:
+Gate 8:
 
-- Both users work over Tailscale.
-- The current session used for the next phase is itself connected to the
-  server's Tailscale address.
-- `tailscale status` reports the node online.
+- Both users work from the designated Mac over Tailscale.
+- The session used for the next phase terminates on the server's Tailscale IP.
+- `tailscale status` reports the node online with `tag:agent-vps`.
+- The TCP 22 grant is narrow and no broader additive policy bypasses it.
+- The key-expiry decision and recovery path are recorded.
 - No inbound Tailscale UDP port was opened merely as an optimization.
 
 Sources: [Tailscale Linux installation](https://tailscale.com/docs/install/linux),
 [SSH over Tailscale](https://tailscale.com/docs/reference/ssh-over-tailscale),
-[firewall behavior](https://tailscale.com/kb/1181/firewalls).
+[Tailscale grants](https://tailscale.com/docs/features/access-control/grants),
+[device tags](https://tailscale.com/docs/features/tags),
+[key expiry](https://tailscale.com/docs/features/access-control/key-expiry),
+[firewall behavior](https://tailscale.com/docs/integrations/firewalls).
 
-## 8. Replace UFW rules with Tailscale-only SSH
+## 9. Replace UFW rules with Tailscale-only SSH
 
 Run from the tested `hetzner-admin` Tailscale session. Keep another Tailscale
 session and the Hetzner console available.
@@ -429,18 +567,18 @@ ssh -o ConnectTimeout=5 admin@<PUBLIC_IPV4>
 ssh hetzner-admin
 ```
 
-Expected: public-IP SSH fails; Tailscale SSH succeeds.
+Expected: public-IP SSH fails; ordinary SSH over Tailscale succeeds.
 
-Gate 8:
+Gate 9:
 
-- New Tailscale connections work for both users.
+- New SSH-over-Tailscale connections work for both users.
 - New public-IP connections fail.
 - UFW and Hetzner Cloud Firewall expose no public TCP service.
 - The current known-good Tailscale session remains open.
 
 Source: [Tailscale UFW lockdown](https://tailscale.com/docs/how-to/secure-ubuntu-server-with-ufw).
 
-## 9. Run the final host verification
+## 10. Run the final host verification
 
 From `hetzner-admin`:
 
@@ -457,43 +595,46 @@ warnings are mandatory manual checks, not failures it can prove locally.
 - [ ] Every listening socket is expected.
 - [ ] Hetzner Cloud Firewall has no public TCP 22 rule.
 - [ ] Public-IP SSH fails from the Mac.
-- [ ] Tailscale SSH works for both users.
+- [ ] SSH over Tailscale works for both users.
+- [ ] The narrow tailnet grant allows TCP 22 only from the designated Mac.
+- [ ] The Tailscale key-expiry choice and recovery path are recorded.
 - [ ] Deletion protection and backups remain enabled.
 - [ ] Both YubiKeys and recovery paths remain accounted for.
 
-Gate 9: resolve every failure and consciously sign off every currently
-applicable manual warning. The clean-snapshot warning remains pending until the
-next step.
+Gate 10: resolve every failure and consciously sign off every manual warning.
 
-## 10. Take the clean pre-credential snapshot
+## 11. Optionally take a non-clonable disaster-recovery snapshot
 
-Do this before installing/authenticating Codex, Git write access, 1Password CLI,
-or application credentials. The snapshot necessarily contains the already
-enrolled Tailscale node identity used to reach the hardened server.
+The reusable snapshot from Gate 7 is the preferred source for creating another
+server. You may also take a powered-off disaster-recovery snapshot now for fast
+replacement of this exact server. Unlike the reusable baseline, it contains the
+Tailscale machine/node state under `/var/lib/tailscale`.
 
-1. Run the verifier once more after any required reboot.
-2. Shut down cleanly:
+If you create it:
 
-   ```sh
-   sudo poweroff
-   ```
+1. Run `90-verify.sh` after any required reboot.
+2. Shut down cleanly and wait for Hetzner to report the server fully off.
+3. Create `agent-vps-dr-nonclonable-YYYY-MM-DD` and enable deletion protection.
+4. Record: **Contains Tailscale identity. Never boot concurrently with the
+   original. A clone must be reset and re-enrolled as a new Tailscale node.**
+5. Restart and re-test both SSH-over-Tailscale users.
 
-3. In Hetzner Console, wait until the server is fully off.
-4. Create a snapshot named like `agent-vps-clean-hardened-YYYY-MM-DD`.
-5. Enable deletion protection on the snapshot.
-6. Start the VPS.
-7. Re-test both Tailscale SSH users and run `90-verify.sh` again.
+Restore rules:
 
-Gate 10:
+- Replacing the original while it is permanently off/deleted may reuse this DR
+  state, but check the Tailscale Machines page for a **Duplicate node key** badge.
+- To run a restored image alongside the original, keep its network isolated or
+  use Hetzner console access, completely uninstall Tailscale and delete its
+  Linux state as directed by the current Tailscale uninstall documentation,
+  reinstall, re-enroll, reapply `tag:agent-vps`, update the source/destination
+  policy as necessary, and only then permit normal network use.
+- Never casually delete `/var/lib/tailscale` over the only Tailscale SSH path;
+  doing so removes the route you are using for recovery.
 
-- The protected snapshot predates all agent/Git/service authentication.
-- Backups remain enabled.
-- The restarted server passes verification and both users can reconnect.
+Sources: [duplicate node-key recovery](https://tailscale.com/docs/reference/troubleshooting/network-configuration/multiple-devices-same-100.x-ip-address),
+[Tailscale uninstall/reset](https://tailscale.com/docs/features/client/uninstall).
 
-Sources: [Hetzner backups and snapshots](https://docs.hetzner.com/cloud/servers/backups-snapshots/overview/),
-[backup/snapshot behavior](https://docs.hetzner.com/cloud/servers/backups-snapshots/faq/).
-
-## 11. Hardening complete; development setup may begin
+## 12. Hardening complete; development setup may begin
 
 Only now proceed to the development phases in
 `_docs/hetzner-vps-agent-coding-plan.md`:

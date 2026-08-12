@@ -1,7 +1,9 @@
 # Hetzner VPS Agent-Coding Research
 
-Checked against primary documentation on 2026-07-14. This is the source record
-for `_docs/hetzner-vps-agent-coding-plan.md`, not a command-by-command runbook.
+Initially checked against primary documentation on 2026-07-14. Provider,
+Ubuntu, Tailscale access-control, key-expiry, and snapshot/clone guidance was
+refreshed on 2026-08-11. This is the source record for
+`_docs/hetzner-vps-agent-coding-plan.md`, not a command-by-command runbook.
 
 ## Hetzner access and perimeter
 
@@ -79,10 +81,22 @@ not used as a security boundary.
   not be added reflexively; inspect connectivity with `tailscale netcheck`
   first:
   [secure an Ubuntu server with UFW](https://tailscale.com/docs/how-to/secure-ubuntu-server-with-ufw),
-  [firewall behavior](https://tailscale.com/kb/1181/firewalls).
+  [firewall behavior](https://tailscale.com/docs/integrations/firewalls).
+- Grants are Tailscale's current least-privilege policy mechanism. Because
+  grants and legacy ACL permissions are additive, a narrow TCP 22 grant does
+  not override an existing allow-all rule. Tags are intended for non-human
+  server identities; applying one replaces the device's user identity:
+  [grants](https://tailscale.com/docs/features/access-control/grants),
+  [device tags](https://tailscale.com/docs/features/tags).
+- Tagged-device key expiry is disabled by default. If expiry is enabled for a
+  remote server, an expired node loses tailnet connectivity and forced
+  reauthentication can interrupt the only session. Keep a provider-console
+  recovery path and make the choice explicit:
+  [key expiry](https://tailscale.com/docs/features/access-control/key-expiry).
 
 The plan uses ordinary OpenSSH over Tailscale first because it leaves SSH
-authentication and the Hetzner recovery path conceptually separate.
+authentication and the Hetzner recovery path conceptually separate. It also
+restricts TCP 22 at both the Tailscale-policy and host-firewall layers.
 
 ## Docker isolation and firewall caveat
 
@@ -116,11 +130,18 @@ Tailscale.
   snapshot:
   [overview](https://docs.hetzner.com/cloud/servers/backups-snapshots/overview/),
   [backup and snapshot FAQ](https://docs.hetzner.com/cloud/servers/backups-snapshots/faq/).
+- A snapshot taken after Tailscale enrollment contains the node's persisted
+  identity. Booting a clone alongside the original can create duplicate node
+  keys and the same Tailscale IP. Tailscale directs operators to completely
+  remove state and re-enroll one copy as a new node:
+  [duplicate node-key recovery](https://tailscale.com/docs/reference/troubleshooting/network-configuration/multiple-devices-same-100.x-ip-address),
+  [uninstall and reset](https://tailscale.com/docs/features/client/uninstall).
 
 Operational implication: Git remains the source backup; attached Volumes and
-unpushed work need an independent backup. Take a protected, powered-off clean
-baseline snapshot before installing authentication tokens, and schedule a real
-restore-to-new-server test.
+unpushed work need an independent backup. Take the reusable protected,
+powered-off baseline after OpenSSH hardening but before Tailscale and all
+development credentials. Treat a later post-Tailscale snapshot as non-clonable
+disaster recovery, and schedule a real restore-to-new-server test.
 
 ## Codex CLI on a headless VPS
 

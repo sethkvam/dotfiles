@@ -29,6 +29,8 @@ require_command() {
 }
 
 require_supported_ubuntu() {
+  local allow_unsupported
+
   [[ -r /etc/os-release ]] || die "/etc/os-release is missing"
 
   # shellcheck disable=SC1091
@@ -38,9 +40,12 @@ require_supported_ubuntu() {
   case ${VERSION_ID:-} in
     24.04 | 26.04) ;;
     *)
-      [[ ${ALLOW_UNTESTED_UBUNTU:-0} == "1" ]] ||
-        die "Ubuntu ${VERSION_ID:-unknown} is not in the tested allowlist (24.04, 26.04). Set ALLOW_UNTESTED_UBUNTU=1 only after reviewing compatibility."
-      warn "Continuing on untested Ubuntu ${VERSION_ID:-unknown}."
+      allow_unsupported=${ALLOW_UNSUPPORTED_UBUNTU:-${ALLOW_UNTESTED_UBUNTU:-0}}
+      [[ ${allow_unsupported} == "1" ]] ||
+        die "Ubuntu ${VERSION_ID:-unknown} is not in this bundle's supported allowlist (24.04, 26.04). Set ALLOW_UNSUPPORTED_UBUNTU=1 only after reviewing compatibility."
+      [[ -z ${ALLOW_UNTESTED_UBUNTU:-} ]] ||
+        warn "ALLOW_UNTESTED_UBUNTU is deprecated; use ALLOW_UNSUPPORTED_UBUNTU."
+      warn "Continuing on unsupported Ubuntu ${VERSION_ID:-unknown}."
       ;;
   esac
 }
