@@ -99,10 +99,14 @@ In the review picker:
 - `Esc` leaves all remaining candidates **Pending** and opens the final
   summary.
 
-The summary shows every staged Create and Dismiss. Correct each Create label
-to `inbox`, `explore`, or `implement` if needed. Choose the explicit final
-confirmation to apply the batch. Canceling that summary makes no state or
-GitHub change; anything still undecided remains Pending.
+The summary shows every staged Create and Dismiss. Each Create keeps one
+workflow label (`inbox`, `explore`, or `implement`) and may also carry
+`work-related`, `shopping-action`, and/or `non-tech`. Enter comma-separated
+labels such as `inbox,shopping-action`; entering only optional labels keeps the
+current workflow label. Enter `none` to clear optional labels, or press Enter
+to keep the full current selection. Choose the explicit final confirmation to
+apply the batch. Canceling that summary makes no state or GitHub change;
+anything still undecided remains Pending.
 
 An existing issue carrying the same exact source marker, or (for links) the
 same exact URL, is shown as **Already captured**. Source-marker matches cannot

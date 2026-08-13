@@ -32,9 +32,11 @@ import urllib.parse
 UTC = dt.timezone.utc
 APPLE_EPOCH = dt.datetime(2001, 1, 1, tzinfo=UTC)
 CONFIG_VERSION = 1
-STATE_SCHEMA_VERSION = 1
+STATE_SCHEMA_VERSION = 2
 DEFAULT_REPOSITORY = "sethkvam/todo"
-ALLOWED_LABELS = ("inbox", "explore", "implement")
+WORKFLOW_LABELS = ("inbox", "explore", "implement")
+SUPPLEMENTAL_LABELS = ("work-related", "shopping-action", "non-tech")
+ALLOWED_LABELS = WORKFLOW_LABELS + SUPPLEMENTAL_LABELS
 SOURCE_MARKER_PREFIX = "sha256:"
 SOURCE_MARKER_RE = re.compile(
     r"iMessage-Todo-Source:\s*`?(sha256:[0-9a-f]{64})`?", re.IGNORECASE
@@ -176,6 +178,7 @@ class Candidate:
     suggested_label: str
     occurrence_count: int = 1
     saved_label: str | None = None
+    saved_supplemental_labels: tuple[str, ...] = ()
     saved_approved: bool = False
     existing_source_issue: str | None = None
     existing_url_issue: str | None = None
@@ -183,6 +186,10 @@ class Candidate:
     @property
     def label(self) -> str:
         return self.saved_label or self.suggested_label
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        return (self.label, *self.saved_supplemental_labels)
 
     @property
     def creatable(self) -> bool:
@@ -194,6 +201,11 @@ class IssueDraft:
     title: str
     body: str
     label: str
+    supplemental_labels: tuple[str, ...] = ()
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        return (self.label, *self.supplemental_labels)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -203,6 +215,7 @@ class DecisionRecord:
     source_hash: str
     decision: Decision
     label: str | None
+    supplemental_labels: tuple[str, ...]
     issue_url: str | None
     failure_detail: str | None
 
@@ -232,6 +245,9 @@ class ReviewSelection:
     dismissals: list[Candidate]
     labels: dict[str, str]
     url_overrides: set[str]
+    supplemental_labels: dict[str, tuple[str, ...]] = dataclasses.field(
+        default_factory=dict
+    )
 
 
 def iso_z(value: dt.datetime | None = None) -> str:
@@ -801,6 +817,9 @@ def prepare_candidates(
             dataclasses.replace(
                 candidate,
                 saved_label=saved.label if saved else None,
+                saved_supplemental_labels=(
+                    saved.supplemental_labels if saved else ()
+                ),
                 saved_approved=saved is not None,
             )
         )
@@ -823,6 +842,11 @@ def prepare_candidates(
         else:
             newest_note = candidate.text or current.text
         saved_label = newest.saved_label or current.saved_label or candidate.saved_label
+        saved_supplemental_labels = (
+            newest.saved_supplemental_labels
+            or current.saved_supplemental_labels
+            or candidate.saved_supplemental_labels
+        )
         grouped[candidate.candidate_hash] = dataclasses.replace(
             newest,
             candidate_id=_hash("picker", candidate.candidate_hash),
@@ -832,6 +856,7 @@ def prepare_candidates(
             occurrence_hashes=current.occurrence_hashes + candidate.occurrence_hashes,
             occurrence_count=current.occurrence_count + candidate.occurrence_count,
             saved_label=saved_label,
+            saved_supplemental_labels=saved_supplemental_labels,
             saved_approved=current.saved_approved or candidate.saved_approved,
         )
     combined = ordered_nonlinks + list(grouped.values())
@@ -881,10 +906,8 @@ def candidate_display(candidate: Candidate) -> str:
     else:
         content = candidate.text
     content = content or "(empty item)"
-    return (
-        f"{status:<42} {candidate.label:<9} {timestamp}{count}  "
-        f"{sanitize_preview(content)}"
-    )
+    labels = ",".join(candidate.labels)
+    return f"{status:<42} {labels:<42} {timestamp}{count}  {sanitize_preview(content)}"
 
 
 def _require_executable(name: str) -> str:
@@ -1019,6 +1042,9 @@ def review_picker(
         dismissals=dismissals,
         labels={item.candidate_id: item.label for item in creates},
         url_overrides=set(),
+        supplemental_labels={
+            item.candidate_id: item.saved_supplemental_labels for item in creates
+        },
     )
 
 
@@ -1046,9 +1072,21 @@ def sanitize_issue_text(value: str) -> str:
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", " ", normalized)
 
 
-def issue_for(candidate: Candidate, label: str) -> IssueDraft:
-    if label not in ALLOWED_LABELS:
-        raise IngestionError(f"unsupported issue label: {label}")
+def _validate_labels(label: str, supplemental_labels: Sequence[str]) -> tuple[str, ...]:
+    if label not in WORKFLOW_LABELS:
+        raise IngestionError(f"unsupported workflow label: {label}")
+    invalid = [item for item in supplemental_labels if item not in SUPPLEMENTAL_LABELS]
+    if invalid:
+        raise IngestionError(f"unsupported supplemental issue label: {invalid[0]}")
+    return tuple(dict.fromkeys(supplemental_labels))
+
+
+def issue_for(
+    candidate: Candidate,
+    label: str,
+    supplemental_labels: Sequence[str] = (),
+) -> IssueDraft:
+    validated_supplemental = _validate_labels(label, supplemental_labels)
     if candidate.kind is CandidateKind.LINK:
         if candidate.url is None:
             raise IngestionError("link candidate has no URL")
@@ -1080,7 +1118,12 @@ def issue_for(candidate: Candidate, label: str) -> IssueDraft:
             + f"- Message timestamp: {iso_z(candidate.sent_at)}\n"
             + f"- iMessage-Todo-Source: `{candidate.source_marker}`\n"
         )
-    return IssueDraft(title=_bounded_title(title), body=body, label=label)
+    return IssueDraft(
+        title=_bounded_title(title),
+        body=body,
+        label=label,
+        supplemental_labels=validated_supplemental,
+    )
 
 
 def extract_existing_issues(payload: Any) -> ExistingIssues:
@@ -1165,20 +1208,19 @@ class GitHubClient:
                 handle.write(draft.body)
                 handle.flush()
                 os.fsync(handle.fileno())
-            result = self._run(
-                [
-                    "issue",
-                    "create",
-                    "--repo",
-                    self.repository,
-                    "--title",
-                    draft.title,
-                    "--body-file",
-                    temporary,
-                    "--label",
-                    draft.label,
-                ]
-            )
+            arguments = [
+                "issue",
+                "create",
+                "--repo",
+                self.repository,
+                "--title",
+                draft.title,
+                "--body-file",
+                temporary,
+            ]
+            for label in draft.labels:
+                arguments.extend(("--label", label))
+            result = self._run(arguments)
         except OSError as exc:
             raise CaptureError(
                 f"cannot prepare private GitHub issue body: {exc}",
@@ -1215,6 +1257,7 @@ class StateStore:
         "source_hash TEXT NOT NULL, "
         "decision TEXT NOT NULL CHECK(decision IN ('approved','dismissed','captured')), "
         "label TEXT CHECK(label IS NULL OR label IN ('inbox','explore','implement')), "
+        "supplemental_labels TEXT NOT NULL DEFAULT '', "
         "decided_at TEXT NOT NULL, "
         "issue_url TEXT, "
         "failure_detail TEXT)",
@@ -1226,7 +1269,7 @@ class StateStore:
         self.path = path
 
     @staticmethod
-    def _validate_version(connection: sqlite3.Connection, path: Path) -> None:
+    def _validate_version(connection: sqlite3.Connection, path: Path) -> int:
         tables = {
             str(row[0])
             for row in connection.execute(
@@ -1238,8 +1281,9 @@ class StateStore:
         row = connection.execute(
             "SELECT value FROM metadata WHERE key = 'schema_version'"
         ).fetchone()
-        if row is None or str(row[0]) != str(STATE_SCHEMA_VERSION):
+        if row is None or str(row[0]) not in {"1", str(STATE_SCHEMA_VERSION)}:
             raise IngestionError(f"state database {path} has an unsupported version")
+        return int(row[0])
 
     def initialize(self) -> sqlite3.Connection:
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -1267,9 +1311,19 @@ class StateStore:
                     "SELECT name FROM sqlite_master WHERE type = 'table'"
                 )
             }
+            existing_version: int | None = None
             if existed and existing_tables:
-                self._validate_version(connection, self.path)
+                existing_version = self._validate_version(connection, self.path)
             with connection:
+                if existing_version == 1:
+                    connection.execute(
+                        "ALTER TABLE occurrence_decisions "
+                        "ADD COLUMN supplemental_labels TEXT NOT NULL DEFAULT ''"
+                    )
+                    connection.execute(
+                        "UPDATE metadata SET value = ? WHERE key = 'schema_version'",
+                        (str(STATE_SCHEMA_VERSION),),
+                    )
                 for statement in self.SCHEMA:
                     connection.execute(statement)
                 existing = connection.execute(
@@ -1309,10 +1363,14 @@ class StateStore:
         try:
             connection = sqlite3.connect(uri, uri=True)
             connection.row_factory = sqlite3.Row
-            self._validate_version(connection, self.path)
+            version = self._validate_version(connection, self.path)
+            supplemental_projection = (
+                "supplemental_labels" if version >= 2 else "'' AS supplemental_labels"
+            )
             rows = connection.execute(
                 "SELECT occurrence_hash, candidate_hash, source_hash, decision, "
-                "label, issue_url, failure_detail FROM occurrence_decisions"
+                f"label, {supplemental_projection}, issue_url, failure_detail "
+                "FROM occurrence_decisions"
             ).fetchall()
         except (sqlite3.Error, ValueError) as exc:
             raise IngestionError(f"cannot read state {self.path}: {exc}") from exc
@@ -1326,6 +1384,11 @@ class StateStore:
                 source_hash=str(row["source_hash"]),
                 decision=Decision(str(row["decision"])),
                 label=str(row["label"]) if row["label"] is not None else None,
+                supplemental_labels=tuple(
+                    item
+                    for item in str(row["supplemental_labels"]).split(",")
+                    if item
+                ),
                 issue_url=(
                     str(row["issue_url"]) if row["issue_url"] is not None else None
                 ),
@@ -1352,9 +1415,13 @@ class StateStore:
         decision: Decision,
         *,
         label: str | None,
+        supplemental_labels: Sequence[str] = (),
         issue_url: str | None,
         failure_detail: str | None,
     ) -> None:
+        validated_supplemental = (
+            _validate_labels(label, supplemental_labels) if label is not None else ()
+        )
         connection = self.initialize()
         try:
             now = iso_z()
@@ -1364,13 +1431,15 @@ class StateStore:
                         """
                         INSERT INTO occurrence_decisions(
                             occurrence_hash, candidate_hash, source_hash, decision,
-                            label, decided_at, issue_url, failure_detail
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                            label, supplemental_labels, decided_at, issue_url,
+                            failure_detail
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         ON CONFLICT(occurrence_hash) DO UPDATE SET
                             candidate_hash=excluded.candidate_hash,
                             source_hash=excluded.source_hash,
                             decision=excluded.decision,
                             label=excluded.label,
+                            supplemental_labels=excluded.supplemental_labels,
                             decided_at=excluded.decided_at,
                             issue_url=excluded.issue_url,
                             failure_detail=excluded.failure_detail
@@ -1381,6 +1450,7 @@ class StateStore:
                             source_hash,
                             decision.value,
                             label,
+                            ",".join(validated_supplemental),
                             now,
                             issue_url,
                             failure_detail,
@@ -1391,11 +1461,17 @@ class StateStore:
         finally:
             connection.close()
 
-    def approve(self, candidate: Candidate, label: str) -> None:
+    def approve(
+        self,
+        candidate: Candidate,
+        label: str,
+        supplemental_labels: Sequence[str] = (),
+    ) -> None:
         self._set_decision(
             candidate,
             Decision.APPROVED,
             label=label,
+            supplemental_labels=supplemental_labels,
             issue_url=None,
             failure_detail=None,
         )
@@ -1409,22 +1485,36 @@ class StateStore:
             failure_detail=None,
         )
 
-    def failure(self, candidate: Candidate, label: str, safe_detail: str) -> None:
+    def failure(
+        self,
+        candidate: Candidate,
+        label: str,
+        safe_detail: str,
+        supplemental_labels: Sequence[str] = (),
+    ) -> None:
         self._set_decision(
             candidate,
             Decision.APPROVED,
             label=label,
+            supplemental_labels=supplemental_labels,
             issue_url=None,
             failure_detail=sanitize_preview(safe_detail, 240),
         )
 
-    def capture(self, candidate: Candidate, label: str, issue_url: str) -> None:
+    def capture(
+        self,
+        candidate: Candidate,
+        label: str,
+        issue_url: str,
+        supplemental_labels: Sequence[str] = (),
+    ) -> None:
         # Every occurrence receipt for a consolidated candidate is committed in
         # one transaction, so a returned URL cannot be only partly recorded.
         self._set_decision(
             candidate,
             Decision.CAPTURED,
             label=label,
+            supplemental_labels=supplemental_labels,
             issue_url=issue_url,
             failure_detail=None,
         )
@@ -1460,30 +1550,58 @@ def finalize_selection(
         print("  Create: none")
     for index, candidate in enumerate(selection.creates, 1):
         label = selection.labels[candidate.candidate_id]
+        supplemental_labels = selection.supplemental_labels.get(
+            candidate.candidate_id, ()
+        )
+        label_summary = ", ".join((label, *supplemental_labels))
         if candidate.kind is CandidateKind.LINK:
             selected_url = candidate.url or "(missing URL)"
             print(
-                f"  Create {index}: [{label}] "
+                f"  Create {index}: [{label_summary}] "
                 f"{sanitize_preview(selected_url, max(140, len(selected_url) + 1))}"
             )
             if candidate.text:
                 print(f"    Note: {sanitize_preview(candidate.text, 100)}")
         else:
             print(
-                f"  Create {index}: [{label}] "
+                f"  Create {index}: [{label_summary}] "
                 f"{sanitize_preview(candidate.text or '(empty item)', 100)}"
             )
         while True:
+            current = ",".join((label, *supplemental_labels))
             replacement = input_fn(
-                f"    Label [{label}] (inbox/explore/implement; Enter keeps): "
+                f"    Labels [{current}] (workflow: {'/'.join(WORKFLOW_LABELS)}; "
+                f"optional: {'/'.join(SUPPLEMENTAL_LABELS)}; Enter keeps): "
             ).strip().lower()
             if not replacement:
                 break
-            if replacement in ALLOWED_LABELS:
-                label = replacement
-                selection.labels[candidate.candidate_id] = replacement
+            if replacement in {"none", "-"}:
+                supplemental_labels = ()
+                selection.supplemental_labels[candidate.candidate_id] = ()
                 break
-            print("    Choose inbox, explore, or implement.")
+            requested = tuple(
+                dict.fromkeys(
+                    item.strip() for item in replacement.split(",") if item.strip()
+                )
+            )
+            if requested and all(item in ALLOWED_LABELS for item in requested):
+                requested_workflows = [
+                    item for item in requested if item in WORKFLOW_LABELS
+                ]
+                if len(requested_workflows) <= 1:
+                    label = requested_workflows[0] if requested_workflows else label
+                    supplemental_labels = tuple(
+                        item for item in requested if item in SUPPLEMENTAL_LABELS
+                    )
+                    selection.labels[candidate.candidate_id] = label
+                    selection.supplemental_labels[
+                        candidate.candidate_id
+                    ] = supplemental_labels
+                    break
+            print(
+                "    Choose at most one workflow label and any optional labels, "
+                "separated by commas."
+            )
         if candidate.existing_url_issue:
             answer = input_fn(
                 "    Exact URL already exists. Type OVERRIDE to create another issue: "
@@ -1621,16 +1739,23 @@ def run_review(
             or item.candidate_id in selection.url_overrides
         ]
         for candidate in actionable:
-            state.approve(candidate, selection.labels[candidate.candidate_id])
+            state.approve(
+                candidate,
+                selection.labels[candidate.candidate_id],
+                selection.supplemental_labels.get(candidate.candidate_id, ()),
+            )
         successes: list[str] = []
         failures: list[str] = []
         for candidate in actionable:
             label = selection.labels[candidate.candidate_id]
-            draft = issue_for(candidate, label)
+            supplemental_labels = selection.supplemental_labels.get(
+                candidate.candidate_id, ()
+            )
+            draft = issue_for(candidate, label, supplemental_labels)
             try:
                 issue_url = github.create_issue(draft)
                 try:
-                    state.capture(candidate, label, issue_url)
+                    state.capture(candidate, label, issue_url, supplemental_labels)
                 except IngestionError:
                     print(
                         "CAPTURED BUT RECEIPT NOT RECORDED: "
@@ -1641,7 +1766,12 @@ def run_review(
                     )
                     raise
             except CaptureError as exc:
-                state.failure(candidate, label, exc.safe_detail)
+                state.failure(
+                    candidate,
+                    label,
+                    exc.safe_detail,
+                    supplemental_labels,
+                )
                 failures.append(exc.detail)
                 print(
                     f"NOT CAPTURED [{candidate.candidate_id[:10]}]: {exc.detail}",

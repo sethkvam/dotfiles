@@ -75,14 +75,19 @@ Review is a loop with three outcomes:
 
 Nothing is written to local state or GitHub while browsing. The summary lists
 the staged creates and dismissals, permits changing the workflow label to
-`inbox`, `explore`, or `implement`, and requires one explicit confirmation.
-Canceling the summary leaves every candidate unchanged.
+`inbox`, `explore`, or `implement`, and permits adding the optional
+`work-related`, `shopping-action`, and `non-tech` labels. It requires one
+explicit confirmation. Canceling the summary leaves every candidate unchanged.
 
 Suggested labels are:
 
 - `explore` for link candidates and explicit explore prefixes
 - `implement` for explicit implement prefixes
 - `inbox` for explicit todo prefixes and unprefixed text messages
+
+The optional labels are selected only in the final summary. They do not expand
+prefix recognition or replace the required workflow label. Approved failures
+retain both the workflow label and optional labels for retry.
 
 ## GitHub Issue Drafts
 
@@ -183,7 +188,8 @@ Cover at least:
 - one candidate per link in unprefixed messages
 - exact repeated-URL consolidation and occurrence counts
 - control-character and multiline display sanitization
-- Create, Dismiss, Pending, cancel, and label correction
+- Create, Dismiss, Pending, cancel, workflow-label correction, and optional
+  label combinations
 - per-link exclusion of unapproved sibling URLs
 - exact existing-issue matches and explicit URL override
 - no raw message content in state or logs

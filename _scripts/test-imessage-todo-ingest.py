@@ -399,7 +399,9 @@ class IMessageTodoImporterTest(unittest.TestCase):
             labels={candidate.candidate_id: "explore"},
             url_overrides=set(),
         )
-        answers = iter(["implement", "OVERRIDE", "CONFIRM"])
+        answers = iter(
+            ["implement,work-related,non-tech", "OVERRIDE", "CONFIRM"]
+        )
 
         with contextlib.redirect_stdout(io.StringIO()):
             confirmed = imessage_todo.finalize_selection(
@@ -408,7 +410,33 @@ class IMessageTodoImporterTest(unittest.TestCase):
 
         self.assertTrue(confirmed)
         self.assertEqual(selection.labels[candidate.candidate_id], "implement")
+        self.assertEqual(
+            selection.supplemental_labels[candidate.candidate_id],
+            ("work-related", "non-tech"),
+        )
         self.assertEqual(selection.url_overrides, {candidate.candidate_id})
+
+    def test_summary_adds_supplemental_label_without_replacing_workflow(self) -> None:
+        candidate = one_candidate("todo: buy replacement filters")
+        selection = imessage_todo.ReviewSelection(
+            creates=[candidate],
+            dismissals=[],
+            labels={candidate.candidate_id: "inbox"},
+            url_overrides=set(),
+        )
+        answers = iter(["shopping-action", "CONFIRM"])
+
+        with contextlib.redirect_stdout(io.StringIO()):
+            confirmed = imessage_todo.finalize_selection(
+                selection, input_fn=lambda _: next(answers)
+            )
+
+        self.assertTrue(confirmed)
+        self.assertEqual(selection.labels[candidate.candidate_id], "inbox")
+        self.assertEqual(
+            selection.supplemental_labels[candidate.candidate_id],
+            ("shopping-action",),
+        )
 
     def test_issue_for_link_exports_only_its_url_note_timestamp_and_marker(self) -> None:
         candidates = imessage_todo.occurrence_candidates(
@@ -505,6 +533,72 @@ class IMessageTodoImporterTest(unittest.TestCase):
             self.assertNotIn(raw_text.encode(), config_bytes + state_bytes)
             self.assertNotIn(raw_url.encode(), config_bytes + state_bytes)
             self.assertNotIn(candidate.text.encode(), state_bytes)
+
+    def test_state_migrates_v1_and_preserves_supplemental_labels_for_retry(self) -> None:
+        old_candidate = one_candidate("todo: existing item", row_id=1)
+        new_candidate = one_candidate("todo: shopping item", row_id=2)
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            state_path = Path(directory) / "state.sqlite3"
+            connection = sqlite3.connect(state_path)
+            try:
+                connection.executescript(
+                    """
+                    CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                    INSERT INTO metadata(key, value) VALUES('schema_version', '1');
+                    CREATE TABLE occurrence_decisions (
+                        occurrence_hash TEXT PRIMARY KEY,
+                        candidate_hash TEXT NOT NULL,
+                        source_hash TEXT NOT NULL,
+                        decision TEXT NOT NULL
+                            CHECK(decision IN ('approved','dismissed','captured')),
+                        label TEXT
+                            CHECK(label IS NULL OR label IN ('inbox','explore','implement')),
+                        decided_at TEXT NOT NULL,
+                        issue_url TEXT,
+                        failure_detail TEXT
+                    );
+                    """
+                )
+                connection.execute(
+                    "INSERT INTO occurrence_decisions VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        old_candidate.occurrence_hashes[0],
+                        old_candidate.candidate_hash,
+                        old_candidate.source_hashes[0],
+                        "approved",
+                        "inbox",
+                        imessage_todo.iso_z(NOW),
+                        None,
+                        None,
+                    ),
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            state_path.chmod(0o600)
+
+            state = imessage_todo.StateStore(state_path)
+            legacy_snapshot = state.snapshot()
+            self.assertEqual(
+                next(iter(legacy_snapshot.decisions.values())).supplemental_labels,
+                (),
+            )
+
+            state.approve(new_candidate, "inbox", ("shopping-action", "non-tech"))
+            migrated = state.snapshot()
+
+            self.assertEqual(
+                {record.supplemental_labels for record in migrated.decisions.values()},
+                {(), ("shopping-action", "non-tech")},
+            )
+            connection = sqlite3.connect(state_path)
+            try:
+                version = connection.execute(
+                    "SELECT value FROM metadata WHERE key = 'schema_version'"
+                ).fetchone()
+            finally:
+                connection.close()
+            self.assertEqual(version, ("2",))
 
     def test_messages_access_and_schema_fail_with_actionable_diagnostics(self) -> None:
         with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
@@ -674,18 +768,32 @@ class IMessageTodoImporterTest(unittest.TestCase):
                 observed["mode"] = stat.S_IMODE(body_path.stat().st_mode)
                 observed["body"] = body_path.read_text(encoding="utf-8")
                 observed["path"] = body_path
+                observed["arguments"] = arguments
                 return SimpleNamespace(
                     returncode=0,
                     stdout="https://github.com/sethkvam/todo/issues/61\n",
                     stderr="",
                 )
 
-        draft = imessage_todo.issue_for(one_candidate("todo: private"), "inbox")
+        draft = imessage_todo.issue_for(
+            one_candidate("todo: private"),
+            "inbox",
+            ("work-related", "non-tech"),
+        )
         receipt = InspectingGitHub().create_issue(draft)
 
         self.assertEqual(receipt, "https://github.com/sethkvam/todo/issues/61")
         self.assertEqual(observed["mode"], 0o600)
         self.assertEqual(observed["body"], draft.body)
+        arguments = observed["arguments"]
+        self.assertEqual(
+            [
+                arguments[index + 1]
+                for index, value in enumerate(arguments)
+                if value == "--label"
+            ],
+            ["inbox", "work-related", "non-tech"],
+        )
         self.assertFalse(Path(observed["path"]).exists())
 
     def test_echoed_github_failure_never_reaches_error_or_durable_state(self) -> None:

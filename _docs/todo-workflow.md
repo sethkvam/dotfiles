@@ -37,12 +37,16 @@ privacy and candidate model is recorded in
 - [`inbox`](https://github.com/sethkvam/todo/issues?q=is%3Aissue+is%3Aopen+label%3Ainbox)
 - [`explore`](https://github.com/sethkvam/todo/issues?q=is%3Aissue+is%3Aopen+label%3Aexplore)
 - [`implement`](https://github.com/sethkvam/todo/issues?q=is%3Aissue+is%3Aopen+label%3Aimplement)
+- [`work-related`](https://github.com/sethkvam/todo/issues?q=is%3Aissue+is%3Aopen+label%3Awork-related)
+- [`shopping-action`](https://github.com/sethkvam/todo/issues?q=is%3Aissue+is%3Aopen+label%3Ashopping-action)
+- [`non-tech`](https://github.com/sethkvam/todo/issues?q=is%3Aissue+is%3Aopen+label%3Anon-tech)
 - [`reminder`](https://github.com/sethkvam/todo/issues?q=is%3Aissue+is%3Aopen+label%3Areminder)
 
 An issue has one workflow label: `inbox`, `explore`, or `implement`. The
-`reminder` label is optional and may be combined with any workflow label.
-Closing an issue records completion, cancellation, or duplication; closed
-issues are retained as history.
+`work-related`, `shopping-action`, `non-tech`, and `reminder` labels are
+optional and may be combined with any workflow label. Closing an issue records
+completion, cancellation, or duplication; closed issues are retained as
+history.
 
 ## Important Deadlines
 
