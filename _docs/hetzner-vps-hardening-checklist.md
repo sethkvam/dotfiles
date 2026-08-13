@@ -5,14 +5,19 @@ interactive cloud agentic coding. It assumes Ubuntu 24.04 LTS or 26.04 LTS,
 `admin` as the human sudo account, `coder` as the non-sudo development account,
 ordinary OpenSSH over Tailscale, and a Mac using the 1Password SSH agent.
 
-Last guidance refresh: 2026-08-11. The bundle supports both Ubuntu releases,
+Last guidance refresh: 2026-08-12. The bundle supports both Ubuntu releases,
 but it has only received local/static validation; its behavior on your VPS is
 not proven until every live gate below passes.
 
-The scripts live in `_scripts/hetzner-vps/`. They are dry-run by default and do
-not contact or modify the VPS until you copy and run them there. Run
-`./_scripts/hetzner-vps/operator-wizard.sh` on the Mac for a browser-assisted
-walkthrough of the manual gates; it stores no credentials or account values.
+The scripts live in `_scripts/hetzner-vps/`. The preferred entrypoint is
+`setup.sh`: transfer the directory once, run that one script on the fresh VPS,
+and resume its installed `hetzner-agent-bootstrap` command after planned
+shutdowns or reconnections. It orchestrates the dry-run-first component scripts
+and manual gates while storing only public keys and non-secret choices.
+
+`operator-wizard.sh` remains an optional Mac-side preview of the provider steps.
+The numbered sections below are the audit trail and manual fallback for what the
+one-stop entrypoint performs.
 
 ## Run order at a glance
 
@@ -68,12 +73,61 @@ The scripts intentionally cannot or should not automate:
 
 | Script | Mutates host | Purpose |
 | --- | --- | --- |
+| `setup.sh` | After confirmation | Preferred self-installing, resumable entrypoint; orchestrates the entire checklist |
 | `00-audit.sh` | No | Inventory OS, services, sockets, SSH, users, firewall, Tailscale, and updates |
 | `operator-wizard.sh` | No | On the Mac, open provider consoles and require confirmation of manual gates; store no values |
 | `10-bootstrap-users.sh` | With `--apply` | Patch Ubuntu, install baseline packages, create users, install public keys, enable update timers |
 | `20-harden-ssh.sh` | With `--apply` | Install and validate the key-only SSH policy, then reload SSH |
 | `30-lockdown-ufw-tailscale.sh` | With all confirmation flags and `--apply` | Back up and replace UFW rules with Tailscale-only SSH |
 | `90-verify.sh` | No | Fail/pass report for host-visible hardening controls |
+
+## Preferred one-stop path
+
+From the dotfiles root on the Mac, transfer the complete bundle and start one
+interactive command on the fresh server:
+
+```sh
+scp -r _scripts/hetzner-vps hetzner-bootstrap:/root/
+ssh -t hetzner-bootstrap 'cd /root/hetzner-vps && ./setup.sh'
+```
+
+The first invocation installs the bundle under
+`/usr/local/lib/hetzner-hardening` and creates this stable command:
+
+```sh
+sudo hetzner-agent-bootstrap
+```
+
+Use that same command every time it asks you to resume. In particular, the
+wizard exits intentionally so you can:
+
+1. complete any Ubuntu-required reboot, reconnect, and resume;
+2. power off, create the reusable pre-Tailscale snapshot, restart, and resume;
+3. reconnect through Tailscale, then resume before UFW/public-SSH lockdown;
+4. optionally power off for the explicitly non-clonable DR snapshot.
+
+No other hardening script needs to be invoked directly. The entrypoint shows
+each component's dry run and asks before applying it. Inspect progress at any
+time with:
+
+```sh
+sudo hetzner-agent-bootstrap --status
+```
+
+By default, `setup.sh` reuses root's provisioned public key for both replacement
+accounts; its private half remains in the local 1Password SSH agent. To use
+distinct public keys, copy them with the bundle and provide them on the first
+invocation:
+
+```sh
+./setup.sh \
+  --admin-keys /root/hetzner-vps-keys/admin.keys \
+  --coder-keys /root/hetzner-vps-keys/coder.keys \
+  --hostname <HOSTNAME>
+```
+
+The script never asks for or stores a private SSH key, 1Password credential,
+YubiKey secret, Hetzner API token, Tailscale auth key, or service credential.
 
 ## 1. Prepare identity and recovery on the Mac
 
