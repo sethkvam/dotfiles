@@ -20,6 +20,9 @@ flowchart TD
         %% source[aiCreditsPackage]: STOWED/ai-credits/**, STOWED/tmux/.tmux.conf
         aiCreditsPackage["AI credit tracker package"]
 
+        %% source[codexLimitWatchPackage]: STOWED/codex-limit-watch/**, _scripts/test-codex-limit-watch.py, _docs/codex-limit-watch.md
+        codexLimitWatchPackage["Codex weekly-limit watcher"]
+
         %% source[xBookmarksPackage]: STOWED/x-bookmarks/**, _scripts/test-x-bookmarks.py
         xBookmarksPackage["X bookmark importer package"]
 
@@ -56,6 +59,8 @@ flowchart TD
     subgraph runtimeInputs["Runtime inputs not managed by this repository"]
         direction TB
         nativeUsageMetadata["Codex and OpenCode local metadata"]
+        codexAccountMeter["Authenticated Codex account meter"]
+        ntfyPushService["ntfy.sh and iPhone subscription"]
         xBookmarkAccess["X OAuth app, credits, and bookmarks"]
         messagesHistory["Selected local Messages history"]
         githubTodoAccess["GitHub CLI auth and private todo repository"]
@@ -70,15 +75,18 @@ flowchart TD
         via["VIA keyboard configurator"]
         vpsOperator["Guarded operator workflow"]
         aiCreditsRuntime["Python and SQLite credit estimator"]
+        codexLimitWatchRuntime["Codex app server and Python watcher"]
         xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
         imessageTodoRuntime["Python, SQLite, fzf, and GitHub CLI"]
     end
 
     stowRunner -->|selects packages| stowedPackages
     stowRunner -->|selects package| aiCreditsPackage
+    stowRunner -->|selects package| codexLimitWatchPackage
     stowRunner -->|selects package| xBookmarksPackage
     stowedPackages -->|input| gnuStow
     aiCreditsPackage -->|input| gnuStow
+    codexLimitWatchPackage -->|input| gnuStow
     xBookmarksPackage -->|input| gnuStow
     imessageTodoImporter -->|input| gnuStow
     brewManifest -->|manifest| packageManagers
@@ -100,6 +108,7 @@ flowchart TD
         remoteVps["Remote Ubuntu VPS"]
         usageLedger["Metadata-only usage ledger"]
         creditStatus["tmux and optional SwiftBar status"]
+        codexResetAlert["One-minute Mac and iPhone reset alerts"]
         todoInbox["Private GitHub todo issues"]
         xBookmarkReceipts["Local bookmark ID receipts"]
         imessageTodoReceipts["Local hashed decisions and issue receipts"]
@@ -117,6 +126,11 @@ flowchart TD
     homeLinks -->|command and rates| aiCreditsRuntime
     aiCreditsRuntime -->|writes locally| usageLedger
     aiCreditsRuntime -->|renders estimate| creditStatus
+    codexAccountMeter -->|read only| codexLimitWatchRuntime
+    homeLinks -->|command and LaunchAgent| codexLimitWatchRuntime
+    codexLimitWatchRuntime -->|local notification| codexResetAlert
+    codexLimitWatchRuntime -->|publishes reset only| ntfyPushService
+    ntfyPushService -->|pushes| codexResetAlert
     homeLinks -->|command| xBookmarksRuntime
     xBookmarkAccess -->|read-only OAuth and paid reads| xBookmarksRuntime
     githubTodoAccess -->|authenticated issue access| xBookmarksRuntime
@@ -136,7 +150,7 @@ flowchart TD
     classDef draft fill:#fff4cc,stroke:#9a6700,stroke-dasharray: 5 5,color:#3d2b00;
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class draftInstaller draft;
-    class macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,xBookmarksRuntime,imessageTodoRuntime manual;
+    class macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,imessageTodoRuntime manual;
 ```
 
 ## Scope and evidence
@@ -147,6 +161,7 @@ flowchart TD
 | Local tools         | `homebrew/Brewfile` plus npm and npx manifests           | The Brewfile declares Homebrew packages plus persistent npm and uv tools; separate npm and npx lists feed manual or unfinished paths. None proves installation on a host. |
 | Codex worktrees     | `.codex/environments/environment.toml`                  | New managed worktrees run read-only prerequisite checks and expose validation actions.                                                                             |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
+| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and a one-minute LaunchAgent; macOS activation and the optional private ntfy topic remain explicit per-host actions.     |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations and creates private GitHub issues only after explicit confirmation; live Messages access remains a personal-Mac check. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
