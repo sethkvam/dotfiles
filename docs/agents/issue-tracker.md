@@ -45,6 +45,26 @@ Create a GitHub issue.
 
 Run `gh issue view <number> --comments`.
 
+## Issue workbench and implementation dispatch
+
+The issue-to-draft-PR workflow and three review-surface architectures are
+indexed in [issue-workbench.md](issue-workbench.md). The recommended starting
+point is GitHub-native; the terminal and localhost web options are escalation
+paths for demonstrated review friction.
+
+All implementations share these non-negotiable boundaries:
+
+- select at most one open `ready-for-agent` issue per run;
+- re-check issue, open-PR, and canonical branch state before side effects;
+- work in an isolated worktree on `codex/issue-<number>-<short-slug>`;
+- invoke `$lead-dev-orchestrator` for bounded implementation and validation;
+- open a draft PR containing `Closes #<number>` and expose both URLs; and
+- never merge automatically.
+
+A scheduled dispatcher must use Codex Worktree execution. A task configured to
+run in the local project must stop before mutations until an operator switches
+it to a new worktree in the Scheduled UI.
+
 ## Wayfinding operations
 
 The map is a single GitHub issue with child issues as tickets.
