@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Dotfiles Issue Workbench</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div>
+        <p class="eyebrow">Local review surface</p>
+        <h1>Dotfiles Issue Workbench</h1>
+      </div>
+      <div class="header-actions">
+        <span id="freshness" class="status">Not synced</span>
+        <button id="sync" type="button">Sync from GitHub</button>
+        <a id="github-issues" class="button secondary" rel="noreferrer">Open GitHub issues</a>
+      </div>
+    </header>
+
+    <div id="banner" class="banner warning" hidden></div>
+    <main>
+      <aside aria-label="Issue queue">
+        <nav class="filters" aria-label="Queue filters">
+          <button type="button" data-view="all" class="active">All</button>
+          <button type="button" data-view="ready">Ready</button>
+          <button type="button" data-view="warnings">Warnings</button>
+        </nav>
+        <label class="search">
+          <span>Issue state</span>
+          <select id="issue-state">
+            <option value="open">Open</option>
+            <option value="closed">Closed</option>
+            <option value="all">All states</option>
+          </select>
+        </label>
+        <label class="search">
+          <span>Filter issues</span>
+          <input id="search" type="search" maxlength="200" placeholder="Number or title">
+        </label>
+        <ol id="issues" class="issue-list"></ol>
+      </aside>
+      <section id="detail" class="detail" aria-live="polite">
+        <div class="empty-state">
+          <h2>Select an issue</h2>
+          <p>Sync from GitHub, then select an issue to review its body, comments, links, and dispatch state.</p>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="dispatch-dialog">
+      <form method="dialog">
+        <div class="dialog-heading">
+          <div>
+            <p class="eyebrow">Operator handoff preview</p>
+            <h2>Review the complete Codex prompt</h2>
+          </div>
+          <button value="cancel" class="icon-button" aria-label="Close">×</button>
+        </div>
+        <p id="preview-reason" class="banner warning" hidden></p>
+        <dl class="metadata"><div><dt>Branch</dt><dd id="preview-branch"></dd></div></dl>
+        <pre id="preview-prompt" class="content prompt"></pre>
+        <label class="confirmation">
+          <span id="confirmation-label">Type the confirmation phrase</span>
+          <input id="confirmation" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="checkbox">
+          <input id="confirmed" type="checkbox">
+          I reviewed this issue evidence and authorize creation of the local worktree and prompt packet.
+        </label>
+        <p class="fine-print">This service does not launch Codex, push a branch, open a PR, or merge. It creates a private handoff for a normal interactive Codex task.</p>
+        <div class="dialog-actions">
+          <button value="cancel" class="secondary">Cancel</button>
+          <button id="dispatch" value="default" type="button">Create operator handoff</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>
