@@ -108,3 +108,11 @@ Choose web/SQLite only after the measured pain requires local full-text search,
 cross-run execution history, richer filtering, or cache-backed recovery views.
 Do not add a hosted service, webhook worker, or automatic merge policy without
 a separate architecture and authority review.
+
+## Retained design proposals
+
+The shipped TUI and web guides may evolve independently from the initial design
+work. The longer pre-implementation proposals are retained for decision history:
+
+- [TUI design proposal](issue-workbench-tui-design.md)
+- [Web + SQLite design proposal](issue-workbench-web-sqlite-design.md)
