@@ -219,10 +219,10 @@ confirm "Are backups, deletion protection, restricted SSH, and console recovery 
 }
 
 stage "Bootstrap users and harden OpenSSH" 25
-say "Follow checklist sections 3 through 6 from the dotfiles repository."
-step "Transfer the scripts and public keys; run 00-audit.sh and explain every listener and failed unit."
-step "Dry-run, then apply 10-bootstrap-users.sh; prove fresh admin and coder logins and sudo separation."
-step "Dry-run, then apply 20-harden-ssh.sh; prove root/password login fails while both replacement users work."
+say "Transfer the complete _scripts/hetzner-vps directory and run setup.sh on the fresh server."
+step "The entrypoint self-installs as hetzner-agent-bootstrap and audits the untouched host."
+step "Follow its dry-run/apply prompts through user creation, privilege separation, and OpenSSH hardening."
+step "Use only 'sudo hetzner-agent-bootstrap' when it asks you to resume."
 warn "Keep a known-good session and the Hetzner console open throughout."
 confirm "Did all account and OpenSSH gates pass from fresh sessions?" || {
   warn "Stop and use the documented rollback path."
