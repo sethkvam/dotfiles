@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly issue_workbench_bin_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+readonly issue_workbench_bundled="${issue_workbench_bin_dir}/../share/issue-workbench-web/app.py"
+readonly issue_workbench_installed="${HOME}/.local/share/issue-workbench-web/app.py"
+
+if [[ -n "${ISSUE_WORKBENCH_WEB_LIBEXEC:-}" ]]; then
+  readonly issue_workbench_libexec="${ISSUE_WORKBENCH_WEB_LIBEXEC}"
+elif [[ -f "${issue_workbench_bundled}" ]]; then
+  readonly issue_workbench_libexec="${issue_workbench_bundled}"
+else
+  readonly issue_workbench_libexec="${issue_workbench_installed}"
+fi
+
+if [[ ! -f "${issue_workbench_libexec}" ]]; then
+  printf 'issue-workbench-web: ERROR: app is missing at %s\n' \
+    "${issue_workbench_libexec}" >&2
+  exit 2
+fi
+
+exec python3 "${issue_workbench_libexec}" "$@"

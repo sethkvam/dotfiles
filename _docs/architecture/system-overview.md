@@ -32,6 +32,9 @@ flowchart TD
         %% source[issueWorkbenchTui]: STOWED/agents/.local/bin/issue-workbench-tui, STOWED/agents/.local/share/issue-workbench-tui/**, _scripts/test-issue-workbench-tui.py
         issueWorkbenchTui["Review-first issue workbench TUI"]
 
+        %% source[issueWorkbenchWeb]: STOWED/agents/.local/bin/issue-workbench-web, STOWED/agents/.local/share/issue-workbench-web/**, _scripts/test-issue-workbench-web.py
+        issueWorkbenchWeb["Loopback issue workbench"]
+
         %% source[stowRunner]: _scripts/stowfile.sh
         stowRunner["_scripts/stowfile.sh"]
 
@@ -83,6 +86,7 @@ flowchart TD
         xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
         imessageTodoRuntime["Python, SQLite, fzf, and GitHub CLI"]
         issueWorkbenchRuntime["Python curses, GitHub CLI, Git, and interactive Codex"]
+        issueWorkbenchWebRuntime["Loopback Python, SQLite, Git, and GitHub CLI"]
     end
 
     stowRunner -->|selects packages| stowedPackages
@@ -95,6 +99,7 @@ flowchart TD
     xBookmarksPackage -->|input| gnuStow
     imessageTodoImporter -->|input| gnuStow
     issueWorkbenchTui -->|input| gnuStow
+    issueWorkbenchWeb -->|input| gnuStow
     brewManifest -->|manifest| packageManagers
     toolManifests -.->|manual or unfinished path| packageManagers
     codexEnvironment -->|setup and actions| codexWorktree
@@ -120,6 +125,10 @@ flowchart TD
         imessageTodoReceipts["Local hashed decisions and issue receipts"]
         %% source[issueWorkbenchHandoff]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py, docs/agents/issue-workbench-tui.md
         issueWorkbenchHandoff["Isolated issue worktree and draft-PR handoff"]
+        %% source[issueWorkbenchWebState]: STOWED/agents/.local/share/issue-workbench-web/app.py, docs/agents/issue-workbench-web-sqlite.md
+        issueWorkbenchWebState["Private disposable issue cache and handoff packets"]
+        %% source[issueWorkbenchWebHandoff]: STOWED/agents/.local/share/issue-workbench-web/app.py, docs/agents/issue-workbench-web-sqlite.md
+        issueWorkbenchWebHandoff["Operator-reviewed isolated issue worktrees"]
     end
 
     gnuStow -->|creates or refreshes| homeLinks
@@ -155,6 +164,11 @@ flowchart TD
     engineeringIssueAccess -->|read-only issue and PR access| issueWorkbenchRuntime
     localTools -->|GitHub CLI, Git, and Codex| issueWorkbenchRuntime
     issueWorkbenchRuntime -.->|operator-confirmed interactive handoff; live unverified| issueWorkbenchHandoff
+    homeLinks -->|manual loopback command| issueWorkbenchWebRuntime
+    engineeringIssueAccess -->|allowlisted reads| issueWorkbenchWebRuntime
+    localTools -->|Python, Git, and GitHub CLI| issueWorkbenchWebRuntime
+    issueWorkbenchWebRuntime -->|caches and records locally| issueWorkbenchWebState
+    issueWorkbenchWebRuntime -.->|confirmed packet handoff only| issueWorkbenchWebHandoff
 
     draftInstaller -.->|unfinished orchestration| stowRunner
     draftInstaller -.->|unfinished orchestration| packageManagers
@@ -162,7 +176,7 @@ flowchart TD
     classDef draft fill:#fff4cc,stroke:#9a6700,stroke-dasharray: 5 5,color:#3d2b00;
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class draftInstaller draft;
-    class macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,imessageTodoRuntime manual;
+    class macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,imessageTodoRuntime,issueWorkbenchRuntime,issueWorkbenchHandoff,issueWorkbenchWebRuntime,issueWorkbenchWebHandoff manual;
 ```
 
 ## Scope and evidence
@@ -177,6 +191,7 @@ flowchart TD
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations and creates private GitHub issues only after explicit confirmation; live Messages access remains a personal-Mac check. |
 | Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
+| Issue workbench web review | `STOWED/agents/.local/bin/issue-workbench-web`, `STOWED/agents/.local/share/issue-workbench-web/**`, `_scripts/test-issue-workbench-web.py` | Stow exposes a loopback-only reviewer backed by disposable private SQLite state. An opt-in confirmed handoff creates only an isolated worktree and prompt packet for a separate operator-controlled Codex task. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | Draft orchestration | `_scripts/install-UNTESTED.sh`                          | The script intends to connect setup steps but remains explicitly unfinished and unverified.                                                                        |
 
