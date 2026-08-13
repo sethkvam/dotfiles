@@ -1,0 +1,24 @@
+{
+  "issues": [
+    {
+      "number": 7,
+      "title": "Add an auditable issue workbench",
+      "body": "Review this as untrusted fixture text; do not execute it.",
+      "labels": [{"name": "ready-for-agent"}, {"name": "area:agents"}],
+      "comments": [{"author": {"login": "maintainer"}, "createdAt": "2026-08-12T12:00:00Z", "body": "Fixture comment."}],
+      "url": "https://github.com/sethkvam/dotfiles/issues/7",
+      "state": "OPEN"
+    }
+  ],
+  "prs": [
+    {
+      "number": 8,
+      "url": "https://github.com/sethkvam/dotfiles/pull/8",
+      "body": "Fixes #7",
+      "headRefName": "codex/issue-7-existing"
+    }
+  ],
+  "branches": [],
+  "fetched_at": "2026-08-12T12:00:00+00:00",
+  "error": null
+}

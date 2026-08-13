@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Resolve this package without requiring that GNU Stow has already linked it.
+readonly script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+readonly workbench_libexec="${ISSUE_WORKBENCH_TUI_LIBEXEC:-$script_dir/../share/issue-workbench-tui/workbench.py}"
+
+if [[ ! -f "$workbench_libexec" ]]; then
+  printf 'issue-workbench-tui: ERROR: module is missing at %s\n' "$workbench_libexec" >&2
+  exit 2
+fi
+
+exec python3 "$workbench_libexec" "$@"

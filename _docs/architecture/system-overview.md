@@ -29,6 +29,9 @@ flowchart TD
         %% source[imessageTodoImporter]: STOWED/agents/.local/bin/imessage-todo, STOWED/agents/.local/share/imessage-todo/**, _scripts/test-imessage-todo-ingest.py
         imessageTodoImporter["Selective iMessage todo importer"]
 
+        %% source[issueWorkbenchTui]: STOWED/agents/.local/bin/issue-workbench-tui, STOWED/agents/.local/share/issue-workbench-tui/**, _scripts/test-issue-workbench-tui.py
+        issueWorkbenchTui["Review-first issue workbench TUI"]
+
         %% source[stowRunner]: _scripts/stowfile.sh
         stowRunner["_scripts/stowfile.sh"]
 
@@ -64,6 +67,7 @@ flowchart TD
         xBookmarkAccess["X OAuth app, credits, and bookmarks"]
         messagesHistory["Selected local Messages history"]
         githubTodoAccess["GitHub CLI auth and private todo repository"]
+        engineeringIssueAccess["GitHub CLI auth and dotfiles engineering tracker"]
     end
 
     subgraph consumers["Provisioning and validation tools"]
@@ -78,6 +82,7 @@ flowchart TD
         codexLimitWatchRuntime["Codex app server and Python watcher"]
         xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
         imessageTodoRuntime["Python, SQLite, fzf, and GitHub CLI"]
+        issueWorkbenchRuntime["Python curses, GitHub CLI, Git, and interactive Codex"]
     end
 
     stowRunner -->|selects packages| stowedPackages
@@ -89,6 +94,7 @@ flowchart TD
     codexLimitWatchPackage -->|input| gnuStow
     xBookmarksPackage -->|input| gnuStow
     imessageTodoImporter -->|input| gnuStow
+    issueWorkbenchTui -->|input| gnuStow
     brewManifest -->|manifest| packageManagers
     toolManifests -.->|manual or unfinished path| packageManagers
     codexEnvironment -->|setup and actions| codexWorktree
@@ -112,6 +118,8 @@ flowchart TD
         todoInbox["Private GitHub todo issues"]
         xBookmarkReceipts["Local bookmark ID receipts"]
         imessageTodoReceipts["Local hashed decisions and issue receipts"]
+        %% source[issueWorkbenchHandoff]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py, docs/agents/issue-workbench-tui.md
+        issueWorkbenchHandoff["Isolated issue worktree and draft-PR handoff"]
     end
 
     gnuStow -->|creates or refreshes| homeLinks
@@ -143,6 +151,10 @@ flowchart TD
     localTools -->|fzf and GitHub CLI| imessageTodoRuntime
     imessageTodoRuntime -->|creates only after confirmation| todoInbox
     imessageTodoRuntime -->|records hashes and returned URLs| imessageTodoReceipts
+    homeLinks -->|manual review command| issueWorkbenchRuntime
+    engineeringIssueAccess -->|read-only issue and PR access| issueWorkbenchRuntime
+    localTools -->|GitHub CLI, Git, and Codex| issueWorkbenchRuntime
+    issueWorkbenchRuntime -.->|operator-confirmed interactive handoff; live unverified| issueWorkbenchHandoff
 
     draftInstaller -.->|unfinished orchestration| stowRunner
     draftInstaller -.->|unfinished orchestration| packageManagers
@@ -164,6 +176,7 @@ flowchart TD
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and a one-minute LaunchAgent; macOS activation and the optional private ntfy topic remain explicit per-host actions.     |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations and creates private GitHub issues only after explicit confirmation; live Messages access remains a personal-Mac check. |
+| Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | Draft orchestration | `_scripts/install-UNTESTED.sh`                          | The script intends to connect setup steps but remains explicitly unfinished and unverified.                                                                        |
 
