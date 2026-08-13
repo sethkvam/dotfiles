@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly codex_limit_watch_libexec="${CODEX_LIMIT_WATCH_LIBEXEC:-$HOME/.local/lib/codex-limit-watch/codex_limit_watch.py}"
+
+if [[ ! -f "$codex_limit_watch_libexec" ]]; then
+  printf 'codex-limit-watch: ERROR: watcher is missing at %s\n' "$codex_limit_watch_libexec" >&2
+  exit 2
+fi
+
+exec python3 "$codex_limit_watch_libexec" "$@"

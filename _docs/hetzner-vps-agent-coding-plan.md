@@ -6,8 +6,11 @@ Bring a newly provisioned Hetzner Ubuntu VPS from first contact to a secure,
 rebuildable coding host where an AI coding agent can work as an unprivileged
 user in one repository worktree at a time.
 
-Last guidance refresh: 2026-08-11. The hardening checklist is the executable
+Last guidance refresh: 2026-08-12. The hardening checklist is the executable
 operator sequence; this document describes the surrounding development model.
+On a fresh server, the preferred implementation is the checklist's resumable
+`setup.sh` entrypoint; the individual component scripts remain review and
+rollback seams rather than commands the operator must run separately.
 
 The target is an **interactive development host**, not a public application
 server and not an unattended general-purpose agent service. No web IDE,

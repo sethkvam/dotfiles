@@ -19,6 +19,7 @@ stow --target="$HOME" --verbose npm
 stow --target="$HOME" --verbose mise
 stow --target="$HOME" --verbose uv
 stow --target="$HOME" --verbose ai-credits
+stow --no-folding --target="$HOME" --verbose codex-limit-watch
 stow --target="$HOME" --verbose x-bookmarks
 # Pre-create machine-local target directories so a fresh install gets leaf
 # links instead of folding runtime directories into the repository.
