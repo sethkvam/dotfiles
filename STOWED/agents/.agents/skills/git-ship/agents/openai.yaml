@@ -1,0 +1,3 @@
+interface:
+  display_name: "Git Ship"
+  short_description: "Safely stage, commit, and push feature branches"
