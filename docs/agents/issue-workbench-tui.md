@@ -57,16 +57,17 @@ On go, it creates one separate worktree under
 branch `codex/issue-N-slug`. It then runs the normal interactive command:
 
 ```text
-codex --cd <isolated-worktree> <generated-prompt>
+codex --profile deep --cd <isolated-worktree> <generated-prompt>
 ```
 
-The generated prompt invokes `$lead-dev-orchestrator`, limits work to one
-issue, asks it to validate, commit, push, and create a draft PR with
-`Closes #N`, and forbids auto-merge. The normal interactive Codex session keeps
-its own approval prompts. This implementation intentionally does **not** use
-`codex exec`, auto-approval, bypass flags, `danger-full-access`, or autonomous
-publisher behavior. The operator must approve any later Git/GitHub effects in
-that interactive session.
+The [deep model profile](model-profiles.md) pins Sol/XHigh for this
+unattended-to-interactive engineering boundary. The generated prompt invokes
+`$lead-dev-orchestrator`, limits work to one issue, asks it to validate,
+commit, push, and create a draft PR with `Closes #N`, and forbids auto-merge.
+The normal interactive Codex session keeps its own approval prompts. This
+implementation intentionally does **not** use `codex exec`, auto-approval,
+bypass flags, `danger-full-access`, or autonomous publisher behavior. The
+operator must approve any later Git/GitHub effects in that interactive session.
 
 If the interactive launch fails after worktree creation, the worktree is
 retained and its path is reported. Inspect it, continue it manually, or remove

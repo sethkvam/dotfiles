@@ -23,6 +23,7 @@ from typing import Any, Callable, Sequence
 REPOSITORY = "sethkvam/dotfiles"
 CANONICAL_LABELS = frozenset(("needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"))
 MAX_PROMPT_DATA = 64 * 1024
+CODEX_PROFILE = "deep"
 
 
 class WorkbenchError(RuntimeError):
@@ -280,7 +281,7 @@ class Dispatcher:
         try:
             # Normal interactive Codex preserves its own approval prompts.  Do
             # not substitute codex exec, auto-approval, or publisher flags.
-            self.launcher(("codex", "--cd", str(worktree)), worktree, prompt_for(issue))
+            self.launcher(("codex", "--profile", CODEX_PROFILE, "--cd", str(worktree)), worktree, prompt_for(issue))
         except WorkbenchError as exc:
             raise WorkbenchError(f"Codex launch failed; retained worktree at {worktree}: {exc}") from exc
         post = self.github.snapshot()

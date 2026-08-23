@@ -147,7 +147,7 @@ class WorkbenchTest(unittest.TestCase):
             if args[0] == "gh":
                 self.assertEqual(args[args.index("--repo") + 1], wb.REPOSITORY)
         command, launch_cwd, prompt = launches[0]
-        self.assertEqual(command[:3], ("codex", "--cd", str(path)))
+        self.assertEqual(command[:5], ("codex", "--profile", "deep", "--cd", str(path)))
         self.assertEqual(launch_cwd, path)
         self.assertNotIn("exec", command)
         self.assertNotIn("--approve-for-me", command)
@@ -194,9 +194,9 @@ class WorkbenchTest(unittest.TestCase):
 
     def test_production_launcher_is_separate_and_inherits_terminal(self) -> None:
         with mock.patch.object(wb.subprocess, "run") as run:
-            wb.system_launcher(("codex", "--cd", "/tmp/worktree"), ROOT, "prompt")
+            wb.system_launcher(("codex", "--profile", "deep", "--cd", "/tmp/worktree"), ROOT, "prompt")
         args, kwargs = run.call_args
-        self.assertEqual(args[0], ["codex", "--cd", "/tmp/worktree", "prompt"])
+        self.assertEqual(args[0], ["codex", "--profile", "deep", "--cd", "/tmp/worktree", "prompt"])
         self.assertFalse(kwargs["shell"])
         self.assertNotIn("capture_output", kwargs)
         self.assertNotIn("input", kwargs)
