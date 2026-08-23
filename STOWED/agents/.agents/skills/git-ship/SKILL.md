@@ -1,6 +1,6 @@
 ---
 name: git-ship
-description: Deterministically stage, commit, and optionally push Git changes when the user asks to add, commit, push, publish, or ship a feature branch. Use for routine natural-language Git publication with an exact user-supplied commit message. Do not use for merges, rebases, force pushes, main or master, pull requests, or inventing a missing commit message.
+description: Deterministically stage, commit, and optionally push Git changes when the user asks to add, commit, push, publish, or ship a feature branch. Preserve an explicit commit message or infer one for routine natural-language publication. Do not use for merges, rebases, force pushes, main or master, or pull requests.
 ---
 
 # Git Ship
@@ -9,7 +9,7 @@ Use the bundled Zsh script as the transaction engine. Hooks remain independent g
 
 ## Translate the request
 
-Require an exact commit message whenever a commit is requested. If it is missing, ask for it instead of inventing one.
+Use an explicit commit message verbatim. When a commit is requested without one, follow [message inference](references/message-inference.md) before running the transaction script.
 
 Choose one staging mode:
 
@@ -28,7 +28,7 @@ Keep the shell working directory in the target repository. Invoke:
 zsh <skill-directory>/scripts/git-ship.zsh \
   --repo <repository> \
   --all \
-  --message 'fix: exact user-supplied message' \
+  --message 'fix: supplied or inferred message' \
   --push
 ```
 
