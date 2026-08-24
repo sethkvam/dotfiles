@@ -1698,15 +1698,20 @@ def finalize_selection(
     if dry_run:
         prompt = (
             "Type CONFIRM to finish this dry run; no state or GitHub changes "
-            "will be made: "
+            "will be made. Enter keeps waiting; any other input cancels: "
         )
     else:
         prompt = (
             f"Type CONFIRM to apply {len(actionable_creates)} create(s) and "
-            f"{len(selection.dismissals)} dismissal(s); anything else cancels: "
+            f"{len(selection.dismissals)} dismissal(s). Enter keeps waiting; "
+            "any other input cancels: "
         )
-    answer = input_fn(prompt)
-    return answer.strip() == "CONFIRM"
+    while True:
+        answer = input_fn(prompt).strip()
+        if answer == "CONFIRM":
+            return True
+        if answer:
+            return False
 
 
 def run_setup(

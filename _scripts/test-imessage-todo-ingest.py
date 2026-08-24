@@ -524,6 +524,34 @@ class IMessageTodoImporterTest(unittest.TestCase):
         self.assertIn("Pending (3)", output.getvalue())
         self.assertIn("no state or GitHub changes", prompts[-1])
 
+    def test_summary_blank_confirmation_keeps_waiting(self) -> None:
+        dismiss = one_candidate("dismiss this")
+
+        for dry_run in (False, True):
+            with self.subTest(dry_run=dry_run):
+                selection = imessage_todo.ReviewSelection(
+                    creates=[],
+                    dismissals=[dismiss],
+                    labels={},
+                    url_overrides=set(),
+                )
+                answers = iter(["", "CONFIRM"])
+                prompts: list[str] = []
+
+                def answer(prompt: str) -> str:
+                    prompts.append(prompt)
+                    return next(answers)
+
+                with contextlib.redirect_stdout(io.StringIO()):
+                    confirmed = imessage_todo.finalize_selection(
+                        selection,
+                        input_fn=answer,
+                        dry_run=dry_run,
+                    )
+
+                self.assertTrue(confirmed)
+                self.assertEqual(len(prompts), 2)
+
     def test_issue_for_link_exports_only_its_url_note_timestamp_and_marker(self) -> None:
         candidates = imessage_todo.occurrence_candidates(
             [
