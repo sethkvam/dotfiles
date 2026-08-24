@@ -96,17 +96,30 @@ In the review picker:
 - `Tab` selects one or more candidates.
 - `Enter` stages the selected candidates for **Create**.
 - `Ctrl-X` stages the selected candidates for **Dismiss**.
-- `Esc` leaves all remaining candidates **Pending** and opens the final
-  summary.
+- `Ctrl-P` returns selected candidates to **Pending**, so a staged decision can
+  be revised without canceling the batch.
+- `Esc` opens the final summary.
 
-The summary shows every staged Create and Dismiss. Each Create keeps one
+The picker keeps every candidate visible and shows its current state. Its
+filter matches the local, sanitized row text; message content is sent to `fzf`
+over standard input rather than command-line arguments. The bounded layout
+uses terminal-default colors and text labels so it remains readable in light
+or dark terminals, with color disabled, and over SSH.
+
+The summary reports Create, Dismiss, and Pending counts, then shows every
+staged Create and Dismiss. Each Create keeps one
 workflow label (`inbox`, `explore`, or `implement`) and may also carry
 `work-related`, `shopping-action`, and/or `non-tech`. Enter comma-separated
 labels such as `inbox,shopping-action`; entering only optional labels keeps the
 current workflow label. Enter `none` to clear optional labels, or press Enter
 to keep the full current selection. Choose the explicit final confirmation to
-apply the batch. Canceling that summary makes no state or GitHub change;
-anything still undecided remains Pending.
+apply the batch. In `--dry-run` mode, the confirmation states that no state or
+GitHub change will be made. Canceling that summary makes no state or GitHub
+change; anything still undecided remains Pending.
+
+A previously Approved failure is already durable retry state, so it bypasses
+the reversible fresh-candidate picker and remains staged for Create in the
+summary. Cancel the summary to defer that retry without changing its state.
 
 An existing issue carrying the same exact source marker, or (for links) the
 same exact URL, is shown as **Already captured**. Source-marker matches cannot

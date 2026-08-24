@@ -245,6 +245,7 @@ class ReviewSelection:
     dismissals: list[Candidate]
     labels: dict[str, str]
     url_overrides: set[str]
+    pending_count: int = 0
     supplemental_labels: dict[str, tuple[str, ...]] = dataclasses.field(
         default_factory=dict
     )
@@ -893,21 +894,27 @@ def sanitize_preview(value: str, limit: int = 140) -> str:
     return shortened.rstrip() + "…"
 
 
-def candidate_display(candidate: Candidate) -> str:
+def candidate_display(candidate: Candidate, staged_action: str | None = None) -> str:
     timestamp = candidate.sent_at.astimezone().strftime("%Y-%m-%d %H:%M")
-    count = f" x{candidate.occurrence_count}" if candidate.occurrence_count > 1 else ""
-    status = "APPROVED RETRY" if candidate.saved_approved else "PENDING"
+    status = staged_action or "pending"
+    flag = "retry" if candidate.saved_approved else ""
     if candidate.existing_source_issue:
-        status = "ALREADY CAPTURED (source)"
+        flag = "source"
     elif candidate.existing_url_issue:
-        status = "ALREADY CAPTURED (URL; override in summary)"
+        flag = "exists"
     if candidate.kind is CandidateKind.LINK:
         content = " — ".join(part for part in (candidate.url, candidate.text) if part)
     else:
         content = candidate.text
     content = content or "(empty item)"
     labels = ",".join(candidate.labels)
-    return f"{status:<42} {labels:<42} {timestamp}{count}  {sanitize_preview(content)}"
+    kind = "link" if candidate.kind is CandidateKind.LINK else "note"
+    if candidate.occurrence_count > 1:
+        kind = f"{kind} x{candidate.occurrence_count}"
+    return (
+        f"{status:<7} {flag:<6} {labels:<9} {timestamp}  {kind:<7} "
+        f"{sanitize_preview(content)}"
+    )
 
 
 def _require_executable(name: str) -> str:
@@ -930,6 +937,23 @@ class FzfClient:
             text=True,
         )
 
+    @staticmethod
+    def _surface_options() -> list[str]:
+        options = [
+            "--height=80%",
+            "--layout=reverse",
+            "--border=rounded",
+            "--info=inline-right",
+            "--no-hscroll",
+            "--cycle",
+            "--pointer=>",
+            "--marker=+",
+            "--gutter= ",
+        ]
+        if "NO_COLOR" in os.environ:
+            options.append("--no-color")
+        return options
+
     def select_conversations(
         self, conversations: Sequence[SourceConversation]
     ) -> tuple[int, ...] | None:
@@ -943,18 +967,21 @@ class FzfClient:
                 if conversation.latest_at
                 else "unknown"
             )
-            display = sanitize_preview(conversation.display_name, 100)
-            service = sanitize_preview(conversation.service, 20)
+            display = sanitize_preview(conversation.display_name, 32)
+            service = sanitize_preview(conversation.service, 10)
             lines.append(
-                f"{opaque}\t{display}\t{service}\t{conversation.message_count} messages\tlatest {latest}"
+                f"{opaque}\t{display:<32} {service:<10} "
+                f"{conversation.message_count:>8}  {latest}"
             )
         result = self._run(
             [
+                *self._surface_options(),
                 "--multi",
                 "--delimiter=\t",
                 "--with-nth=2..",
-                "--prompt=Source conversations> ",
-                "--header=Tab selects; Enter confirms; Esc cancels setup",
+                "--prompt=Filter sources > ",
+                "--header=Tab toggle  Enter confirm  Esc cancel\n"
+                "NAME                             SERVICE    MESSAGES  LATEST",
             ],
             lines,
         )
@@ -973,17 +1000,27 @@ class FzfClient:
         return tuple(dict.fromkeys(selected)) or None
 
     def choose_action(
-        self, candidates: Sequence[Candidate]
+        self,
+        candidates: Sequence[Candidate],
+        staged_actions: Mapping[str, str],
     ) -> tuple[str, list[str]] | None:
-        lines = [f"{item.candidate_id}\t{candidate_display(item)}" for item in candidates]
+        lines = [
+            f"{item.candidate_id}\t"
+            f"{candidate_display(item, staged_actions.get(item.candidate_id))}"
+            for item in candidates
+        ]
+        pending_count = len(candidates) - len(staged_actions)
         result = self._run(
             [
+                *self._surface_options(),
                 "--multi",
                 "--delimiter=\t",
                 "--with-nth=2..",
-                "--expect=enter,ctrl-x",
-                "--prompt=Review> ",
-                "--header=Tab selects; Enter Create; Ctrl-X Dismiss; Esc summary",
+                "--expect=enter,ctrl-x,ctrl-p",
+                f"--prompt=Filter {pending_count} pending > ",
+                "--header=Tab toggle  Enter create  Ctrl-X dismiss  "
+                "Ctrl-P pending  Esc summary\n"
+                "STATE   FLAG   LABEL     DATE              TYPE    ITEM",
             ],
             lines,
         )
@@ -994,7 +1031,7 @@ class FzfClient:
         output = result.stdout.splitlines()
         if not output:
             return None
-        if output[0] in {"enter", "ctrl-x"}:
+        if output[0] in {"enter", "ctrl-x", "ctrl-p"}:
             action = output.pop(0)
         else:
             action = "enter"
@@ -1007,41 +1044,58 @@ class FzfClient:
 def review_picker(
     candidates: Sequence[Candidate], fzf: FzfClient
 ) -> ReviewSelection:
-    create_by_id: dict[str, Candidate] = {
+    retry_by_id = {
         item.candidate_id: item
         for item in candidates
-        if item.saved_approved and item.creatable
+        if item.creatable and item.saved_approved
     }
-    dismiss_by_id: dict[str, Candidate] = {}
-    remaining = {
+    candidate_by_id = {
         item.candidate_id: item
         for item in candidates
-        if not item.saved_approved and item.creatable
+        if item.creatable and not item.saved_approved
     }
+    staged_actions: dict[str, str] = {}
     # Exact URL matches remain visible so selecting Create can request the
     # explicit override in the final summary. Source matches are never present.
-    while remaining:
-        result = fzf.choose_action(list(remaining.values()))
+    while candidate_by_id:
+        result = fzf.choose_action(list(candidate_by_id.values()), staged_actions)
         if result is None:
             break
         action, selected_ids = result
         for identifier in selected_ids:
-            candidate = remaining.pop(identifier, None)
-            if candidate is None:
+            if identifier not in candidate_by_id:
                 continue
-            if action == "ctrl-x":
-                dismiss_by_id[identifier] = candidate
+            if action == "ctrl-p":
+                staged_actions.pop(identifier, None)
+            elif action == "ctrl-x":
+                staged_actions[identifier] = "dismiss"
             else:
-                create_by_id[identifier] = candidate
-    creates = sorted(create_by_id.values(), key=lambda item: item.sent_at, reverse=True)
+                staged_actions[identifier] = "create"
+    creates = sorted(
+        list(retry_by_id.values())
+        + [
+            candidate_by_id[identifier]
+            for identifier, action in staged_actions.items()
+            if action == "create"
+        ],
+        key=lambda item: item.sent_at,
+        reverse=True,
+    )
     dismissals = sorted(
-        dismiss_by_id.values(), key=lambda item: item.sent_at, reverse=True
+        (
+            candidate_by_id[identifier]
+            for identifier, action in staged_actions.items()
+            if action == "dismiss"
+        ),
+        key=lambda item: item.sent_at,
+        reverse=True,
     )
     return ReviewSelection(
         creates=creates,
         dismissals=dismissals,
         labels={item.candidate_id: item.label for item in creates},
         url_overrides=set(),
+        pending_count=len(candidate_by_id) - len(staged_actions),
         supplemental_labels={
             item.candidate_id: item.saved_supplemental_labels for item in creates
         },
@@ -1521,12 +1575,11 @@ class StateStore:
 
 
 def print_discovery(stats: DiscoveryStats, candidate_count: int) -> None:
+    print("Review inventory")
+    print(f"  Candidates: {candidate_count}")
+    print(f"  Readable messages: {stats.readable_messages}")
     print(
-        f"Discovered {candidate_count} review candidate(s) from "
-        f"{stats.readable_messages} readable message(s)."
-    )
-    print(
-        "Coverage: "
+        "  Coverage gaps: "
         f"encoded text-null={stats.encoded_payloads}, "
         f"attachment-bearing (attachments omitted)={stats.attachments_omitted}, "
         f"attachment-only={stats.attachment_only}, "
@@ -1544,10 +1597,16 @@ def finalize_selection(
     selection: ReviewSelection,
     *,
     input_fn: Callable[[str], str] = input,
+    dry_run: bool = False,
 ) -> bool:
-    print("\nFinal summary")
-    if not selection.creates:
-        print("  Create: none")
+    heading = "Dry-run summary" if dry_run else "Review summary"
+    print(f"\n{heading}")
+    print(
+        f"  {len(selection.creates)} create  "
+        f"{len(selection.dismissals)} dismiss  "
+        f"{selection.pending_count} pending"
+    )
+    print(f"\nCreate ({len(selection.creates)})")
     for index, candidate in enumerate(selection.creates, 1):
         label = selection.labels[candidate.candidate_id]
         supplemental_labels = selection.supplemental_labels.get(
@@ -1557,14 +1616,14 @@ def finalize_selection(
         if candidate.kind is CandidateKind.LINK:
             selected_url = candidate.url or "(missing URL)"
             print(
-                f"  Create {index}: [{label_summary}] "
+                f"  {index}. [{label_summary}] "
                 f"{sanitize_preview(selected_url, max(140, len(selected_url) + 1))}"
             )
             if candidate.text:
                 print(f"    Note: {sanitize_preview(candidate.text, 100)}")
         else:
             print(
-                f"  Create {index}: [{label_summary}] "
+                f"  {index}. [{label_summary}] "
                 f"{sanitize_preview(candidate.text or '(empty item)', 100)}"
             )
         while True:
@@ -1610,22 +1669,24 @@ def finalize_selection(
                 print("    Not staged: URL override was not confirmed.")
             else:
                 selection.url_overrides.add(candidate.candidate_id)
-    if not selection.dismissals:
-        print("  Dismiss: none")
+    print(f"\nDismiss ({len(selection.dismissals)})")
     for index, candidate in enumerate(selection.dismissals, 1):
         if candidate.kind is CandidateKind.LINK:
             selected_url = candidate.url or "(missing URL)"
             print(
-                f"  Dismiss {index}: "
+                f"  {index}. "
                 f"{sanitize_preview(selected_url, max(140, len(selected_url) + 1))}"
             )
             if candidate.text:
                 print(f"    Note: {sanitize_preview(candidate.text, 100)}")
         else:
             print(
-                f"  Dismiss {index}: "
+                f"  {index}. "
                 f"{sanitize_preview(candidate.text or '(empty item)', 100)}"
             )
+    print(f"\nPending ({selection.pending_count})")
+    if selection.pending_count:
+        print("  Left unchanged for the next review.")
     actionable_creates = [
         item
         for item in selection.creates
@@ -1634,7 +1695,17 @@ def finalize_selection(
     if not actionable_creates and not selection.dismissals:
         print("No confirmed changes are staged.")
         return False
-    answer = input_fn("Type CONFIRM to apply this batch; anything else cancels: ")
+    if dry_run:
+        prompt = (
+            "Type CONFIRM to finish this dry run; no state or GitHub changes "
+            "will be made: "
+        )
+    else:
+        prompt = (
+            f"Type CONFIRM to apply {len(actionable_creates)} create(s) and "
+            f"{len(selection.dismissals)} dismissal(s); anything else cancels: "
+        )
+    answer = input_fn(prompt)
     return answer.strip() == "CONFIRM"
 
 
@@ -1717,10 +1788,17 @@ def run_review(
             return 0
         selection = review_picker(reviewable, fzf or FzfClient())
         had_staged_actions = bool(selection.creates or selection.dismissals)
-        confirmed = finalize_selection(selection, input_fn=input_fn)
         if not had_staged_actions:
-            print("No changes staged; all candidates remain Pending.")
+            print(
+                f"No changes staged; {selection.pending_count} candidate(s) "
+                "remain Pending."
+            )
             return 0
+        confirmed = finalize_selection(
+            selection,
+            input_fn=input_fn,
+            dry_run=args.dry_run,
+        )
         if not confirmed:
             print("Review canceled; no state or GitHub changes were made.")
             return 0
@@ -1738,6 +1816,10 @@ def run_review(
             if not item.existing_url_issue
             or item.candidate_id in selection.url_overrides
         ]
+        print(
+            f"\nApplying batch: {len(actionable)} create(s), "
+            f"{len(selection.dismissals)} dismissal(s)."
+        )
         for candidate in actionable:
             state.approve(
                 candidate,
@@ -1781,7 +1863,7 @@ def run_review(
             successes.append(issue_url)
             print(f"Captured: {issue_url}")
         print(
-            f"Applied {len(selection.dismissals)} dismissal(s); created "
+            f"Done: applied {len(selection.dismissals)} dismissal(s); created "
             f"{len(successes)} issue(s); retained {len(failures)} approved failure(s)."
         )
         return 1 if failures else 0

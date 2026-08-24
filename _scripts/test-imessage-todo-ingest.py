@@ -144,9 +144,13 @@ class SelectAllFzf:
         self.calls = 0
 
     def choose_action(
-        self, candidates: list[imessage_todo.Candidate]
+        self,
+        candidates: list[imessage_todo.Candidate],
+        ignored_actions: object,
     ) -> tuple[str, list[str]] | None:
         self.calls += 1
+        if self.calls > 1:
+            return None
         return "enter", [candidate.candidate_id for candidate in candidates]
 
 
@@ -362,7 +366,34 @@ class IMessageTodoImporterTest(unittest.TestCase):
         self.assertNotIn("\x00", display)
         self.assertEqual(display.count("\t"), 0)
 
-    def test_review_picker_stages_create_dismiss_and_leaves_pending_on_cancel(self) -> None:
+    def test_picker_has_bounded_layout_reversible_keys_and_private_stdin(self) -> None:
+        candidate = one_candidate("todo: private picker text")
+
+        class InspectingFzf(imessage_todo.FzfClient):
+            def __init__(self) -> None:
+                super().__init__(executable="fzf")
+                self.arguments: list[str] = []
+                self.lines: list[str] = []
+
+            def _run(self, arguments: object, lines: object) -> SimpleNamespace:
+                self.arguments = list(arguments)
+                self.lines = list(lines)
+                return SimpleNamespace(returncode=130, stdout="", stderr="")
+
+        fzf = InspectingFzf()
+        self.assertIsNone(fzf.choose_action([candidate], {}))
+
+        self.assertIn("--height=80%", fzf.arguments)
+        self.assertIn("--border=rounded", fzf.arguments)
+        self.assertIn("--gutter= ", fzf.arguments)
+        self.assertIn("--expect=enter,ctrl-x,ctrl-p", fzf.arguments)
+        self.assertTrue(any("Ctrl-P pending" in item for item in fzf.arguments))
+        self.assertFalse(any("private picker text" in item for item in fzf.arguments))
+        self.assertIn("private picker text", fzf.lines[0])
+        with mock.patch.dict(imessage_todo.os.environ, {"NO_COLOR": "1"}):
+            self.assertIn("--no-color", fzf._surface_options())
+
+    def test_review_picker_can_revise_staged_actions_and_leave_pending(self) -> None:
         candidates = [
             one_candidate("first", row_id=1),
             one_candidate("second", row_id=2),
@@ -374,18 +405,42 @@ class IMessageTodoImporterTest(unittest.TestCase):
                 self.responses = [
                     ("enter", [candidates[0].candidate_id]),
                     ("ctrl-x", [candidates[1].candidate_id]),
+                    ("ctrl-p", [candidates[0].candidate_id]),
+                    ("enter", [candidates[2].candidate_id]),
                     None,
                 ]
 
-            def choose_action(self, ignored: object) -> object:
+            def choose_action(
+                self, ignored: object, ignored_actions: object
+            ) -> object:
                 return self.responses.pop(0)
 
         selection = imessage_todo.review_picker(candidates, ScriptedFzf())
 
-        self.assertEqual(selection.creates, [candidates[0]])
+        self.assertEqual(selection.creates, [candidates[2]])
         self.assertEqual(selection.dismissals, [candidates[1]])
         staged = {item.candidate_id for item in selection.creates + selection.dismissals}
-        self.assertNotIn(candidates[2].candidate_id, staged)
+        self.assertNotIn(candidates[0].candidate_id, staged)
+        self.assertEqual(selection.pending_count, 1)
+
+    def test_review_picker_preserves_approved_retry_without_false_pending_control(self) -> None:
+        retry = imessage_todo.dataclasses.replace(
+            one_candidate("todo: retry this capture"),
+            saved_approved=True,
+        )
+
+        class UnexpectedFzf:
+            def choose_action(self, ignored: object, ignored_actions: object) -> object:
+                self.fail("approved retries should bypass reversible fresh staging")
+
+            def fail(self, message: str) -> None:
+                raise AssertionError(message)
+
+        selection = imessage_todo.review_picker([retry], UnexpectedFzf())
+
+        self.assertEqual(selection.creates, [retry])
+        self.assertEqual(selection.dismissals, [])
+        self.assertEqual(selection.pending_count, 0)
 
     def test_summary_supports_label_correction_and_explicit_url_override(self) -> None:
         candidate = one_candidate("note https://example.test/path")
@@ -437,6 +492,37 @@ class IMessageTodoImporterTest(unittest.TestCase):
             selection.supplemental_labels[candidate.candidate_id],
             ("shopping-action",),
         )
+
+    def test_dry_run_summary_reports_staged_and_pending_counts(self) -> None:
+        create = one_candidate("todo: create this", row_id=1)
+        dismiss = one_candidate("dismiss this", row_id=2)
+        selection = imessage_todo.ReviewSelection(
+            creates=[create],
+            dismissals=[dismiss],
+            labels={create.candidate_id: "inbox"},
+            url_overrides=set(),
+            pending_count=3,
+        )
+        output = io.StringIO()
+        prompts: list[str] = []
+        answers = iter(["", "CONFIRM"])
+
+        def answer(prompt: str) -> str:
+            prompts.append(prompt)
+            return next(answers)
+
+        with contextlib.redirect_stdout(output):
+            confirmed = imessage_todo.finalize_selection(
+                selection,
+                input_fn=answer,
+                dry_run=True,
+            )
+
+        self.assertTrue(confirmed)
+        self.assertIn("Dry-run summary", output.getvalue())
+        self.assertIn("1 create  1 dismiss  3 pending", output.getvalue())
+        self.assertIn("Pending (3)", output.getvalue())
+        self.assertIn("no state or GitHub changes", prompts[-1])
 
     def test_issue_for_link_exports_only_its_url_note_timestamp_and_marker(self) -> None:
         candidates = imessage_todo.occurrence_candidates(
