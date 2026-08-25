@@ -41,8 +41,8 @@ flowchart TD
         %% source[brewManifest]: homebrew/Brewfile
         brewManifest["homebrew/Brewfile"]
 
-        %% source[toolManifests]: STOWED/npm/global-packages.txt, STOWED/npm/npx-packages.txt
-        toolManifests["npm and npx tool manifests"]
+        %% source[toolManifests]: STOWED/mise/.config/mise/config.toml, STOWED/npm/global-packages.txt, STOWED/npm/npx-packages.txt
+        toolManifests["Runtime and JavaScript tool manifests"]
 
         %% source[codexEnvironment]: .codex/environments/environment.toml
         codexEnvironment["Codex worktree environment"]
@@ -76,7 +76,7 @@ flowchart TD
     subgraph consumers["Provisioning and validation tools"]
         direction TB
         gnuStow["GNU Stow"]
-        packageManagers["Homebrew, npm, npx, and uv"]
+        packageManagers["Homebrew, mise, Bun, npm, npx, and uv"]
         codexWorktree["Codex managed worktree"]
         macosDefaultsCli["macOS defaults CLI"]
         via["VIA keyboard configurator"]
@@ -184,7 +184,7 @@ flowchart TD
 | Area                | Source of truth                                         | What the diagram claims                                                                                                                                            |
 | ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`                     | GNU Stow maps selected packages into the user's home directory.                                                                                                    |
-| Local tools         | `homebrew/Brewfile` plus npm and npx manifests           | The Brewfile declares Homebrew packages plus persistent npm and uv tools; separate npm and npx lists feed manual or unfinished paths. None proves installation on a host. |
+| Local tools         | `homebrew/Brewfile`, mise config, and JavaScript tool manifests | The Brewfile declares Homebrew packages plus persistent npm and uv tools; mise declares Bun and language runtimes; separate npm and on-demand JavaScript lists feed manual or unfinished paths. None proves installation on a host. |
 | Codex worktrees     | `.codex/environments/environment.toml`                  | New managed worktrees run read-only prerequisite checks and expose validation actions.                                                                             |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and a one-minute LaunchAgent; macOS activation and the optional private ntfy topic remain explicit per-host actions.     |

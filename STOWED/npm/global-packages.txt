@@ -1,3 +1,5 @@
+@mermaid-js/mermaid-cli
+corepack
+prettier
 sfw
 typescript
-prettier

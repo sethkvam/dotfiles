@@ -28,3 +28,4 @@
 .ssh/id_*
 .ssh/*.pub
 .secrets
+node_modules/
