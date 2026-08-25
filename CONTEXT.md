@@ -72,7 +72,8 @@ A reviewed candidate occurrence explicitly excluded from capture and future revi
 A candidate explicitly selected for issue creation but not yet confirmed as captured.
 
 **Captured item**:
-An approved candidate for which GitHub returned a durable issue URL.
+An approved candidate for which the configured issue destination returned a
+durable issue URL.
 _Avoid_: Submitted item
 
 **Already captured**:

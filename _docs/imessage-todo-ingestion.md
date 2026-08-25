@@ -1,15 +1,16 @@
 # iMessage Todo Ingestion
 
 `imessage-todo` is a manual, local review tool for turning explicitly chosen
-Messages conversations into issues in private
-[`sethkvam/todo`](https://github.com/sethkvam/todo). It is not a background
-importer: a message stays on the Mac until it is selected, reviewed in the
-final summary, and confirmed.
+Messages conversations into issues in either private
+[`sethkvam/todo`](https://github.com/sethkvam/todo) or one configured Linear
+team. It is not a background importer: a message stays on the Mac until it is
+selected, reviewed in the final summary, and confirmed.
 
 Use it only on the personal Mac that has access to the selected Messages
-conversations. GitHub Issues remain the durable todo source of truth; see
-[the todo workflow](todo-workflow.md) for how to work with the resulting
-issues.
+conversations. GitHub remains the default destination and the engineering
+issue authority. Linear is an optional personal-inbox destination; promotion
+from Linear into a repository issue remains a separate manual decision. Do not
+configure GitHub-Linear synchronization for this importer.
 
 ## Before You Start
 
@@ -24,14 +25,40 @@ hash -r
 command -v imessage-todo
 ```
 
-The runner needs Python 3.11 or newer, `fzf`, and an authenticated `gh` CLI
-that can read and create issues in `sethkvam/todo`. Confirm GitHub access
-without displaying credentials:
+The runner always needs Python 3.11 or newer and `fzf`. Choose exactly one
+destination during setup.
+
+For the default GitHub destination, authenticate `gh` so it can read and create
+issues in `sethkvam/todo`. Confirm access without displaying credentials:
 
 ```bash
 gh auth status
 gh repo view sethkvam/todo
 ```
+
+For Linear:
+
+1. Create or choose the personal-inbox team.
+2. In that team, create these six exact, non-group labels: `inbox`, `explore`,
+   `implement`, `work-related`, `shopping-action`, and `non-tech`.
+3. From the team page, use `Cmd-K` and **Copy model UUID**. Setup requires this
+   team UUID, not only the team key.
+4. In Linear **Security & access**, create a personal API key restricted to the
+   selected team with only **Read** and **Create issues** permissions. The key is
+   never written to the dotfiles repository or the local importer config.
+
+Inject the key only for the command that needs it. If it is stored in macOS
+Keychain as account `$USER` and service `imessage-todo-linear`, this keeps the
+secret itself out of shell history:
+
+```bash
+LINEAR_API_KEY="$(security find-generic-password \
+  -a "$USER" -s imessage-todo-linear -w)" imessage-todo doctor
+```
+
+When Linear is selected, the importer removes `LINEAR_API_KEY` from its process
+environment immediately after constructing the client. It also strips that
+variable from every spawned `fzf` or `gh` process environment.
 
 macOS Full Disk Access (FDA) is also required. In **System Settings → Privacy
 & Security → Full Disk Access**, enable only the terminal application that
@@ -45,16 +72,19 @@ Run the preflight from that same terminal:
 imessage-todo doctor
 ```
 
-`doctor` checks Python, `fzf`, `gh`, Messages-database access and schema,
-local config/state readability, and access to the target repository. A failed
-required check returns nonzero: stop there and correct the reported condition.
-It does not make an issue or alter Messages.
+`doctor` checks Python, `fzf`, Messages-database access and schema, local
+config/state readability, and the configured destination. GitHub checks require
+`gh`; Linear checks require the runtime token, team access, and all six labels.
+A failed required check returns nonzero: stop there and correct the reported
+condition. It does not make an issue or alter Messages.
 
 ## First Setup and Safe Smoke Test
 
-1. Run `imessage-todo setup` and use the local `fzf` multi-select to choose
-   the exact self-conversation(s) in scope. Use `Tab` to select and `Enter` to
-   accept. Do not select a broad or uncertain conversation.
+1. Run `imessage-todo setup` for the default GitHub destination, or
+   `imessage-todo setup --linear-team <TEAM_UUID>` for Linear. Use the local
+   `fzf` multi-select to choose the exact self-conversation(s) in scope. Use
+   `Tab` to select and `Enter` to accept. Do not select a broad or uncertain
+   conversation. Rerunning setup replaces the selected destination.
 2. Setup records a fixed start date two calendar months before the setup date,
    in the Mac's local timezone. This is the initial review window; later runs
    discover new messages incrementally rather than moving that boundary.
@@ -64,10 +94,11 @@ It does not make an issue or alter Messages.
    imessage-todo review --dry-run
    ```
 
-   It performs local discovery, GitHub read/reconciliation, picker staging,
+   For Linear, inject `LINEAR_API_KEY` into this command as shown above. The dry
+   run performs local discovery, remote read/reconciliation, picker staging,
    and summary rendering, but it never persists a dismissal or approval and
-   never creates an issue. Check the reported unsupported/encoded-content
-   count before proceeding. A nonzero count is a visible coverage limit, not a
+   never creates an issue. Check the reported unsupported/encoded-content count
+   before proceeding. A nonzero count is a visible coverage limit, not a
    successful decode; do not add a decoder unless the gap is measured and
    warrants it.
 4. For a live smoke test, run `imessage-todo review`. Select one low-sensitivity
@@ -78,10 +109,11 @@ It does not make an issue or alter Messages.
    should you process the rest of the two-month inventory, in small batches.
 
 Fixture tests validate the command logic against a synthetic Messages-shaped
-database and fake `fzf`/`gh` programs. They do not prove personal-Mac FDA,
-Messages schema compatibility, selected-conversation correctness, or live
-GitHub behavior. The doctor, dry review, two-item create, and repeat check
-above are the manual production checks.
+database and fake `fzf`, `gh`, and Linear GraphQL responses. They do not prove
+personal-Mac FDA, Messages schema compatibility, selected-conversation
+correctness, or live destination behavior. The doctor, dry review, two-item
+create, and repeat check above are the manual production checks for each
+configured destination.
 
 ## Review Controls and Confirmation
 
@@ -138,7 +170,8 @@ The tool stores machine-local control data, never in this repository:
 ```
 
 Both files are mode `0600`. Configuration contains chosen internal conversation
-identifiers, the fixed initial start date, and the target repository. State
+identifiers, the fixed initial start date, and the selected GitHub repository or
+Linear team ID. It never contains the Linear API key. State
 holds identifiers/hashes, decisions, failures, and returned issue URLs—not
 message bodies. Avoid opening, copying, syncing, or pasting either file into a
 ticket or chat.
@@ -162,8 +195,9 @@ longer appears in review.
 | FDA is missing | Stop. Enable FDA only for the terminal running the tool, reopen it, then run `imessage-todo doctor` again. Do not grant Codex broad access or copy the Messages database. |
 | Doctor reports schema drift or unsupported content | Stop before live review. Keep the diagnostic/count, update the tool or measure the decoding gap, and rerun the dry review. Never treat an empty decoded inventory as success after a schema failure. |
 | `gh` authentication or repository access fails | Run `gh auth status` and `gh repo view sethkvam/todo`, repair the CLI session outside this tool, then rerun `doctor`. The picker does not proceed when duplicate status is unknown. |
-| Some issue creates fail | Successful returned URLs are retained individually. Failures remain Approved for retry; fix the reported GitHub problem and rerun `imessage-todo review`. Do not manually mark a failed item captured. |
-| Local state is lost | Stop and use a live review after restoring or recreating configuration. GitHub reconciliation marks exact source/URL matches as Already captured before writes, but review the final summary carefully because local receipt history was lost. |
+| Linear authentication, team access, or label validation fails | Verify `LINEAR_API_KEY` is present only for this command, the configured team UUID is correct, and all six exact labels exist once in that team. Rerun `doctor`; the picker does not proceed when duplicate status is unknown. |
+| Some issue creates fail | Successful returned URLs are retained individually. Failures remain Approved for retry; fix the reported destination problem and rerun `imessage-todo review`. Do not manually mark a failed item captured. |
+| Local state is lost | Stop and use a live review after restoring or recreating configuration. Destination reconciliation marks exact source/URL matches as Already captured before writes, but review the final summary carefully because local receipt history was lost. |
 | An Approved retry source message is unavailable | Treat it as unavailable, not captured. Recover the message only from Messages if it is still available; otherwise leave it out or create a new item manually from information you are permitted to retain. |
 
 A dismissal applies only to the reviewed occurrence. A later occurrence of the
@@ -172,7 +206,7 @@ same URL is a new Pending candidate and can be reviewed normally.
 ## Remove or Pause the Tool
 
 To pause, simply stop running it; v1 has no daemon, scheduler, or background
-writer. Existing GitHub issues are unaffected.
+writer. Existing GitHub and Linear issues are unaffected.
 
 The `agents` package also manages other agent files, so do **not** run
 `stow --delete agents` just to remove this tool. Instead inspect only the
@@ -190,21 +224,22 @@ move only those two paths to Trash in Finder. If either check fails, stop and
 inspect the path instead of removing it. Do not move the
 `~/.local/share/imessage-todo` directory: the setup precreates it as a real
 directory. This preserves all other files from the `agents` package. It does
-not delete GitHub issues, Messages, or the local configuration/state; restowing
-`agents` restores the command if needed.
+not delete destination issues, Messages, or the local configuration/state;
+restowing `agents` restores the command if needed.
 
 If you also want to discard this tool's local setup and receipts, first back up
 `~/.config/imessage-todo/config.json` and
 `~/Library/Application Support/imessage-todo/state.sqlite3` to an encrypted
 location you control, then remove only those exact files through Finder or
 another recoverable trash action. Deleting state makes future duplicate
-reconciliation rely more heavily on GitHub, so run the dry review and inspect
-the final summary before another live batch.
+reconciliation rely more heavily on the configured destination, so run the dry
+review and inspect the final summary before another live batch.
 
 ## Limits of This Release
 
-- No live personal-Mac or GitHub validation is included with the fixture test
-  result; perform the manual smoke sequence above before regular use.
+- No live personal-Mac, GitHub, or Linear validation is included with the
+  fixture test result; perform the manual smoke sequence above before regular
+  use.
 - Messages content is not archived by the tool. It cannot recover a deleted or
   unreadable item, and it cannot report an unstaged Pending item after Messages
   deletes it.

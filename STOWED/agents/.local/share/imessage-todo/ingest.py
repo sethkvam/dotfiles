@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Locally review selected Messages conversations and create GitHub issues.
+"""Locally review selected Messages conversations and create todo issues.
 
 Message text and URLs live only in memory while this program is running.  The
 configuration stores selected internal chat row IDs; the SQLite state stores
@@ -25,8 +25,10 @@ import stat
 import subprocess
 import sys
 import tempfile
-from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
+import urllib.error
 import urllib.parse
+import urllib.request
+from typing import Any, Callable, Iterable, Iterator, Mapping, Protocol, Sequence
 
 
 UTC = dt.timezone.utc
@@ -34,6 +36,8 @@ APPLE_EPOCH = dt.datetime(2001, 1, 1, tzinfo=UTC)
 CONFIG_VERSION = 1
 STATE_SCHEMA_VERSION = 2
 DEFAULT_REPOSITORY = "sethkvam/todo"
+LINEAR_API_ENDPOINT = "https://api.linear.app/graphql"
+LINEAR_API_KEY_ENV = "LINEAR_API_KEY"
 WORKFLOW_LABELS = ("inbox", "explore", "implement")
 SUPPLEMENTAL_LABELS = ("work-related", "shopping-action", "non-tech")
 ALLOWED_LABELS = WORKFLOW_LABELS + SUPPLEMENTAL_LABELS
@@ -41,7 +45,7 @@ SOURCE_MARKER_PREFIX = "sha256:"
 SOURCE_MARKER_RE = re.compile(
     r"iMessage-Todo-Source:\s*`?(sha256:[0-9a-f]{64})`?", re.IGNORECASE
 )
-ISSUE_RECEIPT_RE = re.compile(r"https://github\.com/[^\s]+/issues/[0-9]+")
+GITHUB_ISSUE_RECEIPT_RE = re.compile(r"https://github\.com/[^\s]+/issues/[0-9]+")
 PREFIX_RE = re.compile(
     r"^\s*(?:add\s+)?(todo|explore|implement)\s*:\s*", re.IGNORECASE
 )
@@ -63,7 +67,7 @@ class MessagesSchemaError(IngestionError):
 
 
 class CaptureError(IngestionError):
-    """GitHub did not return a durable issue receipt."""
+    """The configured destination did not return a durable issue receipt."""
 
     def __init__(self, detail: str, *, safe_detail: str) -> None:
         super().__init__(detail)
@@ -106,10 +110,28 @@ class Paths:
 
 
 @dataclasses.dataclass(frozen=True)
+class IssueDestination:
+    kind: str
+    target: str
+
+    def __post_init__(self) -> None:
+        if self.kind not in {"github", "linear"}:
+            raise IngestionError(f"unsupported issue destination: {self.kind}")
+        if not self.target.strip():
+            raise IngestionError("issue destination target must not be empty")
+
+    @property
+    def description(self) -> str:
+        if self.kind == "github":
+            return f"GitHub repository {self.target}"
+        return f"Linear team {self.target}"
+
+
+@dataclasses.dataclass(frozen=True)
 class Config:
     chat_ids: tuple[int, ...]
     initial_review_start: dt.datetime
-    repository: str
+    destination: IssueDestination
     configured_at: dt.datetime | None = None
 
 
@@ -237,6 +259,14 @@ class ExistingIssues:
     @classmethod
     def empty(cls) -> "ExistingIssues":
         return cls(source_markers={}, urls={})
+
+
+class IssueClient(Protocol):
+    def preflight(self) -> None: ...
+
+    def existing_issues(self) -> ExistingIssues: ...
+
+    def create_issue(self, draft: IssueDraft) -> str: ...
 
 
 @dataclasses.dataclass
@@ -396,22 +426,48 @@ def load_config(path: Path) -> Config:
         or any(isinstance(item, bool) or not isinstance(item, int) for item in chat_ids)
     ):
         raise IngestionError("configuration must select at least one internal chat ID")
-    repository = raw.get("repository")
-    if not isinstance(repository, str) or not repository.strip():
-        raise IngestionError("configuration repository is missing")
+    kind = raw.get("destination", "github")
+    if kind == "github":
+        target = raw.get("repository")
+        missing_detail = "configuration repository is missing"
+    elif kind == "linear":
+        target = raw.get("linear_team_id")
+        missing_detail = "configuration Linear team ID is missing"
+    else:
+        raise IngestionError(f"unsupported issue destination in {path}")
+    if not isinstance(target, str) or not target.strip():
+        raise IngestionError(missing_detail)
     configured_at = raw.get("configured_at")
     return Config(
         chat_ids=tuple(dict.fromkeys(chat_ids)),
         initial_review_start=parse_datetime(
             raw.get("initial_review_start"), field="initial_review_start"
         ),
-        repository=repository.strip(),
+        destination=IssueDestination(kind, target.strip()),
         configured_at=(
             parse_datetime(configured_at, field="configured_at")
             if configured_at is not None
             else None
         ),
     )
+
+
+def destination_from_args(
+    args: argparse.Namespace, fallback: IssueDestination | None = None
+) -> IssueDestination:
+    linear_team = getattr(args, "linear_team", None)
+    repository = getattr(args, "repo", None)
+    if linear_team:
+        return IssueDestination("linear", linear_team.strip())
+    if repository:
+        return IssueDestination("github", repository.strip())
+    return fallback or IssueDestination("github", DEFAULT_REPOSITORY)
+
+
+def destination_config(destination: IssueDestination) -> dict[str, str]:
+    if destination.kind == "github":
+        return {"destination": "github", "repository": destination.target}
+    return {"destination": "linear", "linear_team_id": destination.target}
 
 
 @contextlib.contextmanager
@@ -924,6 +980,12 @@ def _require_executable(name: str) -> str:
     return executable
 
 
+def _child_environment() -> dict[str, str]:
+    environment = os.environ.copy()
+    environment.pop(LINEAR_API_KEY_ENV, None)
+    return environment
+
+
 class FzfClient:
     def __init__(self, executable: str | None = None) -> None:
         self.executable = executable or _require_executable("fzf")
@@ -935,6 +997,7 @@ class FzfClient:
             check=False,
             capture_output=True,
             text=True,
+            env=_child_environment(),
         )
 
     @staticmethod
@@ -1180,15 +1243,17 @@ def issue_for(
     )
 
 
-def extract_existing_issues(payload: Any) -> ExistingIssues:
+def extract_existing_issues(
+    payload: Any, *, body_field: str = "body", source: str = "GitHub CLI"
+) -> ExistingIssues:
     source_markers: dict[str, str] = {}
     urls: dict[str, str] = {}
     if not isinstance(payload, list):
-        raise IngestionError("GitHub CLI returned an unexpected issue list")
+        raise IngestionError(f"{source} returned an unexpected issue list")
     for issue in payload:
         if not isinstance(issue, Mapping):
             continue
-        body = issue.get("body")
+        body = issue.get(body_field)
         issue_url = issue.get("url")
         if not isinstance(body, str) or not isinstance(issue_url, str):
             continue
@@ -1212,6 +1277,7 @@ class GitHubClient:
             check=False,
             capture_output=True,
             text=True,
+            env=_child_environment(),
         )
 
     def preflight(self) -> None:
@@ -1292,13 +1358,231 @@ class GitHubClient:
                 detail,
                 safe_detail=detail,
             )
-        match = ISSUE_RECEIPT_RE.search(result.stdout)
+        match = GITHUB_ISSUE_RECEIPT_RE.search(result.stdout)
         if not match:
             raise CaptureError(
                 "GitHub CLI did not return an issue URL",
                 safe_detail="GitHub CLI returned no durable issue receipt",
             )
         return match.group(0)
+
+
+class _RejectLinearRedirects(urllib.request.HTTPRedirectHandler):
+    """Never forward the Linear authorization header to a redirected host."""
+
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> None:
+        return None
+
+
+class LinearClient:
+    _TEAM_QUERY = """
+        query IMessageTodoDestination($teamId: String!, $labelNames: [String!]!) {
+          team(id: $teamId) {
+            id
+            name
+            labels(
+              first: 50
+              includeArchived: false
+              filter: {name: {in: $labelNames}, isGroup: {eq: false}}
+            ) {
+              nodes { id name }
+            }
+          }
+        }
+    """
+    _ISSUES_QUERY = """
+        query IMessageTodoIssues($teamId: String!, $after: String) {
+          team(id: $teamId) {
+            issues(first: 100, after: $after, includeArchived: true) {
+              nodes { url description }
+              pageInfo { hasNextPage endCursor }
+            }
+          }
+        }
+    """
+    _CREATE_MUTATION = """
+        mutation IMessageTodoIssueCreate($input: IssueCreateInput!) {
+          issueCreate(input: $input) {
+            success
+            issue { id identifier url }
+          }
+        }
+    """
+
+    def __init__(self, team_id: str, api_key: str) -> None:
+        if not team_id.strip():
+            raise IngestionError("Linear team ID must not be empty")
+        if not api_key.strip():
+            raise IngestionError(
+                f"{LINEAR_API_KEY_ENV} is missing; inject a team-scoped Linear "
+                "personal API key with Read and Create issues permissions"
+            )
+        self.team_id = team_id.strip()
+        self._api_key = api_key.strip()
+        self._label_ids: dict[str, str] | None = None
+        self.team_name: str | None = None
+        self._opener = urllib.request.build_opener(_RejectLinearRedirects())
+
+    @classmethod
+    def from_environment(cls, team_id: str) -> "LinearClient":
+        # Remove the credential before fzf or any other child process is launched.
+        # The key remains only in this client instance for HTTPS requests to Linear.
+        api_key = os.environ.pop(LINEAR_API_KEY_ENV, "")
+        return cls(team_id, api_key)
+
+    def _graphql(self, query: str, variables: Mapping[str, Any]) -> Mapping[str, Any]:
+        request = urllib.request.Request(
+            LINEAR_API_ENDPOINT,
+            data=json.dumps(
+                {"query": query, "variables": dict(variables)},
+                separators=(",", ":"),
+            ).encode("utf-8"),
+            headers={
+                "Authorization": self._api_key,
+                "Content-Type": "application/json",
+                "User-Agent": "imessage-todo/1",
+            },
+            method="POST",
+        )
+        try:
+            with self._opener.open(request, timeout=20) as response:
+                status = getattr(response, "status", 200)
+                response_body = response.read()
+        except urllib.error.HTTPError as exc:
+            raise IngestionError(
+                f"Linear API request failed (HTTP {exc.code})"
+            ) from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise IngestionError("Linear API request failed (network error)") from None
+        if status != 200:
+            raise IngestionError(f"Linear API request failed (HTTP {status})")
+        try:
+            payload = json.loads(response_body.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            raise IngestionError("Linear API returned invalid JSON") from None
+        if not isinstance(payload, Mapping):
+            raise IngestionError("Linear API returned an unexpected response")
+        if payload.get("errors"):
+            # GraphQL errors can echo input. Never copy their messages into logs or
+            # durable state because issue creation includes approved private text.
+            raise IngestionError("Linear API returned GraphQL errors")
+        data = payload.get("data")
+        if not isinstance(data, Mapping):
+            raise IngestionError("Linear API returned no data")
+        return data
+
+    def preflight(self) -> None:
+        if self._label_ids is not None:
+            return
+        data = self._graphql(
+            self._TEAM_QUERY,
+            {"teamId": self.team_id, "labelNames": list(ALLOWED_LABELS)},
+        )
+        team = data.get("team")
+        if not isinstance(team, Mapping):
+            raise IngestionError(
+                f"cannot access Linear team {self.team_id}; verify the team ID "
+                "and API-key scope"
+            )
+        labels = team.get("labels")
+        nodes = labels.get("nodes") if isinstance(labels, Mapping) else None
+        if not isinstance(nodes, list):
+            raise IngestionError("Linear API returned an unexpected label list")
+        resolved: dict[str, str] = {}
+        ambiguous: set[str] = set()
+        for node in nodes:
+            if not isinstance(node, Mapping):
+                continue
+            name = node.get("name")
+            label_id = node.get("id")
+            if name not in ALLOWED_LABELS or not isinstance(label_id, str):
+                continue
+            if name in resolved and resolved[name] != label_id:
+                ambiguous.add(name)
+            else:
+                resolved[name] = label_id
+        if ambiguous:
+            names = ", ".join(sorted(ambiguous))
+            raise IngestionError(
+                f"Linear team has ambiguous required label names: {names}; "
+                "merge or rename duplicates before continuing"
+            )
+        missing = [name for name in ALLOWED_LABELS if name not in resolved]
+        if missing:
+            raise IngestionError(
+                "Linear team is missing required labels: " + ", ".join(missing)
+            )
+        team_name = team.get("name")
+        self.team_name = team_name if isinstance(team_name, str) else self.team_id
+        self._label_ids = resolved
+
+    def existing_issues(self) -> ExistingIssues:
+        self.preflight()
+        records: list[Mapping[str, Any]] = []
+        after: str | None = None
+        seen_cursors: set[str] = set()
+        while True:
+            data = self._graphql(
+                self._ISSUES_QUERY, {"teamId": self.team_id, "after": after}
+            )
+            team = data.get("team")
+            issues = team.get("issues") if isinstance(team, Mapping) else None
+            nodes = issues.get("nodes") if isinstance(issues, Mapping) else None
+            page_info = issues.get("pageInfo") if isinstance(issues, Mapping) else None
+            if not isinstance(nodes, list) or not isinstance(page_info, Mapping):
+                raise IngestionError("Linear API returned an unexpected issue list")
+            records.extend(node for node in nodes if isinstance(node, Mapping))
+            if page_info.get("hasNextPage") is not True:
+                break
+            cursor = page_info.get("endCursor")
+            if not isinstance(cursor, str) or not cursor or cursor in seen_cursors:
+                raise IngestionError("Linear API returned invalid issue pagination")
+            seen_cursors.add(cursor)
+            after = cursor
+        return extract_existing_issues(
+            records, body_field="description", source="Linear API"
+        )
+
+    def create_issue(self, draft: IssueDraft) -> str:
+        try:
+            self.preflight()
+            assert self._label_ids is not None
+            data = self._graphql(
+                self._CREATE_MUTATION,
+                {
+                    "input": {
+                        "teamId": self.team_id,
+                        "title": draft.title,
+                        "description": draft.body,
+                        "labelIds": [self._label_ids[name] for name in draft.labels],
+                    }
+                },
+            )
+            payload = data.get("issueCreate")
+            issue = payload.get("issue") if isinstance(payload, Mapping) else None
+            issue_url = issue.get("url") if isinstance(issue, Mapping) else None
+            parsed = urllib.parse.urlsplit(issue_url) if isinstance(issue_url, str) else None
+            if (
+                not isinstance(payload, Mapping)
+                or payload.get("success") is not True
+                or parsed is None
+                or parsed.scheme != "https"
+                or parsed.netloc != "linear.app"
+                or not parsed.path.strip("/")
+            ):
+                raise IngestionError("Linear API returned no durable issue receipt")
+            return issue_url
+        except IngestionError:
+            detail = "Linear issue creation failed"
+            raise CaptureError(detail, safe_detail=detail) from None
 
 
 class StateStore:
@@ -1736,19 +2020,22 @@ def run_setup(
         if local_now.tzinfo is None:
             local_now = local_now.astimezone()
         start = two_calendar_months_before(local_now)
+        destination = destination_from_args(args)
+        payload: dict[str, Any] = {
+            "version": CONFIG_VERSION,
+            "chat_ids": list(selected),
+            "initial_review_start": start.isoformat(timespec="seconds"),
+            "configured_at": local_now.isoformat(timespec="seconds"),
+        }
+        payload.update(destination_config(destination))
         write_json_atomic(
             paths.config,
-            {
-                "version": CONFIG_VERSION,
-                "chat_ids": list(selected),
-                "initial_review_start": start.isoformat(timespec="seconds"),
-                "repository": args.repo,
-                "configured_at": local_now.isoformat(timespec="seconds"),
-            },
+            payload,
         )
         print(
             f"Configured {len(selected)} source conversation(s); initial review starts "
-            f"{start.isoformat(timespec='seconds')}."
+            f"{start.isoformat(timespec='seconds')}; destination is "
+            f"{destination.description}."
         )
         return 0
 
@@ -1759,6 +2046,7 @@ def run_review(
     *,
     fzf: FzfClient | None = None,
     github_factory: Callable[[str], GitHubClient] = GitHubClient,
+    linear_factory: Callable[[str], LinearClient] = LinearClient.from_environment,
     input_fn: Callable[[str], str] = input,
     require_tty: bool = True,
 ) -> int:
@@ -1766,13 +2054,17 @@ def run_review(
         raise IngestionError("review requires an interactive terminal")
     with advisory_lock(paths.lock):
         config = load_config(paths.config)
-        repository = args.repo or config.repository
+        destination = destination_from_args(args, config.destination)
         state = StateStore(paths.state)
         snapshot = state.snapshot()
-        github = github_factory(repository)
+        client: IssueClient
+        if destination.kind == "github":
+            client = github_factory(destination.target)
+        else:
+            client = linear_factory(destination.target)
         # A complete duplicate scan is mandatory before any private content is
         # displayed for staging. Failure stops before fzf.
-        existing = github.existing_issues()
+        existing = client.existing_issues()
         messages, stats = MessagesDatabase(paths.messages_db).messages(
             config.chat_ids, config.initial_review_start
         )
@@ -1805,12 +2097,12 @@ def run_review(
             dry_run=args.dry_run,
         )
         if not confirmed:
-            print("Review canceled; no state or GitHub changes were made.")
+            print("Review canceled; no state or destination changes were made.")
             return 0
         if args.dry_run:
             print(
                 "Dry run complete; confirmation was simulated and no state or "
-                "GitHub changes were made."
+                "destination changes were made."
             )
             return 0
         for candidate in selection.dismissals:
@@ -1840,14 +2132,14 @@ def run_review(
             )
             draft = issue_for(candidate, label, supplemental_labels)
             try:
-                issue_url = github.create_issue(draft)
+                issue_url = client.create_issue(draft)
                 try:
                     state.capture(candidate, label, issue_url, supplemental_labels)
                 except IngestionError:
                     print(
                         "CAPTURED BUT RECEIPT NOT RECORDED: "
                         f"{issue_url}. Stop creating issues; preserve this URL and "
-                        "rerun after repairing local state so GitHub reconciliation "
+                        "rerun after repairing local state so remote reconciliation "
                         "can prevent recreation.",
                         file=sys.stderr,
                     )
@@ -1878,11 +2170,16 @@ def _doctor_line(name: str, passed: bool, detail: str) -> tuple[str, bool, str]:
     return name, passed, detail
 
 
-def run_doctor(args: argparse.Namespace, paths: Paths) -> int:
+def run_doctor(
+    args: argparse.Namespace,
+    paths: Paths,
+    *,
+    github_factory: Callable[[str], GitHubClient] = GitHubClient,
+    linear_factory: Callable[[str], LinearClient] = LinearClient.from_environment,
+) -> int:
     checks: list[tuple[str, bool, str]] = [
         _doctor_line("python", sys.version_info >= (3, 11), sys.version.split()[0]),
         _doctor_line("fzf", shutil.which("fzf") is not None, "required local picker"),
-        _doctor_line("gh", shutil.which("gh") is not None, "GitHub CLI"),
     ]
     try:
         MessagesDatabase(paths.messages_db).probe()
@@ -1890,11 +2187,11 @@ def run_doctor(args: argparse.Namespace, paths: Paths) -> int:
     except IngestionError as exc:
         checks.append(_doctor_line("Messages DB", False, str(exc)))
 
-    repository = args.repo or DEFAULT_REPOSITORY
+    destination = destination_from_args(args)
     if paths.config.exists():
         try:
             config = load_config(paths.config)
-            repository = args.repo or config.repository
+            destination = destination_from_args(args, config.destination)
             permissions = _safe_permissions(paths.config)
             checks.append(
                 _doctor_line(
@@ -1924,14 +2221,29 @@ def run_doctor(args: argparse.Namespace, paths: Paths) -> int:
     else:
         checks.append(_doctor_line("state", True, "not created yet"))
 
-    if shutil.which("gh") is not None:
-        try:
-            GitHubClient(repository).preflight()
-            checks.append(_doctor_line("todo repo", True, repository))
-        except IngestionError as exc:
-            checks.append(_doctor_line("todo repo", False, str(exc)))
+    if destination.kind == "github":
+        gh_available = shutil.which("gh") is not None
+        checks.append(_doctor_line("gh", gh_available, "GitHub CLI"))
+        if not gh_available:
+            checks.append(
+                _doctor_line("todo destination", False, "gh is unavailable")
+            )
+        else:
+            try:
+                github_factory(destination.target).preflight()
+                checks.append(
+                    _doctor_line("todo destination", True, destination.description)
+                )
+            except IngestionError as exc:
+                checks.append(_doctor_line("todo destination", False, str(exc)))
     else:
-        checks.append(_doctor_line("todo repo", False, "gh is unavailable"))
+        try:
+            linear_factory(destination.target).preflight()
+            checks.append(
+                _doctor_line("todo destination", True, destination.description)
+            )
+        except IngestionError as exc:
+            checks.append(_doctor_line("todo destination", False, str(exc)))
     for name, passed, detail in checks:
         print(f"{'OK' if passed else 'FAIL':4}  {name}: {detail}")
     return 0 if all(passed for _, passed, _ in checks) else 1
@@ -1946,22 +2258,34 @@ def build_parser() -> argparse.ArgumentParser:
     setup = subparsers.add_parser(
         "setup", help="choose exact source conversations with fzf"
     )
-    setup.add_argument("--repo", default=DEFAULT_REPOSITORY)
+    setup_destination = setup.add_mutually_exclusive_group()
+    setup_destination.add_argument(
+        "--repo", default=None, help=f"GitHub destination (default: {DEFAULT_REPOSITORY})"
+    )
+    setup_destination.add_argument(
+        "--linear-team", default=None, help="Linear destination team UUID"
+    )
     review = subparsers.add_parser(
         "review", help="stage Create, Dismiss, or Pending decisions locally"
     )
-    review.add_argument(
+    review_destination = review.add_mutually_exclusive_group()
+    review_destination.add_argument(
         "--repo", default=None, help="override the configured GitHub repository"
+    )
+    review_destination.add_argument(
+        "--linear-team", default=None, help="override with a Linear team UUID"
     )
     review.add_argument(
         "--dry-run",
         action="store_true",
-        help="run discovery and review without state or GitHub writes",
+        help="run discovery and review without state or destination writes",
     )
     doctor = subparsers.add_parser(
         "doctor", help="check local requirements without changing Messages or state"
     )
-    doctor.add_argument("--repo", default=None)
+    doctor_destination = doctor.add_mutually_exclusive_group()
+    doctor_destination.add_argument("--repo", default=None)
+    doctor_destination.add_argument("--linear-team", default=None)
     return parser
 
 

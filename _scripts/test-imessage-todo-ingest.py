@@ -7,6 +7,8 @@ import contextlib
 import datetime as dt
 import importlib.util
 import io
+import json
+import os
 from pathlib import Path
 import sqlite3
 import stat
@@ -139,6 +141,36 @@ def write_config(path: Path, chat_ids: tuple[int, ...] = (1,)) -> bytes:
     return path.read_bytes()
 
 
+def write_linear_config(path: Path, chat_ids: tuple[int, ...] = (1,)) -> bytes:
+    imessage_todo.write_json_atomic(
+        path,
+        {
+            "version": 1,
+            "chat_ids": list(chat_ids),
+            "initial_review_start": "2026-06-01T00:00:00+00:00",
+            "destination": "linear",
+            "linear_team_id": "team-personal",
+            "configured_at": "2026-08-11T12:00:00+00:00",
+        },
+    )
+    return path.read_bytes()
+
+
+def write_linear_config(path: Path, chat_ids: tuple[int, ...] = (1,)) -> bytes:
+    imessage_todo.write_json_atomic(
+        path,
+        {
+            "version": 1,
+            "chat_ids": list(chat_ids),
+            "initial_review_start": "2026-06-01T00:00:00+00:00",
+            "destination": "linear",
+            "linear_team_id": "team-personal",
+            "configured_at": "2026-08-11T12:00:00+00:00",
+        },
+    )
+    return path.read_bytes()
+
+
 class SelectAllFzf:
     def __init__(self) -> None:
         self.calls = 0
@@ -172,6 +204,82 @@ class FakeGitHub:
         if isinstance(outcome, Exception):
             raise outcome
         return str(outcome)
+
+
+class FakeLinear(FakeGitHub):
+    pass
+
+
+class ScriptedLinear(imessage_todo.LinearClient):
+    def __init__(self, responses: list[object]) -> None:
+        super().__init__("team-personal", "lin_api_test")
+        self.responses = list(responses)
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def _graphql(
+        self, query: str, variables: dict[str, object]
+    ) -> dict[str, object]:
+        self.calls.append((query, variables))
+        if not self.responses:
+            raise AssertionError("unexpected Linear GraphQL request")
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+def linear_team_response(
+    labels: tuple[str, ...] = imessage_todo.ALLOWED_LABELS,
+) -> dict[str, object]:
+    return {
+        "team": {
+            "id": "team-personal",
+            "name": "Personal",
+            "labels": {
+                "nodes": [
+                    {"id": f"label-{name}", "name": name} for name in labels
+                ]
+            },
+        }
+    }
+
+
+class FakeLinear(FakeGitHub):
+    pass
+
+
+class ScriptedLinear(imessage_todo.LinearClient):
+    def __init__(self, responses: list[object]) -> None:
+        super().__init__("team-personal", "lin_api_test")
+        self.responses = list(responses)
+        self.calls: list[tuple[str, dict[str, object]]] = []
+
+    def _graphql(
+        self, query: str, variables: dict[str, object]
+    ) -> dict[str, object]:
+        self.calls.append((query, variables))
+        if not self.responses:
+            raise AssertionError("unexpected Linear GraphQL request")
+        response = self.responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+def linear_team_response(
+    labels: tuple[str, ...] = imessage_todo.ALLOWED_LABELS,
+) -> dict[str, object]:
+    return {
+        "team": {
+            "id": "team-personal",
+            "name": "Personal",
+            "labels": {
+                "nodes": [
+                    {"id": f"label-{name}", "name": name} for name in labels
+                ]
+            },
+        }
+    }
 
 
 class IMessageTodoImporterTest(unittest.TestCase):
@@ -213,6 +321,236 @@ class IMessageTodoImporterTest(unittest.TestCase):
             )
             self.assertEqual(len(fzf.seen), 2)
             self.assertEqual(stat.S_IMODE(paths.config.stat().st_mode), 0o600)
+            self.assertEqual(
+                config.destination,
+                imessage_todo.IssueDestination("github", "sethkvam/todo"),
+            )
+
+    def test_setup_can_select_linear_without_storing_a_credential(self) -> None:
+        class SetupFzf:
+            def select_conversations(self, conversations: object) -> tuple[int, ...]:
+                return (1,)
+
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            root = Path(directory)
+            database = root / "chat.db"
+            create_messages_database(database)
+            paths = imessage_todo.Paths(
+                config=root / "config/config.json",
+                state=root / "state/state.sqlite3",
+                lock=root / "state/review.lock",
+                messages_db=database,
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = imessage_todo.run_setup(
+                    SimpleNamespace(repo=None, linear_team="team-personal"),
+                    paths,
+                    now=NOW,
+                    fzf=SetupFzf(),
+                    require_tty=False,
+                )
+            raw = json.loads(paths.config.read_text(encoding="utf-8"))
+            config = imessage_todo.load_config(paths.config)
+
+            self.assertEqual(result, 0)
+            self.assertEqual(
+                config.destination,
+                imessage_todo.IssueDestination("linear", "team-personal"),
+            )
+            self.assertNotIn("repository", raw)
+            self.assertNotIn("api_key", raw)
+            self.assertNotIn(imessage_todo.LINEAR_API_KEY_ENV, raw)
+
+    def test_linear_client_reconciles_all_paginated_team_issues(self) -> None:
+        marker = "sha256:" + "a" * 64
+        first_url = "https://linear.app/personal/issue/PER-1/first"
+        second_url = "https://linear.app/personal/issue/PER-2/second"
+        client = ScriptedLinear(
+            [
+                linear_team_response(),
+                {
+                    "team": {
+                        "issues": {
+                            "nodes": [
+                                {
+                                    "url": first_url,
+                                    "description": (
+                                        "## Source\n\n"
+                                        "- URL: https://example.test/read\n"
+                                        f"- iMessage-Todo-Source: `{marker}`\n"
+                                    ),
+                                }
+                            ],
+                            "pageInfo": {
+                                "hasNextPage": True,
+                                "endCursor": "page-2",
+                            },
+                        }
+                    }
+                },
+                {
+                    "team": {
+                        "issues": {
+                            "nodes": [
+                                {"url": second_url, "description": "No source marker"}
+                            ],
+                            "pageInfo": {
+                                "hasNextPage": False,
+                                "endCursor": None,
+                            },
+                        }
+                    }
+                },
+            ]
+        )
+
+        existing = client.existing_issues()
+
+        self.assertEqual(existing.source_markers, {marker: first_url})
+        self.assertEqual(existing.urls, {"https://example.test/read": first_url})
+        self.assertIsNone(client.calls[1][1]["after"])
+        self.assertEqual(client.calls[2][1]["after"], "page-2")
+
+    def test_linear_client_requires_every_expected_label(self) -> None:
+        client = ScriptedLinear([linear_team_response(("inbox", "explore"))])
+
+        with self.assertRaisesRegex(
+            imessage_todo.IngestionError,
+            "missing required labels: implement, work-related, shopping-action, non-tech",
+        ):
+            client.preflight()
+
+    def test_linear_client_creates_with_resolved_labels_and_returns_receipt(self) -> None:
+        receipt = "https://linear.app/personal/issue/PER-3/private-item"
+        client = ScriptedLinear(
+            [
+                linear_team_response(),
+                {
+                    "issueCreate": {
+                        "success": True,
+                        "issue": {"id": "issue-3", "identifier": "PER-3", "url": receipt},
+                    }
+                },
+            ]
+        )
+        draft = imessage_todo.issue_for(
+            one_candidate("todo: private item"),
+            "inbox",
+            ("work-related", "non-tech"),
+        )
+
+        created = client.create_issue(draft)
+
+        self.assertEqual(created, receipt)
+        create_input = client.calls[1][1]["input"]
+        self.assertEqual(create_input["teamId"], "team-personal")
+        self.assertEqual(create_input["title"], "private item")
+        self.assertEqual(create_input["description"], draft.body)
+        self.assertEqual(
+            create_input["labelIds"],
+            ["label-inbox", "label-work-related", "label-non-tech"],
+        )
+
+    def test_linear_transport_uses_scoped_key_without_bearer_prefix(self) -> None:
+        class Response:
+            status = 200
+
+            def __enter__(self) -> "Response":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+            def read(self) -> bytes:
+                return b'{"data":{"viewer":{"id":"me"}}}'
+
+        client = imessage_todo.LinearClient("team-personal", "lin_api_secret")
+        with mock.patch.object(client._opener, "open", return_value=Response()) as open_:
+            result = client._graphql("query Me { viewer { id } }", {"test": True})
+
+        request = open_.call_args.args[0]
+        self.assertEqual(request.full_url, imessage_todo.LINEAR_API_ENDPOINT)
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(request.get_header("Authorization"), "lin_api_secret")
+        self.assertEqual(open_.call_args.kwargs["timeout"], 20)
+        sent = json.loads(request.data.decode("utf-8"))
+        self.assertEqual(sent["variables"], {"test": True})
+        self.assertEqual(result, {"viewer": {"id": "me"}})
+
+    def test_linear_client_rejects_redirects_before_forwarding_the_key(self) -> None:
+        client = imessage_todo.LinearClient("team-personal", "lin_api_secret")
+
+        self.assertTrue(
+            any(
+                isinstance(handler, imessage_todo._RejectLinearRedirects)
+                for handler in client._opener.handlers
+            )
+        )
+
+    def test_linear_api_key_is_removed_before_child_processes_run(self) -> None:
+        with mock.patch.dict(
+            os.environ, {imessage_todo.LINEAR_API_KEY_ENV: "lin_api_secret"}
+        ):
+            client = imessage_todo.LinearClient.from_environment("team-personal")
+
+            self.assertNotIn(imessage_todo.LINEAR_API_KEY_ENV, os.environ)
+            self.assertEqual(client._api_key, "lin_api_secret")
+
+    def test_child_process_environment_never_contains_linear_key(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {
+                imessage_todo.LINEAR_API_KEY_ENV: "lin_api_secret",
+                "IMESSAGE_TODO_TEST_SENTINEL": "preserved",
+            },
+        ), mock.patch.object(
+            imessage_todo.subprocess,
+            "run",
+            return_value=SimpleNamespace(returncode=0, stdout="", stderr=""),
+        ) as run:
+            imessage_todo.FzfClient("/usr/bin/fzf")._run([], [])
+
+        child_env = run.call_args.kwargs["env"]
+        self.assertNotIn(imessage_todo.LINEAR_API_KEY_ENV, child_env)
+        self.assertEqual(child_env["IMESSAGE_TODO_TEST_SENTINEL"], "preserved")
+
+    def test_doctor_uses_linear_destination_without_requiring_gh(self) -> None:
+        class DoctorLinear:
+            def preflight(self) -> None:
+                return None
+
+        linear = DoctorLinear()
+
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            root = Path(directory)
+            paths = imessage_todo.Paths(
+                config=root / "config/config.json",
+                state=root / "state/state.sqlite3",
+                lock=root / "state/review.lock",
+                messages_db=root / "chat.db",
+            )
+            create_messages_database(paths.messages_db)
+            write_linear_config(paths.config)
+            output = io.StringIO()
+
+            with mock.patch.object(
+                imessage_todo.shutil,
+                "which",
+                side_effect=lambda name: "/usr/bin/fzf" if name == "fzf" else None,
+            ), contextlib.redirect_stdout(output):
+                result = imessage_todo.run_doctor(
+                    SimpleNamespace(repo=None, linear_team=None),
+                    paths,
+                    github_factory=lambda _: self.fail("GitHub client was selected"),
+                    linear_factory=lambda _: linear,
+                )
+
+            self.assertEqual(result, 0)
+            self.assertIn(
+                "OK    todo destination: Linear team team-personal",
+                output.getvalue(),
+            )
+            self.assertNotIn("  gh:", output.getvalue())
 
     def test_discovery_respects_boundary_and_selected_conversations(self) -> None:
         with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
@@ -776,6 +1114,69 @@ class IMessageTodoImporterTest(unittest.TestCase):
             self.assertEqual(github.created, [])
             self.assertEqual(github.existing_calls, 1)
             self.assertIn("Dry run complete", output.getvalue())
+
+    def test_review_uses_configured_linear_destination_and_records_receipt(self) -> None:
+        receipt = "https://linear.app/personal/issue/PER-9/captured"
+        linear = FakeLinear([receipt])
+        observed_targets: list[str] = []
+
+        def linear_factory(target: str) -> FakeLinear:
+            observed_targets.append(target)
+            return linear
+
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-test-") as directory:
+            root = Path(directory)
+            paths = imessage_todo.Paths(
+                config=root / "config/config.json",
+                state=root / "state/state.sqlite3",
+                lock=root / "state/review.lock",
+                messages_db=root / "chat.db",
+            )
+            create_messages_database(
+                paths.messages_db,
+                messages=((1, 1, "linear", "todo: capture in Linear", NOW),),
+            )
+            write_linear_config(paths.config)
+            answers = iter(["", "CONFIRM"])
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = imessage_todo.run_review(
+                    SimpleNamespace(repo=None, linear_team=None, dry_run=False),
+                    paths,
+                    fzf=SelectAllFzf(),
+                    github_factory=lambda _: self.fail("GitHub client was selected"),
+                    linear_factory=linear_factory,
+                    input_fn=lambda _: next(answers),
+                    require_tty=False,
+                )
+
+            snapshot = imessage_todo.StateStore(paths.state).snapshot()
+            record = next(iter(snapshot.decisions.values()))
+            self.assertEqual(result, 0)
+            self.assertEqual(observed_targets, ["team-personal"])
+            self.assertEqual(record.decision, imessage_todo.Decision.CAPTURED)
+            self.assertEqual(record.issue_url, receipt)
+
+    def test_linear_graphql_failure_cannot_echo_private_draft(self) -> None:
+        private_text = "classified linear note"
+        client = ScriptedLinear(
+            [
+                linear_team_response(),
+                imessage_todo.IngestionError(
+                    f"server echoed private input: {private_text}"
+                ),
+            ]
+        )
+        draft = imessage_todo.issue_for(
+            one_candidate(f"todo: {private_text}"), "inbox"
+        )
+
+        with self.assertRaises(imessage_todo.CaptureError) as caught:
+            client.create_issue(draft)
+
+        self.assertEqual(caught.exception.detail, "Linear issue creation failed")
+        self.assertEqual(caught.exception.safe_detail, "Linear issue creation failed")
+        self.assertNotIn(private_text, str(caught.exception))
 
     def test_partial_success_retries_only_failed_approved_candidate(self) -> None:
         issue_one = "https://github.com/sethkvam/todo/issues/51"
