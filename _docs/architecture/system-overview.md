@@ -70,6 +70,8 @@ flowchart TD
         xBookmarkAccess["X OAuth app, credits, and bookmarks"]
         messagesHistory["Selected local Messages history"]
         githubTodoAccess["GitHub CLI auth and private todo repository"]
+        %% source[linearTodoAccess]: STOWED/agents/.local/share/imessage-todo/ingest.py, _docs/imessage-todo-ingestion.md
+        linearTodoAccess["Team-scoped Linear API key and personal team"]
         engineeringIssueAccess["GitHub CLI auth and dotfiles engineering tracker"]
     end
 
@@ -84,7 +86,7 @@ flowchart TD
         aiCreditsRuntime["Python and SQLite credit estimator"]
         codexLimitWatchRuntime["Codex app server and Python watcher"]
         xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
-        imessageTodoRuntime["Python, SQLite, fzf, and GitHub CLI"]
+        imessageTodoRuntime["Python, SQLite, fzf, and selected issue client"]
         issueWorkbenchRuntime["Python curses, GitHub CLI, Git, and interactive Codex"]
         issueWorkbenchWebRuntime["Loopback Python, SQLite, Git, and GitHub CLI"]
     end
@@ -121,6 +123,8 @@ flowchart TD
         creditStatus["tmux and optional SwiftBar status"]
         codexResetAlert["One-minute Mac and iPhone reset alerts"]
         todoInbox["Private GitHub todo issues"]
+        %% source[linearTodoInbox]: STOWED/agents/.local/share/imessage-todo/ingest.py, _docs/imessage-todo-ingestion.md
+        linearTodoInbox["Personal Linear todo issues"]
         xBookmarkReceipts["Local bookmark ID receipts"]
         imessageTodoReceipts["Local hashed decisions and issue receipts"]
         %% source[issueWorkbenchHandoff]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py, docs/agents/issue-workbench-tui.md
@@ -157,8 +161,10 @@ flowchart TD
     messagesHistory -->|read only after local approval| imessageTodoRuntime
     homeLinks -->|manual review command| imessageTodoRuntime
     githubTodoAccess -->|authenticated issue access| imessageTodoRuntime
-    localTools -->|fzf and GitHub CLI| imessageTodoRuntime
-    imessageTodoRuntime -->|creates only after confirmation| todoInbox
+    linearTodoAccess -->|scoped read and issue create| imessageTodoRuntime
+    localTools -->|fzf and optional GitHub CLI| imessageTodoRuntime
+    imessageTodoRuntime -->|when selected, creates after confirmation| todoInbox
+    imessageTodoRuntime -->|when selected, creates after confirmation| linearTodoInbox
     imessageTodoRuntime -->|records hashes and returned URLs| imessageTodoReceipts
     homeLinks -->|manual review command| issueWorkbenchRuntime
     engineeringIssueAccess -->|read-only issue and PR access| issueWorkbenchRuntime
@@ -189,7 +195,7 @@ flowchart TD
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and a one-minute LaunchAgent; macOS activation and the optional private ntfy topic remain explicit per-host actions.     |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
-| iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations and creates private GitHub issues only after explicit confirmation; live Messages access remains a personal-Mac check. |
+| iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations and creates issues in either the configured private GitHub repository or one Linear team only after explicit confirmation; live Messages and destination access remain operator checks. |
 | Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
 | Issue workbench web review | `STOWED/agents/.local/bin/issue-workbench-web`, `STOWED/agents/.local/share/issue-workbench-web/**`, `_scripts/test-issue-workbench-web.py` | Stow exposes a loopback-only reviewer backed by disposable private SQLite state. An opt-in confirmed handoff creates only an isolated worktree and prompt packet for a separate operator-controlled Codex task. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |

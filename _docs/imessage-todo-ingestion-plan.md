@@ -1,14 +1,16 @@
 # iMessage Todo Ingestion
 
-Status: Implemented on 2026-08-11 with synthetic fixture coverage. Personal-Mac
-Messages access and live GitHub creation still require the operator smoke test
-in [`imessage-todo-ingestion.md`](imessage-todo-ingestion.md).
+Status: GitHub support was implemented on 2026-08-11. Linear support was added
+on 2026-08-23 with synthetic GraphQL fixture coverage. Personal-Mac Messages
+access and live creation in either destination still require the operator smoke
+test in [`imessage-todo-ingestion.md`](imessage-todo-ingestion.md).
 
 ## Goal
 
 Review selected messages sent to or from the owner on the personal MacBook and
-create durable issues in the private `sethkvam/todo` repository. Message content
-must remain local until the owner explicitly approves a candidate.
+create durable issues in either the private `sethkvam/todo` repository or one
+configured Linear personal-inbox team. Message content must remain local until
+the owner explicitly approves a candidate.
 
 The first review covers a fixed two-calendar-month history window. Later reviews
 add newly arrived messages incrementally while preserving unresolved candidates.
@@ -20,8 +22,13 @@ Version 1 is:
 - manual and on demand
 - limited to explicitly selected self-conversations
 - reviewed through a local `fzf` picker
-- one-way from Messages to GitHub Issues
-- authenticated through the existing GitHub CLI session
+- one-way from Messages to one configured issue destination
+- authenticated through the existing GitHub CLI session or a runtime-only,
+  team-scoped Linear API key
+
+GitHub remains the engineering issue authority. Linear is an optional personal
+inbox; promotion from Linear to a repository issue is manual, with no automatic
+GitHub-Linear synchronization.
 
 Version 1 does not add a background job, local web server, native Mac app,
 write-enforcing Codex hook, webpage metadata fetcher, attachment importer, or
@@ -73,8 +80,8 @@ Review is a loop with three outcomes:
 - `Ctrl-X` stages the selection for **Dismiss**.
 - `Esc` leaves all remaining candidates **Pending** and opens the final summary.
 
-Nothing is written to local state or GitHub while browsing. The summary lists
-the staged creates and dismissals, permits changing the workflow label to
+Nothing is written to local state or the destination while browsing. The
+summary lists the staged creates and dismissals, permits changing the workflow label to
 `inbox`, `explore`, or `implement`, and permits adding the optional
 `work-related`, `shopping-action`, and `non-tech` labels. It requires one
 explicit confirmation. Canceling the summary leaves every candidate unchanged.
@@ -89,7 +96,7 @@ The optional labels are selected only in the final summary. They do not expand
 prefix recognition or replace the required workflow label. Approved failures
 retain both the workflow label and optional labels for retry.
 
-## GitHub Issue Drafts
+## Issue Drafts and Destination Clients
 
 A link candidate exports only:
 
@@ -107,16 +114,21 @@ or fetch webpage metadata.
 
 A whole-message candidate exports its prefix-stripped text, source timestamp,
 and hashed source marker. Titles are derived locally from the first meaningful
-line and bounded to GitHub's practical title length.
+line and bounded to the importer's practical title length.
 
-Before review, the importer reads existing issues from `sethkvam/todo`. An exact
-candidate source marker or exact URL already represented in an issue is marked
-**Already captured** and excluded by default. The summary may explicitly
-override an exact-URL match; source-marker matches cannot be recreated.
+Before review, the importer reads existing issues from the configured GitHub
+repository or Linear team. An exact candidate source marker or exact URL already
+represented in an issue is marked **Already captured** and excluded by default.
+The summary may explicitly override an exact-URL match; source-marker matches
+cannot be recreated.
 
-Use `gh issue create` without `shell=True`. Bodies are supplied through a
-mode-0600 temporary file rather than command arguments. A candidate becomes
-**Captured** only after GitHub returns an issue URL.
+The GitHub client uses `gh issue create` without `shell=True`; bodies are supplied
+through a mode-0600 temporary file rather than command arguments. The Linear
+client uses the fixed HTTPS GraphQL endpoint, resolves the six expected label
+names to team label IDs, paginates issue reads, and sends the API key only in the
+authorization header. It fails closed if an expected label is missing or
+ambiguous and never writes the key to config. A candidate becomes **Captured**
+only after the destination returns an issue URL.
 
 ## Local State
 
@@ -128,10 +140,11 @@ Machine-local configuration and state are not stored in the dotfiles repository:
 ```
 
 Both use mode `0600`. Configuration contains selected internal chat identifiers,
-the fixed initial review start date, and the target repository. State contains
-only source identifiers, hashes, occurrence identities, decisions, failure
-details, and returned issue URLs. It does not contain message bodies or copied
-URLs beyond the minimum hash or receipt data needed for identity.
+the fixed initial review start date, and either the target repository or Linear
+team ID. It does not contain the Linear API key. State contains only source
+identifiers, hashes, occurrence identities, decisions, failure details, and
+returned issue URLs. It does not contain message bodies or copied URLs beyond
+the minimum hash or receipt data needed for identity.
 
 Candidates are re-read from Messages on later reviews. Approved retries have a
 hashed local decision, so a missing source is reported as unavailable. Unstaged
@@ -151,8 +164,9 @@ the same URL becomes a new Pending candidate.
 - Messages with encoded content that version 1 cannot decode are counted and
   reported. The implementation must measure this gap before deciding whether a
   decoder dependency is justified.
-- GitHub authentication or repository-read failure stops before the picker so
-  duplicate status is never presented as complete when it is unknown.
+- Authentication, destination-read failure, or incomplete Linear label
+  configuration stops before the picker so duplicate status is never presented
+  as complete when it is unknown.
 - During creation, successful issues are recorded independently. Failed creates
   remain Approved for retry, successful candidates are never recreated, and the
   final summary lists every returned URL and every retained failure.
@@ -168,17 +182,21 @@ STOWED/agents/.local/bin/imessage-todo
 STOWED/agents/.local/share/imessage-todo/ingest.py
 _scripts/test-imessage-todo-ingest.py
 _docs/imessage-todo-ingestion.md
+_docs/imessage-todo-ingestion-plan.md
+_docs/todo-workflow.md
+_docs/architecture/system-overview.md
 ```
 
 The tracked wrapper locates the standard-library Python implementation. Update
 the existing `.gitignore` allowlist for these two `.local` paths. Reuse the
-already managed `fzf`, `gh`, and SQLite tooling; do not add an application
-framework or service.
+already managed `fzf`, optional `gh`, Python standard-library HTTP, and SQLite
+tooling; do not add an application framework, SDK, or service.
 
 ## Validation
 
-Automated tests use a synthetic Messages-shaped SQLite fixture and fake `fzf`
-and `gh` executables. They must not read real messages or contact GitHub.
+Automated tests use a synthetic Messages-shaped SQLite fixture, fake `fzf` and
+`gh` executables, and scripted Linear GraphQL responses. They must not read real
+messages or contact GitHub or Linear.
 
 Cover at least:
 
@@ -194,20 +212,24 @@ Cover at least:
 - exact existing-issue matches and explicit URL override
 - no raw message content in state or logs
 - missing Full Disk Access and schema-drift diagnostics
-- partial GitHub success, retry, and no recreation of successes
+- partial destination success, retry, and no recreation of successes
+- Linear team and exact-label preflight, pagination, authorization transport,
+  label-ID mapping, generic private-data-safe errors, and key removal from the
+  parent and child-process environments
 - newly received occurrences after an earlier dismissal
 
 ## Rollout
 
-1. Implement and pass fixture tests without accessing the real Messages database.
+1. Implement and pass fixture tests without accessing the real Messages database
+   or either live issue service.
 2. Run a read-only access and schema probe from the personal MacBook terminal.
 3. Grant Full Disk Access only to the chosen local runner if the probe is denied.
 4. Run `setup`, select the exact self-conversations, and inspect a dry review with
    all writes disabled.
 5. Confirm unsupported or undecodable message counts are acceptable or add the
    smallest justified decoder before continuing.
-6. Capture one link candidate and one text candidate, then repeat the review to
-   prove both are Already captured.
+6. Capture one link candidate and one text candidate in the configured
+   destination, then repeat the review to prove both are Already captured.
 7. Review the remaining two-month inventory in small batches.
 8. Use the manual workflow for at least one week before reconsidering scheduling.
 
@@ -215,7 +237,7 @@ Cover at least:
 
 - No message content leaves the Mac before final confirmation.
 - Selecting one of several links never exports its unselected siblings.
-- Canceling review makes no local or GitHub changes.
+- Canceling review makes no local or destination changes.
 - Every successful capture returns and records a durable issue URL.
 - Repeating a completed review creates no duplicate issues.
 - Pending and failed candidates remain reviewable; dismissal is always explicit.

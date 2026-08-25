@@ -1,9 +1,10 @@
 # Durable Todo Workflow
 
 GitHub Issues in the private [`sethkvam/todo`](https://github.com/sethkvam/todo)
-repository are the source of truth for personal and summarized work follow-ups.
-Apple Reminders is used only for important deadlines on the personal MacBook
-and iPhone.
+repository remain the source of truth for repository work and this existing
+cross-device capture workflow. The iMessage importer may instead use one Linear
+team as a personal inbox. Apple Reminders is used only for important deadlines
+on the personal MacBook and iPhone.
 
 ## Capture
 
@@ -30,7 +31,10 @@ captured.
 To locally review selected self-iMessages before capturing them as issues, use
 the manual [`imessage-todo`](imessage-todo-ingestion.md) workflow. Its confirmed
 privacy and candidate model is recorded in
-[`imessage-todo-ingestion-plan.md`](imessage-todo-ingestion-plan.md).
+[`imessage-todo-ingestion-plan.md`](imessage-todo-ingestion-plan.md). That tool
+can instead target one Linear team as a personal inbox. GitHub remains the
+engineering authority: promoting a Linear item to a repository issue is manual,
+with no automatic GitHub-Linear synchronization.
 
 ## Labels and Saved Views
 
