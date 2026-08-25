@@ -58,10 +58,10 @@ plugins=(git tmux eza alias-finder zsh-interactive-cd fzf)
 
 # tmux / Oh My Zsh integration
 # tmux autostart via Oh My Zsh tmux plugin
-ZSH_TMUX_AUTOSTART=true
-ZSH_TMUX_AUTOCONNECT=true
-ZSH_TMUX_AUTOSTART_ONCE=true
-ZSH_TMUX_AUTOQUIT=false
+#ZSH_TMUX_AUTOSTART=true
+#ZSH_TMUX_AUTOCONNECT=true
+#ZSH_TMUX_AUTOSTART_ONCE=true
+#ZSH_TMUX_AUTOQUIT=false
 ZSH_TMUX_AUTOREFRESH=true
 ZSH_TMUX_FIXTERM=true
 ZSH_TMUX_FIXTERM_WITH_256COLOR=tmux-256color
