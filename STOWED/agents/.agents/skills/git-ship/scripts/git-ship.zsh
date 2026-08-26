@@ -11,6 +11,18 @@ push_requested=false
 staged_by_script=false
 typeset -a selected_paths
 selected_paths=()
+skill_directory="${0:A:h:h}"
+skills_directory="${skill_directory:h}"
+pr_lint_script="$skills_directory/pr-writing/scripts/pr-lint.sh"
+message_file=""
+
+cleanup_message_file() {
+  if [[ -n "$message_file" && -f "$message_file" ]]; then
+    command rm -f -- "$message_file"
+  fi
+}
+
+trap cleanup_message_file EXIT
 
 usage() {
   cat <<'EOF'
@@ -172,6 +184,19 @@ if [[ "$mode" == paths && ${#selected_paths[@]} -eq 0 ]]; then
   fail "provide at least one --path"
 fi
 
+if [[ -n "$mode" ]]; then
+  [[ -f "$pr_lint_script" ]] || fail "required pr-writing linter is missing: $pr_lint_script"
+  message_file=$(command mktemp "${TMPDIR:-/tmp}/git-ship-message.XXXXXX") || fail "could not create a temporary commit message file"
+  print -r -- "$message" >| "$message_file"
+
+  if ! message_lint_output=$(command bash "$pr_lint_script" "$message_file" 2>&1); then
+    [[ -z "$message_lint_output" ]] || print -u2 -- "$message_lint_output"
+    fail "commit message failed pr-writing; Git state is unchanged"
+  fi
+  print -- "$message_lint_output"
+  print -- "git-ship: message-lint=passed"
+fi
+
 if [[ -n "$mode" && "$mode" != staged ]]; then
   command git diff --cached --quiet || fail "the index already contains changes; use --staged after review or clear it before staging a new scope"
   staged_by_script=true
@@ -232,7 +257,7 @@ if [[ -n "$mode" ]]; then
     print -- "git-ship: commit=skipped (no staged changes)"
     staged_by_script=false
   else
-    command git commit --message "$message"
+    command git commit --cleanup=verbatim --file "$message_file"
     staged_by_script=false
     commit_sha=$(command git rev-parse HEAD)
     print -- "git-ship: commit=$commit_sha"

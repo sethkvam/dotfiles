@@ -5,11 +5,11 @@ description: Deterministically stage, commit, and optionally push Git changes wh
 
 # Git Ship
 
-Use the bundled Zsh script as the transaction engine. Hooks remain independent guardrails.
+Use the bundled Zsh script as the transaction engine. Hooks remain independent guardrails. Every commit must pass `$pr-writing` before the script stages changes.
 
 ## Translate the request
 
-Use an explicit commit message verbatim. When a commit is requested without one, follow [message inference](references/message-inference.md) before running the transaction script.
+For every commit, use `$pr-writing` after inspecting the exact requested scope. Pass an explicit commit message verbatim to its gate; if it fails, stop and return the failures instead of silently rewriting the user's text. When a commit is requested without a message, follow [message inference](references/message-inference.md), then revise the inferred draft until `$pr-writing` accepts it. Push-only requests skip this step because they create no commit.
 
 Choose one staging mode:
 
@@ -42,6 +42,6 @@ zsh <skill-directory>/scripts/git-ship.zsh --repo <repository> --push
 
 Use `--remote <name>` only when the user identifies a non-`origin` destination. Let Codex surface its normal approval boundary when `--push` needs network access; never bypass or weaken that boundary.
 
-The script refuses detached or protected branches, in-progress Git operations, conflicts, a pre-populated index before new staging, sensitive filenames, mismatched upstream remotes, force pushes, and remote parity failures. Do not replace a refusal with equivalent raw Git commands. Report the refusal and the preserved repository state.
+The script resolves the sibling `$pr-writing` linter and gates the exact commit message before staging. It also refuses detached or protected branches, in-progress Git operations, conflicts, a pre-populated index before new staging, sensitive filenames, mismatched upstream remotes, force pushes, and remote parity failures. Do not replace a refusal with equivalent raw Git commands. Report the refusal and the preserved repository state.
 
 On success, report the branch, commit SHA or skipped commit, remote name when pushed, and verified remote parity. Do not create a pull request unless separately requested.

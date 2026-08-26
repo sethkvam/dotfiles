@@ -7,6 +7,13 @@ description: Lead and deliver multi-part repository changes through bounded suba
 
 Own the outcome. Use subagents to shorten independent workstreams while retaining architecture, shared contracts, integration, validation, and delivery in the lead.
 
+## Report mission progress
+
+Use `$progress-check` for every mission run under this skill. Follow its
+evidence-based reporting method: establish weighted, observable milestones
+before estimating progress; send the baseline only after scope is understood;
+and report from the lead as the sole coordinator-owned overall bar.
+
 ## Establish the mission
 
 1. Restate the requested outcome, authorization boundary, and completion bar.

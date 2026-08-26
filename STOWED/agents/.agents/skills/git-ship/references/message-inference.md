@@ -16,7 +16,7 @@ This is a narrow, repeatable summarization task. Keep it on Luna; a model failur
 Give the worker the repository root and exactly one intended scope: all changes, tracked changes, staged changes, or the selected paths. Use this prompt:
 
 ```text
-Create a Conventional Commit subject for the requested Git scope.
+Create a commit subject for the requested Git scope.
 
 Repository: <absolute repository root>
 Scope: <all | tracked | staged | exact path list>
@@ -27,17 +27,17 @@ private keys, credential stores, or auth configuration; return
 BLOCKED_SENSITIVE_PATH if the scope contains one. Do not modify repository
 state. Return exactly one line:
 
-MESSAGE: <type>(<optional-scope>): <imperative summary>
+MESSAGE: <imperative subject>
 
-Use one of feat, fix, refactor, docs, test, build, ci, chore, perf, style, or
-revert. Keep the complete subject at 72 characters or fewer. Describe the
-dominant user-visible or engineering outcome without speculation. Return
-NO_CHANGES if the requested scope has no changes.
+Follow the `$pr-writing` subject rules: start with a capitalized imperative
+verb, use no prefix or trailing period, and keep the complete subject at 50
+characters or fewer. Describe the dominant user-visible or engineering outcome
+without speculation. Return NO_CHANGES if the requested scope has no changes.
 ```
 
 ## Accept the result
 
-- `MESSAGE: ...`: strip the prefix and pass the remainder unchanged to `--message`.
+- `MESSAGE: ...`: strip the prefix, apply `$pr-writing`, and pass the accepted message to `--message`.
 - `NO_CHANGES`: report that there is nothing in the requested scope and leave Git state unchanged.
 - `BLOCKED_SENSITIVE_PATH`: stop before staging and report the safety refusal.
 - Any other output: ask the same worker once for the required one-line format. If it still fails or the requested model is unavailable, ask the user for the exact message.

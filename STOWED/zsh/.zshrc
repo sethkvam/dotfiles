@@ -150,7 +150,7 @@ alias man='batman'
 # reapply changes:
 alias bupd='brewomz'
 alias shellupd='brew update && brew upgrade && omz update'
-alias reloadzsh='omz reload && exec zsh'
+alias reloadzsh='omz reload && source ~/.zshrc && exec zsh -l && hash -r'
 alias brewomz='shellupd && reloadzsh'
 alias sz= 'source ~/.zshrc'
 alias zs='sz'

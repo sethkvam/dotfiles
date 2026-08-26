@@ -53,30 +53,41 @@ new_fixture() {
 
 new_fixture protected
 print -- "change" >>"$fixture_repo/README.md"
-assert_fails "protected branch" zsh "$ship_script" --repo "$fixture_repo" --all --message "fix: should fail"
+assert_fails "protected branch" zsh "$ship_script" --repo "$fixture_repo" --all --message "Commit the protected change"
 assert_contains "protected branch 'main'" "$test_root/command.out"
 command git -C "$fixture_repo" diff --cached --quiet || fail_test "protected branch staged changes"
 pass "rejects main before staging"
+
+new_fixture invalid-message
+command git -C "$fixture_repo" switch --quiet --create feat/invalid-message
+print -- "change" >>"$fixture_repo/README.md"
+assert_fails "invalid commit message" zsh "$ship_script" --repo "$fixture_repo" --all --message "fixed things."
+assert_contains "commit message failed pr-writing" "$test_root/command.out"
+command git -C "$fixture_repo" diff --cached --quiet || fail_test "invalid message staged changes"
+[[ "$(command git -C "$fixture_repo" status --porcelain)" == " M README.md" ]] || fail_test "invalid message changed the worktree"
+pass "rejects a message before staging"
 
 new_fixture all-push
 command git -C "$fixture_repo" switch --quiet --create feat/all-push
 print -- "change" >>"$fixture_repo/README.md"
 print -- "new" >"$fixture_repo/new.txt"
-zsh "$ship_script" --repo "$fixture_repo" --all --message "feat: ship all" --push >"$test_root/all-push.out"
-[[ "$(command git -C "$fixture_repo" log -1 --format=%B)" == "feat: ship all" ]] || fail_test "commit message changed"
+all_push_message=$'Add all requested changes\n\nThe transaction includes each requested file in one reviewed commit.'
+zsh "$ship_script" --repo "$fixture_repo" --all --message "$all_push_message" --push >"$test_root/all-push.out"
+[[ "$(command git -C "$fixture_repo" log -1 --format=%B)" == "$all_push_message" ]] || fail_test "commit message changed"
 [[ -z "$(command git -C "$fixture_repo" status --porcelain)" ]] || fail_test "all mode left changes"
 local_head=$(command git -C "$fixture_repo" rev-parse HEAD)
 remote_head=$(command git --git-dir="$fixture_remote" rev-parse refs/heads/feat/all-push)
 [[ "$local_head" == "$remote_head" ]] || fail_test "remote HEAD mismatch"
+assert_contains "message-lint=passed" "$test_root/all-push.out"
 assert_contains "remote-head=$local_head (verified)" "$test_root/all-push.out"
-pass "stages all, commits exactly, pushes, and verifies parity"
+pass "stages all, preserves a linted message, pushes, and verifies parity"
 
 new_fixture tracked
 command git -C "$fixture_repo" switch --quiet --create feat/tracked
 print -- "change" >>"$fixture_repo/README.md"
 print -- "untracked" >"$fixture_repo/untracked.txt"
-zsh "$ship_script" --repo "$fixture_repo" --tracked --message "docs: tracked only" >"$test_root/tracked.out"
-[[ "$(command git -C "$fixture_repo" log -1 --format=%B)" == "docs: tracked only" ]] || fail_test "tracked message changed"
+zsh "$ship_script" --repo "$fixture_repo" --tracked --message "Update the tracked files" >"$test_root/tracked.out"
+[[ "$(command git -C "$fixture_repo" log -1 --format=%B)" == "Update the tracked files" ]] || fail_test "tracked message changed"
 [[ "$(command git -C "$fixture_repo" status --porcelain)" == "?? untracked.txt" ]] || fail_test "tracked mode included untracked file"
 pass "tracked mode leaves untracked files alone"
 
@@ -84,7 +95,7 @@ new_fixture paths
 command git -C "$fixture_repo" switch --quiet --create feat/paths
 print -- "one" >"$fixture_repo/one.txt"
 print -- "two" >"$fixture_repo/two.txt"
-zsh "$ship_script" --repo "$fixture_repo" --path one.txt --message "feat: one path" >"$test_root/paths.out"
+zsh "$ship_script" --repo "$fixture_repo" --path one.txt --message "Add the selected path" >"$test_root/paths.out"
 command git -C "$fixture_repo" cat-file -e HEAD:one.txt || fail_test "selected path missing from commit"
 if command git -C "$fixture_repo" cat-file -e HEAD:two.txt 2>/dev/null; then
   fail_test "unselected path was committed"
@@ -95,7 +106,7 @@ pass "path mode commits only selected paths"
 new_fixture sensitive-all
 command git -C "$fixture_repo" switch --quiet --create feat/sensitive-all
 print -- "secret" >"$fixture_repo/.env"
-assert_fails "sensitive all" zsh "$ship_script" --repo "$fixture_repo" --all --message "feat: unsafe"
+assert_fails "sensitive all" zsh "$ship_script" --repo "$fixture_repo" --all --message "Add the unsafe file"
 assert_contains "refusing sensitive staged path(s)" "$test_root/command.out"
 command git -C "$fixture_repo" diff --cached --quiet || fail_test "sensitive path remained staged"
 [[ "$(command git -C "$fixture_repo" status --porcelain)" == "?? .env" ]] || fail_test "sensitive working file was not preserved"
@@ -104,7 +115,7 @@ pass "rejects sensitive paths and restores a newly populated index"
 new_fixture safe-template
 command git -C "$fixture_repo" switch --quiet --create feat/safe-template
 print -- "TOKEN=replace-me" >"$fixture_repo/.env.example"
-zsh "$ship_script" --repo "$fixture_repo" --all --message "docs: add environment template" >"$test_root/safe-template.out"
+zsh "$ship_script" --repo "$fixture_repo" --all --message "Add the environment template" >"$test_root/safe-template.out"
 command git -C "$fixture_repo" cat-file -e HEAD:.env.example || fail_test "safe environment template was not committed"
 pass "allows a clearly marked environment template"
 
@@ -112,7 +123,7 @@ new_fixture sensitive-staged
 command git -C "$fixture_repo" switch --quiet --create feat/sensitive-staged
 print -- "secret" >"$fixture_repo/private.key"
 command git -C "$fixture_repo" add private.key
-assert_fails "sensitive staged" zsh "$ship_script" --repo "$fixture_repo" --staged --message "feat: unsafe"
+assert_fails "sensitive staged" zsh "$ship_script" --repo "$fixture_repo" --staged --message "Add the unsafe key"
 assert_contains "nothing was committed or pushed" "$test_root/command.out"
 [[ "$(command git -C "$fixture_repo" diff --cached --name-only)" == "private.key" ]] || fail_test "existing staged index was changed"
 pass "preserves an existing staged index on refusal"
@@ -122,7 +133,7 @@ command git -C "$fixture_repo" switch --quiet --create feat/busy-index
 print -- "staged" >"$fixture_repo/staged.txt"
 command git -C "$fixture_repo" add staged.txt
 print -- "change" >>"$fixture_repo/README.md"
-assert_fails "pre-populated index" zsh "$ship_script" --repo "$fixture_repo" --tracked --message "fix: mixed scope"
+assert_fails "pre-populated index" zsh "$ship_script" --repo "$fixture_repo" --tracked --message "Update the mixed scope"
 assert_contains "index already contains changes" "$test_root/command.out"
 [[ "$(command git -C "$fixture_repo" diff --cached --name-only)" == "staged.txt" ]] || fail_test "pre-existing index was changed"
 pass "rejects ambiguous staging over a populated index"

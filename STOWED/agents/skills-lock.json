@@ -85,6 +85,18 @@
       "skillPath": "skill/opentui/SKILL.md",
       "computedHash": "ccd85cd91952b9a711aa88d9ce6f01862e3cdc8136ac580ef830067cb5d9bd3f"
     },
+    "pr-writing": {
+      "source": "tjcages/skills",
+      "sourceType": "github",
+      "skillPath": "pr-writing/skills/pr-writing/SKILL.md",
+      "computedHash": "81d549275a8dc89fbca4a6f527e0a511910af13c947796bd04ebe9dee13e59ec"
+    },
+    "progress-check": {
+      "source": "tjcages/skills",
+      "sourceType": "github",
+      "skillPath": "progress-check/skills/progress-check/SKILL.md",
+      "computedHash": "c57216dd8303e5e54c446012366190694b3cf6b5417d7579cf3b69467bd88e89"
+    },
     "prototype": {
       "source": "mattpocock/skills",
       "sourceType": "github",
