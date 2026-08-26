@@ -22,14 +22,14 @@ Begin delegation only after the architecture and file-ownership map are clear.
 
 Use this balanced routing policy unless the user supplies another policy:
 
-- Keep the active lead on the session-selected model. Prefer `gpt-5.6-sol` with `xhigh` reasoning for the lead session.
+- Keep the active lead on the session-selected model. Prefer `gpt-5.6-sol` with `xhigh` reasoning for the lead session. For a new CLI lead mission, use `codex-lead`; it selects the `deep` profile. In Codex Desktop or an IDE, select Sol/XHigh before starting a consequential mission.
 - Assign security, networking, concurrency, data integrity, game rules, migrations, architecture, and difficult debugging to `gpt-5.6-sol` with `xhigh` reasoning.
 - Assign bounded UI implementation, test infrastructure, documentation, routine refactors, and other lower-risk work to `gpt-5.6-terra` with `high` reasoning.
 - Raise routine work to the critical tier when a mistake could expose data, weaken an authorization boundary, corrupt state, or invalidate recovery.
 
-The skill cannot switch the active lead model. When spawning a model override, use a fresh or bounded context fork and include all task-local context in the brief. Inherit the lead model only when inheritance is the intentional routing choice.
+The skill cannot switch the active lead model in place. If it is invoked from another model or effort, continue for routine missions; before consequential architecture, security, data-integrity, migration, or recovery work begins, recommend relaunching with `codex-lead` or selecting Sol/XHigh. When spawning a model override, use a fresh or bounded context fork and include all task-local context in the brief. Inherit the lead model only when inheritance is the intentional routing choice.
 
-Codex configuration profiles are optional launch conveniences for the lead session. Spawned agents receive their model and reasoning settings in the delegation call, so profiles are not required for this routing policy.
+Codex configuration profiles are launch conveniences for the lead session, not authority changes. Spawned agents receive their model and reasoning settings in the delegation call, so the launcher's profile does not replace explicit worker routing.
 
 ## Design the delegation map
 

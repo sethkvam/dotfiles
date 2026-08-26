@@ -1,16 +1,30 @@
 # Codex model profiles
 
-Codex uses Terra/Medium by default. Named CLI profiles make stronger or cheaper
-model choices explicit without changing approvals, sandboxing, hooks, plugins,
-network policy, or any other authority setting.
+The recommended everyday base is Terra/Medium. Named CLI profiles make stronger
+or cheaper model choices explicit without changing approvals, sandboxing,
+hooks, plugins, network policy, or any other authority setting.
 
 | Invocation | Model and effort | Use when |
 | --- | --- | --- |
 | `codex` | Terra / Medium | Everyday questions, small changes, and routine repository work |
 | `codex --profile quick` | Luna / Low | Mechanical, reversible work with deterministic validation |
 | `codex --profile build` | Terra / High | Substantive implementation with settled architecture and clear acceptance |
-| `codex --profile deep` | Sol / XHigh | Ambiguous diagnosis, architecture, migrations, security, privacy, or expensive failure |
+| `codex-lead` or `codex --profile deep` | Sol / XHigh | Ambiguous diagnosis, architecture, migrations, security, privacy, or expensive failure |
 | `codex --profile ultra` | Sol / Ultra | Lead-owned work with substantial independent workstreams |
+
+## Base default
+
+Set the base model in the tracked Stow source at
+`STOWED/agents/.codex/config.toml`:
+
+```toml
+model = "gpt-5.6-terra"
+model_reasoning_effort = "medium"
+```
+
+The installed `~/.codex/config.toml` is a symlink to that file. The base applies
+when a new task starts without an explicit profile or model selection; it does
+not rewrite an already-running session or the named profile files.
 
 Use Max only as an intentional one-off override for a critical review or
 cutover. It is deliberately not a named profile:
@@ -40,6 +54,11 @@ uses the base model by default; choose another model and effort in the thread
 controls when needed. Scheduled tasks keep their own explicit model and effort
 and must not depend on the interactive default.
 
+The `codex-lead` command is the canonical CLI entry point for a lead-developer
+mission. It is a thin launcher for `codex --profile deep`: it starts Sol/XHigh
+but does not grant additional authority or invoke a skill automatically. Invoke
+`lead-dev-orchestrator` when the mission actually needs multi-agent delivery.
+
 The issue-workbench TUI always launches `deep` because a dispatch can implement,
 publish, and open a draft pull request after its isolation and eligibility
 gates. It still uses normal interactive approvals and never gains merge
@@ -59,6 +78,7 @@ codex --profile quick debug prompt-input "configuration smoke" >/dev/null
 codex --profile build debug prompt-input "configuration smoke" >/dev/null
 codex --profile deep debug prompt-input "configuration smoke" >/dev/null
 codex --profile ultra debug prompt-input "configuration smoke" >/dev/null
+codex-lead debug prompt-input "configuration smoke" >/dev/null
 git diff --check
 ```
 
