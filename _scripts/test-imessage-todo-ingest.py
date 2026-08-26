@@ -10,6 +10,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
 import sqlite3
 import stat
 import sys
@@ -283,6 +284,21 @@ def linear_team_response(
 
 
 class IMessageTodoImporterTest(unittest.TestCase):
+    def test_no_arguments_default_to_review(self) -> None:
+        paths = object()
+        with mock.patch.object(
+            imessage_todo.Paths, "from_environment", return_value=paths
+        ), mock.patch.object(
+            imessage_todo, "run_review", return_value=17
+        ) as run_review:
+            result = imessage_todo.main([])
+
+        self.assertEqual(result, 17)
+        args, actual_paths = run_review.call_args.args
+        self.assertEqual(args.command, "review")
+        self.assertFalse(args.dry_run)
+        self.assertIs(actual_paths, paths)
+
     def test_setup_uses_fixed_two_calendar_month_window_and_multiple_chats(self) -> None:
         class SetupFzf:
             def select_conversations(self, conversations: object) -> tuple[int, ...]:
@@ -719,17 +735,186 @@ class IMessageTodoImporterTest(unittest.TestCase):
                 return SimpleNamespace(returncode=130, stdout="", stderr="")
 
         fzf = InspectingFzf()
-        self.assertIsNone(fzf.choose_action([candidate], {}))
+        with mock.patch.dict(imessage_todo.os.environ, {}, clear=True):
+            self.assertIsNone(fzf.choose_action([candidate], {}))
 
         self.assertIn("--height=80%", fzf.arguments)
         self.assertIn("--border=rounded", fzf.arguments)
         self.assertIn("--gutter= ", fzf.arguments)
         self.assertIn("--expect=enter,ctrl-x,ctrl-p", fzf.arguments)
+        self.assertIn("--ansi", fzf.arguments)
+        self.assertIn("--color=fg+:-1", fzf.arguments)
         self.assertTrue(any("Ctrl-P pending" in item for item in fzf.arguments))
         self.assertFalse(any("private picker text" in item for item in fzf.arguments))
         self.assertIn("private picker text", fzf.lines[0])
+        self.assertIn("\x1b[1;36mPENDING", fzf.lines[0])
         with mock.patch.dict(imessage_todo.os.environ, {"NO_COLOR": "1"}):
-            self.assertIn("--no-color", fzf._surface_options())
+            no_color_fzf = InspectingFzf()
+            self.assertIsNone(no_color_fzf.choose_action([candidate], {}))
+        self.assertIn("--no-color", no_color_fzf.arguments)
+        self.assertNotIn("--ansi", no_color_fzf.arguments)
+        self.assertIn("PENDING", no_color_fzf.lines[0])
+        self.assertNotIn("\x1b", no_color_fzf.lines[0])
+
+    def test_picker_restores_most_recent_selected_row_without_private_arguments(self) -> None:
+        candidates = [
+            one_candidate("first private row", row_id=1),
+            one_candidate("second private row", row_id=2),
+        ]
+
+        class ScriptedFzf(imessage_todo.FzfClient):
+            def __init__(self) -> None:
+                super().__init__(executable="fzf")
+                self.calls: list[tuple[list[str], list[str]]] = []
+
+            def _run(self, arguments: object, lines: object) -> SimpleNamespace:
+                self.calls.append((list(arguments), list(lines)))
+                if len(self.calls) == 1:
+                    selected = candidates[1].candidate_id
+                    return SimpleNamespace(
+                        returncode=0,
+                        stdout=f"enter\n{selected}\tselected row\n",
+                        stderr="",
+                    )
+                return SimpleNamespace(returncode=130, stdout="", stderr="")
+
+        fzf = ScriptedFzf()
+        self.assertEqual(
+            fzf.choose_action(candidates, {}),
+            ("enter", [candidates[1].candidate_id]),
+        )
+        self.assertIsNone(fzf.choose_action(candidates, {}))
+
+        second_arguments = fzf.calls[1][0]
+        self.assertIn("--sync", second_arguments)
+        self.assertIn("--bind=start:pos(2)", second_arguments)
+        joined_arguments = " ".join(second_arguments)
+        self.assertNotIn(candidates[1].candidate_id, joined_arguments)
+        self.assertNotIn("second private row", joined_arguments)
+
+    def test_x_post_preview_is_bounded_sanitized_and_unauthenticated(self) -> None:
+        class Headers:
+            @staticmethod
+            def get_content_type() -> str:
+                return "application/json"
+
+        class Response:
+            headers = Headers()
+
+            def __enter__(self) -> "Response":
+                return self
+
+            def __exit__(self, *ignored: object) -> None:
+                return None
+
+            @staticmethod
+            def read(ignored_limit: int) -> bytes:
+                del ignored_limit
+                return json.dumps(
+                    {
+                        "url": "https://twitter.com/example/status/12345",
+                        "html": (
+                            '<blockquote class="twitter-tweet"><p>Hello '
+                            '<a href="https://x.com/example">@example</a>!'
+                            "</p>&mdash; Example (@example)</blockquote>"
+                        )
+                    }
+                ).encode("utf-8")
+
+        class Opener:
+            def __init__(self) -> None:
+                self.calls: list[tuple[object, int]] = []
+
+            def open(self, request: object, *, timeout: int) -> Response:
+                self.calls.append((request, timeout))
+                return Response()
+
+        opener = Opener()
+        client = imessage_todo.LinkPreviewClient(opener)
+        output = client.render(
+            "https://twitter.com/example/status/12345?tracking=private"
+        )
+
+        self.assertIn("Hello @example!", output)
+        self.assertIn("Example (@example)", output)
+        self.assertIn("https://x.com/example/status/12345", output)
+        request, timeout = opener.calls[0]
+        self.assertEqual(timeout, 5)
+        self.assertNotIn("tracking", request.full_url)
+        self.assertTrue(request.full_url.startswith(imessage_todo.X_OEMBED_ENDPOINT))
+        self.assertIsNone(request.get_header("Authorization"))
+
+    def test_x_post_url_canonicalization_rejects_unsafe_or_non_post_urls(self) -> None:
+        self.assertEqual(
+            imessage_todo.canonical_x_post_url(
+                "https://www.twitter.com/Example/status/12345/photo/1?source=share"
+            ),
+            "https://x.com/Example/status/12345",
+        )
+        rejected = (
+            "http://x.com/example/status/12345",
+            "https://x.com.evil.test/example/status/12345",
+            "https://user@x.com/example/status/12345",
+            "https://x.com:444/example/status/12345",
+            "https://x.com/i/web/status/12345",
+            "https://x.com/example/status/12345678901234567890",
+            "https://x.com/example",
+        )
+        for value in rejected:
+            with self.subTest(value=value):
+                self.assertIsNone(imessage_todo.canonical_x_post_url(value))
+
+    def test_non_x_link_preview_never_opens_the_network(self) -> None:
+        opener = mock.Mock()
+        output = imessage_todo.LinkPreviewClient(opener).render(
+            "https://example.test/private/path"
+        )
+
+        self.assertIn("not fetched", output)
+        opener.open.assert_not_called()
+
+    def test_picker_link_preview_uses_only_ephemeral_manifest_in_arguments(self) -> None:
+        candidate = one_candidate(
+            "private note https://twitter.com/example/status/12345?tracking=private"
+        )
+
+        class InspectingFzf(imessage_todo.FzfClient):
+            def __init__(self) -> None:
+                super().__init__(executable="fzf")
+                self.arguments: list[str] = []
+
+            def _run(self, arguments: object, lines: object) -> SimpleNamespace:
+                del lines
+                self.arguments = list(arguments)
+                preview = next(
+                    item for item in self.arguments if item.startswith("--preview=")
+                )
+                command = shlex.split(preview.removeprefix("--preview="))
+                manifest = Path(command[-2])
+                self.assertTrue(manifest.exists())
+                self.assertEqual(stat.S_IMODE(manifest.stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(manifest.parent.stat().st_mode), 0o700)
+                manifest_text = manifest.read_text(encoding="utf-8")
+                if "private note" in manifest_text or "tracking" in manifest_text:
+                    raise AssertionError("private row content reached preview manifest")
+                if "https://x.com/example/status/12345" not in manifest_text:
+                    raise AssertionError("canonical X Post URL is missing")
+                return SimpleNamespace(returncode=130, stdout="", stderr="")
+
+            def assertTrue(self, value: object) -> None:
+                if not value:
+                    raise AssertionError("expected true")
+
+            def assertEqual(self, actual: object, expected: object) -> None:
+                if actual != expected:
+                    raise AssertionError(f"{actual!r} != {expected!r}")
+
+        fzf = InspectingFzf()
+        self.assertIsNone(fzf.choose_action([candidate], {}))
+        joined = " ".join(fzf.arguments)
+        self.assertIn("__preview", joined)
+        self.assertNotIn(candidate.url, joined)
+        self.assertNotIn("private note", joined)
 
     def test_review_picker_can_revise_staged_actions_and_leave_pending(self) -> None:
         candidates = [

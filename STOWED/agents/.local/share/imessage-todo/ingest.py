@@ -15,16 +15,19 @@ import datetime as dt
 import enum
 import fcntl
 import hashlib
+import html.parser
 import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import sqlite3
 import stat
 import subprocess
 import sys
 import tempfile
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -38,6 +41,15 @@ STATE_SCHEMA_VERSION = 2
 DEFAULT_REPOSITORY = "sethkvam/todo"
 LINEAR_API_ENDPOINT = "https://api.linear.app/graphql"
 LINEAR_API_KEY_ENV = "LINEAR_API_KEY"
+X_OEMBED_ENDPOINT = "https://publish.x.com/oembed"
+X_POST_HOSTS = frozenset(
+    {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}
+)
+X_POST_PATH_RE = re.compile(
+    r"^/([A-Za-z0-9_]{1,15})/status/([0-9]{1,19})"
+    r"(?:/(?:photo|video)/[1-4])?/?$"
+)
+PREVIEW_RESPONSE_LIMIT = 64 * 1024
 WORKFLOW_LABELS = ("inbox", "explore", "implement")
 SUPPLEMENTAL_LABELS = ("work-related", "shopping-action", "non-tech")
 ALLOWED_LABELS = WORKFLOW_LABELS + SUPPLEMENTAL_LABELS
@@ -52,6 +64,12 @@ PREFIX_RE = re.compile(
 URL_RE = re.compile(r"https?://[^\s<>\"'\x00-\x1f\x7f]+", re.IGNORECASE)
 TRAILING_URL_PUNCTUATION = ".,;:!?)]}"
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]+")
+ANSI_RESET = "\x1b[0m"
+STATE_STYLES = {
+    "pending": "\x1b[1;36m",
+    "create": "\x1b[1;32m",
+    "dismiss": "\x1b[1;31m",
+}
 
 
 class IngestionError(RuntimeError):
@@ -950,9 +968,17 @@ def sanitize_preview(value: str, limit: int = 140) -> str:
     return shortened.rstrip() + "…"
 
 
-def candidate_display(candidate: Candidate, staged_action: str | None = None) -> str:
+def candidate_display(
+    candidate: Candidate,
+    staged_action: str | None = None,
+    *,
+    use_color: bool = False,
+) -> str:
     timestamp = candidate.sent_at.astimezone().strftime("%Y-%m-%d %H:%M")
     status = staged_action or "pending"
+    status_text = f"{status.upper():<7}"
+    if use_color:
+        status_text = f"{STATE_STYLES[status]}{status_text}{ANSI_RESET}"
     flag = "retry" if candidate.saved_approved else ""
     if candidate.existing_source_issue:
         flag = "source"
@@ -968,9 +994,163 @@ def candidate_display(candidate: Candidate, staged_action: str | None = None) ->
     if candidate.occurrence_count > 1:
         kind = f"{kind} x{candidate.occurrence_count}"
     return (
-        f"{status:<7} {flag:<6} {labels:<9} {timestamp}  {kind:<7} "
+        f"{status_text} {flag:<6} {labels:<9} {timestamp}  {kind:<7} "
         f"{sanitize_preview(content)}"
     )
+
+
+def canonical_x_post_url(value: str) -> str | None:
+    try:
+        parsed = urllib.parse.urlsplit(value)
+    except ValueError:
+        return None
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or host not in X_POST_HOSTS:
+        return None
+    try:
+        has_authority_extras = bool(
+            parsed.username or parsed.password or parsed.port is not None
+        )
+    except ValueError:
+        return None
+    if has_authority_extras:
+        return None
+    match = X_POST_PATH_RE.fullmatch(parsed.path)
+    if match is None:
+        return None
+    username, post_id = match.groups()
+    return f"https://x.com/{username}/status/{post_id}"
+
+
+def sanitize_link_preview(value: str, limit: int = 2000) -> str:
+    cleaned = "".join(
+        character
+        for character in value
+        if unicodedata.category(character) not in {"Cc", "Cf", "Cs"}
+    )
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if len(cleaned) <= limit:
+        return cleaned
+    shortened = cleaned[: limit - 1].rsplit(" ", 1)[0] or cleaned[: limit - 1]
+    return shortened.rstrip() + "…"
+
+
+class _BlockquoteTextParser(html.parser.HTMLParser):
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self._depth = 0
+        self.parts: list[str] = []
+
+    def handle_starttag(
+        self, tag: str, attrs: list[tuple[str, str | None]]
+    ) -> None:
+        del attrs
+        if tag.lower() == "blockquote" and self._depth == 0:
+            self._depth = 1
+        elif self._depth:
+            self._depth += 1
+
+    def handle_endtag(self, tag: str) -> None:
+        del tag
+        if self._depth:
+            self._depth -= 1
+
+    def handle_data(self, data: str) -> None:
+        if self._depth:
+            self.parts.append(data)
+
+    @property
+    def text(self) -> str:
+        return re.sub(r"\s+", " ", "".join(self.parts)).strip()
+
+
+class _RejectPreviewRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        request: urllib.request.Request,
+        file_pointer: Any,
+        code: int,
+        message: str,
+        headers: Any,
+        new_url: str,
+    ) -> None:
+        del request, file_pointer, code, message, headers, new_url
+        return None
+
+
+class LinkPreviewClient:
+    def __init__(self, opener: Any | None = None) -> None:
+        self._opener = opener or urllib.request.build_opener(
+            urllib.request.ProxyHandler({}), _RejectPreviewRedirects()
+        )
+
+    def render(self, value: str) -> str:
+        post_url = canonical_x_post_url(value)
+        if post_url is None:
+            return (
+                "Link preview not fetched\n\n"
+                "Only public x.com and twitter.com post URLs are previewed."
+            )
+        query = urllib.parse.urlencode(
+            {
+                "url": post_url,
+                "omit_script": "true",
+                "hide_thread": "true",
+                "hide_media": "true",
+                "dnt": "true",
+            }
+        )
+        request = urllib.request.Request(
+            f"{X_OEMBED_ENDPOINT}?{query}",
+            headers={
+                "Accept": "application/json",
+                "User-Agent": "imessage-todo/1 link-preview",
+            },
+            method="GET",
+        )
+        try:
+            with self._opener.open(request, timeout=5) as response:
+                if getattr(response, "status", 200) != 200:
+                    raise ValueError("unexpected preview response status")
+                content_type = response.headers.get_content_type()
+                if content_type != "application/json":
+                    raise ValueError("unexpected preview response type")
+                raw = response.read(PREVIEW_RESPONSE_LIMIT + 1)
+                if len(raw) > PREVIEW_RESPONSE_LIMIT:
+                    raise ValueError("preview response is too large")
+            payload = json.loads(raw.decode("utf-8"))
+            returned_url = (
+                canonical_x_post_url(str(payload.get("url", "")))
+                if isinstance(payload, dict)
+                else None
+            )
+            if (
+                not isinstance(payload, dict)
+                or not isinstance(payload.get("html"), str)
+                or returned_url is None
+                or returned_url.rsplit("/", 1)[-1] != post_url.rsplit("/", 1)[-1]
+            ):
+                raise ValueError("preview response is missing embed markup")
+            parser = _BlockquoteTextParser()
+            parser.feed(payload["html"])
+            body = parser.text
+            if not body:
+                raise ValueError("preview response has no visible post text")
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            UnicodeError,
+            json.JSONDecodeError,
+            ValueError,
+        ):
+            return (
+                "X post preview unavailable\n\n"
+                "The post may be private, deleted, or temporarily unavailable.\n\n"
+                f"{post_url}"
+            )
+        return f"X post\n\n{sanitize_link_preview(body)}\n\n{post_url}"
 
 
 def _require_executable(name: str) -> str:
@@ -989,6 +1169,7 @@ def _child_environment() -> dict[str, str]:
 class FzfClient:
     def __init__(self, executable: str | None = None) -> None:
         self.executable = executable or _require_executable("fzf")
+        self._restore_candidate_id: str | None = None
 
     def _run(self, arguments: Sequence[str], lines: Sequence[str]) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -1015,7 +1196,56 @@ class FzfClient:
         ]
         if "NO_COLOR" in os.environ:
             options.append("--no-color")
+        else:
+            options.extend(("--ansi", "--color=fg+:-1"))
         return options
+
+    @contextlib.contextmanager
+    def _preview_options(
+        self, candidates: Sequence[Candidate]
+    ) -> Iterator[list[str]]:
+        link_candidates = [
+            item
+            for item in candidates
+            if item.kind is CandidateKind.LINK and item.url is not None
+        ]
+        if not link_candidates:
+            yield []
+            return
+        candidate_urls = {
+            item.candidate_id: canonical
+            for item in link_candidates
+            if (canonical := canonical_x_post_url(item.url or "")) is not None
+        }
+        external_ids = [
+            item.candidate_id
+            for item in link_candidates
+            if canonical_x_post_url(item.url or "") is None
+        ]
+        with tempfile.TemporaryDirectory(prefix="imessage-todo-preview-") as directory:
+            manifest = Path(directory) / "links.json"
+            write_json_atomic(
+                manifest,
+                {
+                    "version": 1,
+                    "candidate_urls": candidate_urls,
+                    "external_ids": external_ids,
+                },
+            )
+            command = shlex.join(
+                [
+                    sys.executable,
+                    str(Path(__file__).resolve()),
+                    "__preview",
+                    str(manifest),
+                    "{1}",
+                ]
+            )
+            yield [
+                f"--preview={command}",
+                "--preview-window=down,40%,wrap",
+                "--preview-label=Link preview",
+            ]
 
     def select_conversations(
         self, conversations: Sequence[SourceConversation]
@@ -1067,26 +1297,43 @@ class FzfClient:
         candidates: Sequence[Candidate],
         staged_actions: Mapping[str, str],
     ) -> tuple[str, list[str]] | None:
+        use_color = "NO_COLOR" not in os.environ
         lines = [
             f"{item.candidate_id}\t"
-            f"{candidate_display(item, staged_actions.get(item.candidate_id))}"
+            f"{candidate_display(item, staged_actions.get(item.candidate_id), use_color=use_color)}"
             for item in candidates
         ]
-        pending_count = len(candidates) - len(staged_actions)
-        result = self._run(
-            [
-                *self._surface_options(),
-                "--multi",
-                "--delimiter=\t",
-                "--with-nth=2..",
-                "--expect=enter,ctrl-x,ctrl-p",
-                f"--prompt=Filter {pending_count} pending > ",
-                "--header=Tab toggle  Enter create  Ctrl-X dismiss  "
-                "Ctrl-P pending  Esc summary\n"
-                "STATE   FLAG   LABEL     DATE              TYPE    ITEM",
-            ],
-            lines,
+        restore_position = next(
+            (
+                index
+                for index, item in enumerate(candidates, start=1)
+                if item.candidate_id == self._restore_candidate_id
+            ),
+            None,
         )
+        restore_options = (
+            ["--sync", f"--bind=start:pos({restore_position})"]
+            if restore_position is not None
+            else []
+        )
+        pending_count = len(candidates) - len(staged_actions)
+        with self._preview_options(candidates) as preview_options:
+            result = self._run(
+                [
+                    *self._surface_options(),
+                    *restore_options,
+                    *preview_options,
+                    "--multi",
+                    "--delimiter=\t",
+                    "--with-nth=2..",
+                    "--expect=enter,ctrl-x,ctrl-p",
+                    f"--prompt=Filter {pending_count} pending > ",
+                    "--header=Tab toggle  Enter create  Ctrl-X dismiss  "
+                    "Ctrl-P pending  Esc summary\n"
+                    "STATE   FLAG   LABEL     DATE              TYPE    ITEM",
+                ],
+                lines,
+            )
         if result.returncode in {1, 130}:
             return None
         if result.returncode != 0:
@@ -1101,6 +1348,7 @@ class FzfClient:
         selected = [line.split("\t", 1)[0] for line in output if line]
         if not selected:
             return None
+        self._restore_candidate_id = selected[-1]
         return action, selected
 
 
@@ -2289,8 +2537,48 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def run_preview_helper(
+    manifest: Path,
+    candidate_id: str,
+    *,
+    preview_client: LinkPreviewClient | None = None,
+) -> int:
+    try:
+        if not _safe_permissions(manifest):
+            raise ValueError("unsafe preview manifest permissions")
+        payload = json.loads(manifest.read_text(encoding="utf-8"))
+        candidate_urls = payload.get("candidate_urls")
+        external_ids = payload.get("external_ids")
+        if (
+            payload.get("version") != 1
+            or not isinstance(candidate_urls, dict)
+            or not isinstance(external_ids, list)
+        ):
+            raise ValueError("invalid preview manifest")
+        value = candidate_urls.get(candidate_id)
+        if not isinstance(value, str):
+            if candidate_id in external_ids:
+                print("External preview disabled for this host.\n\nURL and local note only.")
+            else:
+                print("No link on this item.")
+            return 0
+    except (OSError, UnicodeError, json.JSONDecodeError, ValueError, AttributeError):
+        print("Link preview unavailable.")
+        return 0
+    print((preview_client or LinkPreviewClient()).render(value))
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    effective_argv = list(sys.argv[1:] if argv is None else argv)
+    if effective_argv[:1] == ["__preview"]:
+        if len(effective_argv) != 3:
+            print("Link preview unavailable.")
+            return 0
+        return run_preview_helper(Path(effective_argv[1]), effective_argv[2])
+    if not effective_argv:
+        effective_argv = ["review"]
+    args = build_parser().parse_args(effective_argv)
     paths = Paths.from_environment()
     try:
         if args.command == "setup":

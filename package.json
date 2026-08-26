@@ -1,4 +1,6 @@
 {
+  "name": "dotfiles-tools",
+  "private": true,
   "dependencies": {
     "@opentui/core": "^0.5.8"
   }

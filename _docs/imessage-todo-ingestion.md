@@ -132,11 +132,25 @@ In the review picker:
   be revised without canceling the batch.
 - `Esc` opens the final summary.
 
+Running `imessage-todo` with no arguments starts this same review flow. After an
+action, the next picker view restores the most recently selected row instead of
+jumping to the top.
+
 The picker keeps every candidate visible and shows its current state. Its
 filter matches the local, sanitized row text; message content is sent to `fzf`
-over standard input rather than command-line arguments. The bounded layout
-uses terminal-default colors and text labels so it remains readable in light
-or dark terminals, with color disabled, and over SSH.
+over standard input rather than command-line arguments. Pending is cyan, Create
+is green, and Dismiss is red while their uppercase text labels remain the
+primary distinction. Setting `NO_COLOR` disables both embedded ANSI styling and
+the picker palette while preserving those text labels.
+
+When the inventory contains links, the lower preview pane recognizes public
+`x.com` and `twitter.com` Post URLs and requests their visible Post text and
+attribution from X's unauthenticated `https://publish.x.com/oembed` endpoint.
+Only the canonical public Post URL is sent; the local note, Messages identifiers,
+destination credentials, cookies, and environment proxies are not. Redirects
+and non-X hosts are never followed. Preview timeouts, private/deleted Posts, and
+unsupported responses show a non-fatal fallback while the URL and local note
+remain reviewable.
 
 The summary reports Create, Dismiss, and Pending counts, then shows every
 staged Create and Dismiss. Each Create keeps one
@@ -180,7 +194,9 @@ For a selected link, the issue receives only that URL, its non-URL note,
 timestamp, and a hashed source marker. Other links in that message and
 conversation identifiers remain local. A whole-message capture exports only
 its prefix-stripped text, timestamp, and marker. Titles are generated locally;
-the tool never fetches a webpage for metadata.
+X preview text is never added to the issue or durable local state. The public
+Post URL exists only in a mode-0600 manifest inside a temporary mode-0700
+directory while that picker view is open, then is removed.
 
 Source text is always reread from Messages. If an Approved retry later cannot
 be read or was deleted, the tool reports it as unavailable rather than
@@ -246,5 +262,6 @@ review and inspect the final summary before another live batch.
 - Attachments, reactions, unreadable edits, and unsupported encoded payloads
   are reported rather than imported. V1 reports counts only; a richer payload
   decoder is a later decision if measured evidence justifies it.
-- There is no background job, browser metadata fetch, attachment import,
-  native app, or Codex hook that writes issues.
+- There is no background job, generic browser metadata fetch, attachment import,
+  native app, or Codex hook that writes issues. Link previews are deliberately
+  limited to recognized public X Post URLs and are not retained.

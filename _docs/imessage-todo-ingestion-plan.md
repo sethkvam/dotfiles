@@ -31,8 +31,10 @@ inbox; promotion from Linear to a repository issue is manual, with no automatic
 GitHub-Linear synchronization.
 
 Version 1 does not add a background job, local web server, native Mac app,
-write-enforcing Codex hook, webpage metadata fetcher, attachment importer, or
-second copy of message content.
+write-enforcing Codex hook, generic webpage metadata fetcher, attachment
+importer, or second copy of message content. The picker may make a bounded,
+best-effort request to X's public oEmbed endpoint for a recognized public Post
+URL; arbitrary links are never fetched.
 
 ## Candidate Model
 
@@ -68,10 +70,20 @@ imessage-todo setup
 imessage-todo review
 ```
 
-`setup` uses `fzf` multi-select to choose exact source conversations. `review`
-shows candidates newest first with a sanitized local preview. Raw message text
-is never interpolated into shell commands; subprocesses receive opaque candidate
-identifiers and data through standard input or mode-0600 temporary files.
+Running `imessage-todo` without arguments is equivalent to
+`imessage-todo review`. `setup` uses `fzf` multi-select to choose exact source
+conversations. `review` shows candidates newest first with sanitized local row
+text. Raw message text is never interpolated into shell commands; subprocesses
+receive opaque candidate identifiers and data through standard input or
+mode-0600 temporary files.
+
+The picker restores the most recently selected row after staging an action and
+uses text plus color for Pending, Create, and Dismiss. With `NO_COLOR` set, the
+same uppercase text states remain and no ANSI styling is emitted. A link preview
+pane fetches the visible body and attribution for recognized public X Post URLs
+from `https://publish.x.com/oembed`; it sends only the canonical public Post URL,
+uses no authentication or cookies, rejects redirects, and treats every failure
+as non-fatal. Other hosts are displayed but never requested.
 
 Review is a loop with three outcomes:
 
@@ -109,8 +121,8 @@ Other URLs in the same message, chat identifiers, phone numbers, Apple Account
 addresses, attachments, reactions, and surrounding messages remain local.
 
 When note text is available, it supplies the issue title. Otherwise the title is
-generated locally as `Read: domain/path`. The importer does not request the URL
-or fetch webpage metadata.
+generated locally as `Read: domain/path`. Preview content is never used in the
+issue draft or retained in local state.
 
 A whole-message candidate exports its prefix-stripped text, source timestamp,
 and hashed source marker. Titles are derived locally from the first meaningful
