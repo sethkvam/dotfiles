@@ -1,2 +1,1 @@
-@mermaid-js/mermaid-cli
 corepack

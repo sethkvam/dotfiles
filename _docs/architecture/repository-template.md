@@ -95,7 +95,8 @@ table, and explicit uncertainty labels. Do not change code or configuration.
 If this template is being used from the dotfiles repository, copy
 `_scripts/validate-mermaid.sh` into the target repository and pass the diagram
 path to it. The script fails with installation guidance when Mermaid CLI is not
-available and downloads nothing unless `MERMAID_USE_NPX=1` is set explicitly.
+available and never downloads a transient renderer. In the dotfiles repository,
+restore the tracked global Bun tools with `_scripts/bun-global-install.sh`.
 Mermaid CLI also needs Chrome or Chromium; the validator reuses common local
 browser installations and honors an explicit `PUPPETEER_EXECUTABLE_PATH`.
 

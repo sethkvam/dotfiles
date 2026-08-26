@@ -15,8 +15,9 @@
   those relationships unchanged.
 - Validate changes with
   `bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md`.
-  If `mmdc` is unavailable, report that clearly; use the validator's explicit
-  npx opt-in only when downloading a transient renderer is acceptable.
+  If `mmdc` is unavailable, restore the tracked global Bun packages with
+  `bash _scripts/bun-global-install.sh` when package installation is authorized;
+  otherwise report the missing renderer clearly.
 - Keep diagram refresh manual. Add hooks or CI regeneration only when explicitly
   requested and after checking the current Codex and Mermaid schemas.
 

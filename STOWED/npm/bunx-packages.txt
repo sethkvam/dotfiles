@@ -1,0 +1,5 @@
+# Exact packages used on demand through bunx. This is an invocation manifest,
+# not a list of globally installed packages.
+@playwright/cli@0.1.18
+skills@1.5.22
+xcodebuildmcp@2.6.2

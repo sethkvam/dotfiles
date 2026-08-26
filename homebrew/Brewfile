@@ -60,8 +60,6 @@ brew "trash"
 brew "tree"
 # Fast Python package and project manager
 brew "uv"
-# JavaScript package manager
-brew "yarn"
 # Find security issues in GitHub Actions setups
 brew "zizmor"
 # Fish shell like syntax highlighting for zsh
@@ -93,5 +91,4 @@ vscode "ms-vscode.cpptools-themes"
 vscode "ms-vscode.makefile-tools"
 uv "blender-mcp-server", with: ["mcp==1.29.0"], source: "git+https://github.com/djeada/blender-mcp-server.git@7eed33edf4aca2ab0ca84a6da27321f89f68b504"
 uv "ipython"
-npm "@mermaid-js/mermaid-cli"
 npm "corepack"

@@ -1,7 +1,7 @@
 Run it from the existing Stow package, not the dotfiles repo root:
     cd ~/.dotfiles/STOWED/agents
 
-    npx skills@1.5.21 add mattpocock/skills \
+    bunx skills@1.5.22 add mattpocock/skills \
     --agent codex \
     --copy
     
@@ -20,7 +20,7 @@ Commit both the skill directories and `STOWED/agents/skills-lock.json`. The file
 
 For future updates:
     cd ~/.dotfiles/STOWED/agents
-    npx skills@1.5.21 update -p
+    bunx skills@1.5.22 update -p
     git -C ~/.dotfiles diff
 
 Avoid -g for this workflow: global installation writes directly into your home directory instead of first putting the source files under Git. The CLI’s default project location for Codex is .agents/skills, while -g uses ~/.codex/skills. Skills CLI documentation

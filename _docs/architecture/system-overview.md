@@ -41,7 +41,7 @@ flowchart TD
         %% source[brewManifest]: homebrew/Brewfile
         brewManifest["homebrew/Brewfile"]
 
-        %% source[toolManifests]: STOWED/mise/.config/mise/config.toml, STOWED/npm/global-packages.txt, STOWED/npm/bun-global-packages.txt, STOWED/npm/npx-packages.txt
+        %% source[toolManifests]: STOWED/mise/.config/mise/config.toml, STOWED/npm/global-packages.txt, STOWED/npm/bun-global-packages.txt, STOWED/npm/bunx-packages.txt
         toolManifests["Runtime and JavaScript tool manifests"]
 
         %% source[bunGlobalInstaller]: _scripts/bun-global-install.sh, STOWED/npm/bun-global-packages.txt
@@ -81,7 +81,7 @@ flowchart TD
     subgraph consumers["Provisioning and validation tools"]
         direction TB
         gnuStow["GNU Stow"]
-        packageManagers["Homebrew, mise, Bun, npm, npx, and uv"]
+        packageManagers["Homebrew, mise, Bun, npm, bunx, and uv"]
         codexWorktree["Codex managed worktree"]
         macosDefaultsCli["macOS defaults CLI"]
         via["VIA keyboard configurator"]
@@ -230,14 +230,13 @@ Validate locally with:
 bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md
 ```
 
-The validator uses an installed `mmdc` by default and reuses a supported local
-Chrome, Chromium, or Edge binary when it can find one. To explicitly allow a
-one-time npx download of the Mermaid CLI version pinned in
-`STOWED/npm/npx-packages.txt`, run:
+The validator uses the globally installed `mmdc` from
+`STOWED/npm/bun-global-packages.txt` and reuses a supported local Chrome,
+Chromium, or Edge binary when it can find one. Restore all tracked global Bun
+tools with:
 
 ```bash
-MERMAID_USE_NPX=1 bash _scripts/validate-mermaid.sh \
-  _docs/architecture/system-overview.md
+bash _scripts/bun-global-install.sh
 ```
 
 No hook or CI job regenerates this file. That keeps architecture changes

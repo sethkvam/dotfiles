@@ -1,8 +1,8 @@
 # Homebrew quick reference
 
 [`Brewfile`](Brewfile) is the tracked package inventory for this dotfiles
-repository. It contains 59 declarations: 2 taps, 33 formulae, 5 casks, 15
-Visual Studio Code extensions, 2 uv tools, and 2 global npm packages.
+repository. It contains 57 declarations: 2 taps, 32 formulae, 5 casks, 15
+Visual Studio Code extensions, 2 uv tools, and 1 global npm package.
 
 This documents the repository's desired state, not a fresh scan of the current
 machine. An item can be listed here even when it is not presently installed,
@@ -61,11 +61,11 @@ flowchart TD
     mise -->|manages outside Brewfile| bunRuntime["Bun runtime"]
     nodeRuntime -->|provides| npm["npm"]
     npm -->|installs| npmGlobals
-    npmGlobals -->|provides| mmdc["Mermaid CLI / mmdc"]
     npmGlobals --> corepack["Corepack"]
 
     %% source[bunGlobals]: STOWED/npm/bun-global-packages.txt, _scripts/bun-global-install.sh
     bunRuntime -->|restores exact manifest| bunGlobals["Global Bun packages"]
+    bunGlobals --> mmdc["Mermaid CLI / mmdc"]
     bunGlobals --> opencode2["OpenCode 2 beta"]
     bunGlobals --> prettier["Prettier"]
     bunGlobals --> sfw["sfw"]
@@ -138,7 +138,6 @@ Formulae are command-line tools and libraries installed by Homebrew.
 | [`trash`](https://github.com/ali-rantakari/trash)                                 | Moves files and folders to the macOS Trash from the command line.                      |
 | [`tree`](https://oldmanprogrammer.net/source.php?dir=projects/tree)               | Displays directory structures as indented trees.                                       |
 | [`uv`](https://docs.astral.sh/uv/)                                               | Manages Python projects, environments, dependencies, and standalone CLI tools.          |
-| [`yarn`](https://yarnpkg.com/)                                                    | Installs and manages JavaScript project dependencies.                                  |
 | [`zizmor`](https://docs.zizmor.sh/)                                               | Audits GitHub Actions workflows for security problems.                                 |
 | [`zsh-syntax-highlighting`](https://github.com/zsh-users/zsh-syntax-highlighting) | Adds interactive syntax highlighting to Zsh.                                           |
 
@@ -193,10 +192,9 @@ formula, is the global pre-commit hook runner.
 These packages are installed globally by `brew bundle`, not managed by a
 project's local `package.json`.
 
-| Item                                                                   | What it does                                                                    |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| [`@mermaid-js/mermaid-cli`](https://github.com/mermaid-js/mermaid-cli) | Provides `mmdc` for validating and rendering Mermaid diagrams.                  |
-| [`corepack`](https://github.com/nodejs/corepack)                       | Selects and launches the package-manager version declared by a Node.js project. |
+| Item                                             | What it does                                                                    |
+| ------------------------------------------------ | ------------------------------------------------------------------------------- |
+| [`corepack`](https://github.com/nodejs/corepack) | Selects and launches the package-manager version declared by a Node.js project. |
 
 ## Global Bun packages
 
@@ -207,6 +205,7 @@ versions and reviewed lifecycle-script trust are recorded in
 
 | Item                                                                       | What it does                                                              |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [`@mermaid-js/mermaid-cli`](https://github.com/mermaid-js/mermaid-cli)      | Provides `mmdc` for validating and rendering Mermaid diagrams.           |
 | [`@opencode-ai/cli`](https://github.com/anomalyco/opencode)                 | Provides the native `opencode2` beta CLI; its reviewed postinstall is explicitly trusted. |
 | [`prettier`](https://prettier.io/)                                         | Formats source code consistently across supported languages.             |
 | [`sfw`](https://github.com/SocketDev/sfw-installer)                        | Wraps npm with Socket Firewall package-safety checks.                    |

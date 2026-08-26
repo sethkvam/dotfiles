@@ -20,14 +20,16 @@ blocked script cannot leave a placeholder executable behind. Bun's global
 cache, global `package.json`, and global lockfile remain disposable host state
 and are not committed.
 
-`npx-packages.txt` records exact versions of intentionally used on-demand npx
-tools. npm's npx cache is disposable runtime state and is not committed. Restore
-the recorded cache entries from the repository root with:
+`bunx-packages.txt` records exact versions of intentionally used on-demand Bun
+tools. Invoke the exact specs from the manifest; Bun populates its disposable
+cache on first use. Examples:
 
 ```bash
-bash _scripts/npx-cache-install.sh
+bunx --package @playwright/cli@0.1.18 playwright-cli
+bunx skills@1.5.22
+bunx xcodebuildmcp@2.6.2
 ```
 
-Use an exact package spec from the manifest when invoking one of these tools.
 Running `package@latest` can create an additional cache entry and does not
-reproduce the recorded version.
+reproduce the recorded version. Mermaid CLI is persistent rather than
+on-demand, so it belongs only in `bun-global-packages.txt`.

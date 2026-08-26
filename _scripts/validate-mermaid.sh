@@ -59,17 +59,11 @@ fi
 
 if command -v mmdc >/dev/null 2>&1; then
   renderer=(mmdc)
-elif [[ ${MERMAID_USE_NPX:-0} == 1 ]]; then
-  if ! command -v npx >/dev/null 2>&1; then
-    printf 'MERMAID_USE_NPX=1 requires npx on PATH.\n' >&2
-    exit 2
-  fi
-  renderer=(npx --yes --package @mermaid-js/mermaid-cli@11.16.0 mmdc)
 else
   cat >&2 <<'EOF'
 Mermaid CLI (mmdc) is not installed.
-Install it separately, or explicitly allow a transient npx download with:
-  MERMAID_USE_NPX=1 bash _scripts/validate-mermaid.sh <markdown-file>
+Restore the tracked global Bun packages with:
+  bash _scripts/bun-global-install.sh
 EOF
   exit 2
 fi
