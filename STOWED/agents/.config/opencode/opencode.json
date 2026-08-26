@@ -1,5 +1,10 @@
 {
   "$schema": "https://opencode.ai/config.json",
+  "skills": {
+    "paths": [
+      "/Users/kvams/.config/opencode/skills"
+    ]
+  },
   "permission": {
     "edit": "ask",
     "bash": "ask",

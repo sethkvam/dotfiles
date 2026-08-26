@@ -29,7 +29,8 @@ mkdir -p \
   "$HOME/.local/bin" \
   "$HOME/.local/share/bash-guard" \
   "$HOME/.local/share/imessage-todo" \
-  "$HOME/.config/opencode"
+  "$HOME/.config/opencode" \
+  "$HOME/.config/opencode/skills/i-have-adhd"
 stow -R --target="$HOME" --verbose agents # codex, opencode, etc.
 
 rehash
