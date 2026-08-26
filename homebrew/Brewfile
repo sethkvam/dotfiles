@@ -95,6 +95,3 @@ uv "blender-mcp-server", with: ["mcp==1.29.0"], source: "git+https://github.com/
 uv "ipython"
 npm "@mermaid-js/mermaid-cli"
 npm "corepack"
-npm "prettier"
-npm "sfw"
-npm "typescript"

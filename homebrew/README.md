@@ -1,8 +1,8 @@
 # Homebrew quick reference
 
 [`Brewfile`](Brewfile) is the tracked package inventory for this dotfiles
-repository. It contains 62 declarations: 2 taps, 33 formulae, 5 casks, 15
-Visual Studio Code extensions, 2 uv tools, and 5 global npm packages.
+repository. It contains 59 declarations: 2 taps, 33 formulae, 5 casks, 15
+Visual Studio Code extensions, 2 uv tools, and 2 global npm packages.
 
 This documents the repository's desired state, not a fresh scan of the current
 machine. An item can be listed here even when it is not presently installed,
@@ -58,10 +58,18 @@ flowchart TD
 
     %% source[npmRuntime]: STOWED/npm/README.md
     mise["mise"] -->|manages outside Brewfile| nodeRuntime["Node.js runtime"]
+    mise -->|manages outside Brewfile| bunRuntime["Bun runtime"]
     nodeRuntime -->|provides| npm["npm"]
     npm -->|installs| npmGlobals
     npmGlobals -->|provides| mmdc["Mermaid CLI / mmdc"]
-    npmGlobals --> sfw["sfw"]
+    npmGlobals --> corepack["Corepack"]
+
+    %% source[bunGlobals]: STOWED/npm/bun-global-packages.txt, _scripts/bun-global-install.sh
+    bunRuntime -->|restores exact manifest| bunGlobals["Global Bun packages"]
+    bunGlobals --> opencode2["OpenCode 2 beta"]
+    bunGlobals --> prettier["Prettier"]
+    bunGlobals --> sfw["sfw"]
+    bunGlobals --> typescript["TypeScript"]
     sfw -.->|wraps package installs| npm
     formulae --> mise
 
@@ -189,6 +197,17 @@ project's local `package.json`.
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
 | [`@mermaid-js/mermaid-cli`](https://github.com/mermaid-js/mermaid-cli) | Provides `mmdc` for validating and rendering Mermaid diagrams.                  |
 | [`corepack`](https://github.com/nodejs/corepack)                       | Selects and launches the package-manager version declared by a Node.js project. |
-| [`prettier`](https://prettier.io/)                                     | Formats source code consistently across supported languages.                    |
-| [`sfw`](https://github.com/SocketDev/sfw-installer)                    | Wraps npm with Socket Firewall package-safety checks.                           |
-| [`typescript`](https://www.typescriptlang.org/)                        | Provides the TypeScript compiler and language tooling.                          |
+
+## Global Bun packages
+
+These packages are outside the Brewfile declaration count. Their exact direct
+versions and reviewed lifecycle-script trust are recorded in
+`STOWED/npm/bun-global-packages.txt` and restored manually with
+`bash _scripts/bun-global-install.sh`.
+
+| Item                                                                       | What it does                                                              |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| [`@opencode-ai/cli`](https://github.com/anomalyco/opencode)                 | Provides the native `opencode2` beta CLI; its reviewed postinstall is explicitly trusted. |
+| [`prettier`](https://prettier.io/)                                         | Formats source code consistently across supported languages.             |
+| [`sfw`](https://github.com/SocketDev/sfw-installer)                        | Wraps npm with Socket Firewall package-safety checks.                    |
+| [`typescript`](https://www.typescriptlang.org/)                            | Provides the TypeScript compiler and language tooling.                   |

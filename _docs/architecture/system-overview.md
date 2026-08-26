@@ -41,8 +41,11 @@ flowchart TD
         %% source[brewManifest]: homebrew/Brewfile
         brewManifest["homebrew/Brewfile"]
 
-        %% source[toolManifests]: STOWED/mise/.config/mise/config.toml, STOWED/npm/global-packages.txt, STOWED/npm/npx-packages.txt
+        %% source[toolManifests]: STOWED/mise/.config/mise/config.toml, STOWED/npm/global-packages.txt, STOWED/npm/bun-global-packages.txt, STOWED/npm/npx-packages.txt
         toolManifests["Runtime and JavaScript tool manifests"]
+
+        %% source[bunGlobalInstaller]: _scripts/bun-global-install.sh, STOWED/npm/bun-global-packages.txt
+        bunGlobalInstaller["Bun global CLI restore"]
 
         %% source[codexEnvironment]: .codex/environments/environment.toml
         codexEnvironment["Codex worktree environment"]
@@ -104,6 +107,7 @@ flowchart TD
     issueWorkbenchWeb -->|input| gnuStow
     brewManifest -->|manifest| packageManagers
     toolManifests -.->|manual or unfinished path| packageManagers
+    bunGlobalInstaller -->|manual exact restore| packageManagers
     codexEnvironment -->|setup and actions| codexWorktree
     macosDefaults -->|manual script| macosDefaultsCli
     keyboardLayout -->|manual import| via
@@ -182,7 +186,7 @@ flowchart TD
     classDef draft fill:#fff4cc,stroke:#9a6700,stroke-dasharray: 5 5,color:#3d2b00;
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class draftInstaller draft;
-    class macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,imessageTodoRuntime,issueWorkbenchRuntime,issueWorkbenchHandoff,issueWorkbenchWebRuntime,issueWorkbenchWebHandoff manual;
+    class bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,imessageTodoRuntime,issueWorkbenchRuntime,issueWorkbenchHandoff,issueWorkbenchWebRuntime,issueWorkbenchWebHandoff manual;
 ```
 
 ## Scope and evidence
@@ -190,7 +194,7 @@ flowchart TD
 | Area                | Source of truth                                         | What the diagram claims                                                                                                                                            |
 | ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`                     | GNU Stow maps selected packages into the user's home directory.                                                                                                    |
-| Local tools         | `homebrew/Brewfile`, mise config, and JavaScript tool manifests | The Brewfile declares Homebrew packages plus persistent npm and uv tools; mise declares Bun and language runtimes; separate npm and on-demand JavaScript lists feed manual or unfinished paths. None proves installation on a host. |
+| Local tools         | `homebrew/Brewfile`, mise config, JavaScript tool manifests, and `_scripts/bun-global-install.sh` | The Brewfile declares Homebrew packages plus persistent npm and uv tools; mise declares Bun and language runtimes; an exact Bun-global manifest has a manual restore script; separate npm and on-demand JavaScript lists feed manual or unfinished paths. None proves installation on a host. |
 | Codex worktrees     | `.codex/environments/environment.toml`                  | New managed worktrees run read-only prerequisite checks and expose validation actions.                                                                             |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and a one-minute LaunchAgent; macOS activation and the optional private ntfy topic remain explicit per-host actions.     |
