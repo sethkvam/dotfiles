@@ -20,6 +20,17 @@ blocked script cannot leave a placeholder executable behind. Bun's global
 cache, global `package.json`, and global lockfile remain disposable host state
 and are not committed.
 
+After restoring, verify the two agent CLIs directly:
+
+```bash
+omp --version
+opencode2 --version
+```
+
+OMP does not declare an install lifecycle script. OpenCode2's reviewed
+postinstall selects the matching platform package, copies its native binary,
+and verifies that binary with `--version`.
+
 `bunx-packages.txt` records exact versions of intentionally used on-demand Bun
 tools. Invoke the exact specs from the manifest; Bun populates its disposable
 cache on first use. Examples:

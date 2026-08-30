@@ -66,6 +66,7 @@ flowchart TD
     %% source[bunGlobals]: STOWED/npm/bun-global-packages.txt, _scripts/bun-global-install.sh
     bunRuntime -->|restores exact manifest| bunGlobals["Global Bun packages"]
     bunGlobals --> mmdc["Mermaid CLI / mmdc"]
+    bunGlobals --> omp["Oh My Pi / omp"]
     bunGlobals --> opencode2["OpenCode 2 beta"]
     bunGlobals --> prettier["Prettier"]
     bunGlobals --> sfw["sfw"]
@@ -206,6 +207,7 @@ versions and reviewed lifecycle-script trust are recorded in
 | Item                                                                       | What it does                                                              |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | [`@mermaid-js/mermaid-cli`](https://github.com/mermaid-js/mermaid-cli)      | Provides `mmdc` for validating and rendering Mermaid diagrams.           |
+| [`@oh-my-pi/pi-coding-agent`](https://github.com/can1357/oh-my-pi)          | Provides the `omp` terminal coding agent.                                 |
 | [`@opencode-ai/cli`](https://github.com/anomalyco/opencode)                 | Provides the native `opencode2` beta CLI; its reviewed postinstall is explicitly trusted. |
 | [`prettier`](https://prettier.io/)                                         | Formats source code consistently across supported languages.             |
 | [`sfw`](https://github.com/SocketDev/sfw-installer)                        | Wraps npm with Socket Firewall package-safety checks.                    |
