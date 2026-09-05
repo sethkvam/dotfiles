@@ -1,8 +1,8 @@
 # JavaScript tooling
 
-mise manages Bun and Node. `global-packages.txt` lists persistent global npm
-tools that the draft installer installs with `npm install -g`. Keep it aligned
-with the Brewfile's `npm` declarations.
+mise manages Bun and Node. The Brewfile's `npm` declarations own persistent
+global npm tools. `global-packages.txt` is a reference list, not another install
+input. Follow the [setup guide](../../_docs/setup.md) for the restore order.
 
 `bun-global-packages.txt` records exact persistent packages installed with Bun.
 Each line is `name@version` with an optional `trust` marker. Trust is an explicit

@@ -1,80 +1,24 @@
----------------------
-Strategy
----------------------
-GitHub repo
-   ↓ clone
-~/.dotfiles
-   ↓ stow
-~/.zshrc, ~/.gitconfig, ~/.config/nvim, etc.
-   ↓ brew bundle
-Homebrew formulae, casks, taps
+# Dotfiles documentation
 
----------------------
-New Machine Setup - untested
----------------------
-echo "Installing Command Line Tools (CLT) for Xcode..."
-xcode-select --install
+Start with the [macOS setup guide](setup.md) for new and existing machines.
 
-git clone https://github.com/YOUR_USERNAME/dotfiles.git ~/dotfiles
-cd ~/dotfiles
+## Operational guides
 
-./install.sh
-
----------------------
-Python
----------------------
-mise manages global/default Python versions.
-uv manages Python project environments, dependencies, and lockfiles.
-The Brewfile declares persistent Python CLI tools; use uvx for one-off tools
-and keep project linters and formatters in each project's lockfile.
-
----------------------
-Tooling/Versioning Strategy
----------------------
-Use mise for Node/Python/Go.
-Use rustup for Rust.
-Use uv for Python projects and Python CLI tools.
-Use sfw to intercept package safety.
-
----------------------
-Operational guides
----------------------
-- [local AI credit tracker](ai-credit-tracker.md)
+- [Repository validation](validation.md)
+- [Architecture overview](architecture/system-overview.md)
+- [Local AI credit tracker](ai-credit-tracker.md)
+- [Codex limit watcher](codex-limit-watch.md)
 - [Codex plugins and computer access](codex-plugins.md)
+- [Codex hardening operations](agent-dev-hardening-operating-guide.md)
+- [Codex worktree environments](codex-worktree-environments.md)
 - [iMessage todo ingestion](imessage-todo-ingestion.md)
-- [iMessage todo ingestion design](imessage-todo-ingestion-plan.md)
-- [X bookmarks to todos and read later](x-bookmark-todos.md)
+- [X bookmarks](x-bookmark-todos.md)
+- [Todo workflow](todo-workflow.md)
 
----------------------
-Future thoughts
----------------------
-- durable todo workflow: [todo-workflow.md](todo-workflow.md)
-- more hooks: https://agentpatterns.ai/verification/hooks-vs-prompts/#what-hooks-can-enforce
-- starship (zsh)
-- more macos default scripts
-- actually testing the scripting pipes
-- vscode (complex actually, reeval exact steps) (or use built in Settings Sync)
-    - vscode settings.json, keybindings.json, snippets/*
-    - vscode extensions:
-            backup:
-                    mkdir -p ~/dotfiles/vscode/.config/vscode
-                    code --list-extensions | sort > ~/dotfiles/vscode/.config/vscode/extensions.txt
+Runtime versions belong to mise. The Brewfile owns Homebrew packages and
+persistent npm/uv tools. Bun globals have an exact restore manifest; see
+[JavaScript tooling](../STOWED/npm/readme.md). Project dependencies belong in
+each project's environment and lockfile.
 
-            reinstall:
-                    echo "Installing VS Code extensions..."
-
-                    if command -v code >/dev/null 2>&1; then
-                    while read -r extension; do
-                        [[ -z "$extension" ]] && continue
-                        code --install-extension "$extension"
-                    done < "$DOTFILES_DIR/vscode/.config/vscode/extensions.txt"
-                    else
-                    echo "VS Code CLI 'code' not found. Open VS Code and install the shell command, then rerun this step."
-                    fi
-
-
-
-
----------------------
-Placeholder
----------------------
+Historical plans and implementation logs record evidence at the time they were
+written; the setup guide is the current installation path.

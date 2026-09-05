@@ -7,7 +7,7 @@ script = """
 set -eu
 
 missing=""
-for tool in git bash jq shellcheck; do
+for tool in git bash python3 jq shellcheck stow; do
   if ! command -v "$tool" >/dev/null 2>&1; then
     missing="${missing}${missing:+, }${tool}"
   fi
@@ -29,6 +29,8 @@ do
   fi
 done
 
+python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else "Python 3.11 or newer is required.")'
+
 printf 'Dotfiles worktree prerequisites are ready.\n'
 """
 
@@ -40,4 +42,4 @@ command = "git status --short --branch && git worktree list"
 [[actions]]
 name = "Validate"
 icon = "tool"
-command = "bash -n STOWED/agents/.local/share/bash-guard/bash-guard.sh _scripts/test-bash-guard.sh && shellcheck STOWED/agents/.local/share/bash-guard/bash-guard.sh _scripts/test-bash-guard.sh && bash _scripts/test-bash-guard.sh"
+command = "python3 -B _scripts/check.py"
