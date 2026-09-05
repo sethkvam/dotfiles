@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly ai_credits_libexec="${AI_CREDITS_LIBEXEC:-$HOME/.local/lib/ai-credits/ai_credits.py}"
+
+if [[ ! -f "$ai_credits_libexec" ]]; then
+  printf 'ai-credits: ERROR: collector is missing at %s\n' "$ai_credits_libexec" >&2
+  exit 2
+fi
+
+exec python3 "$ai_credits_libexec" "$@"
