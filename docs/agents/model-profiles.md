@@ -1,12 +1,12 @@
 # Codex model profiles
 
-The recommended everyday base is Terra/Medium. Named CLI profiles make stronger
-or cheaper model choices explicit without changing approvals, sandboxing,
+The base model is a host-owned setting; the initial seed uses Astra/XHigh.
+Named CLI profiles make stronger or cheaper model choices explicit without changing approvals, sandboxing,
 hooks, plugins, network policy, or any other authority setting.
 
 | Invocation | Model and effort | Use when |
 | --- | --- | --- |
-| `codex` | Terra / Medium | Everyday questions, small changes, and routine repository work |
+| `codex` | Host setting (seed: Astra / XHigh) | Use the model selected on this machine |
 | `codex --profile quick` | Luna / Low | Mechanical, reversible work with deterministic validation |
 | `codex --profile build` | Terra / High | Substantive implementation with settled architecture and clear acceptance |
 | `codex-lead` or `codex --profile deep` | Sol / XHigh | Ambiguous diagnosis, architecture, migrations, security, privacy, or expensive failure |
@@ -14,15 +14,16 @@ hooks, plugins, network policy, or any other authority setting.
 
 ## Base default
 
-Set the base model in the tracked Stow source at
-`STOWED/agents/.codex/config.toml`:
+Set this machine's base model in `~/.codex/config.toml`:
 
 ```toml
-model = "gpt-5.6-terra"
-model_reasoning_effort = "medium"
+model = "gpt-6-astra"
+model_reasoning_effort = "xhigh"
 ```
 
-The installed `~/.codex/config.toml` is a symlink to that file. The base applies
+The installed file is a regular, host-owned file. `_templates/codex/config.toml`
+seeds missing settings during [setup](../../_docs/setup.md); existing settings
+are preserved. Named profile files remain Stow links. The base applies
 when a new task starts without an explicit profile or model selection; it does
 not rewrite an already-running session or the named profile files.
 
@@ -70,10 +71,7 @@ From the repository root, run:
 
 ```bash
 python3 -B _scripts/test-issue-workbench-tui.py
-stow --simulate --verbose --no-folding \
-  --dir=/Users/kvams/.dotfiles/STOWED \
-  --target=/Users/kvams \
-  agents
+bash _scripts/stowfile.sh --simulate
 codex --profile quick debug prompt-input "configuration smoke" >/dev/null
 codex --profile build debug prompt-input "configuration smoke" >/dev/null
 codex --profile deep debug prompt-input "configuration smoke" >/dev/null

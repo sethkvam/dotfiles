@@ -6,7 +6,7 @@
     <string>com.kvams.codex-limit-watch</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/kvams/.local/bin/codex-limit-watch</string>
+        <string>@@HOME@@/.local/bin/codex-limit-watch</string>
         <string>check</string>
         <string>--stop-after-reset</string>
     </array>

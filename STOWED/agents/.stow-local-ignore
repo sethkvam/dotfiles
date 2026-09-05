@@ -1,0 +1,4 @@
+# Codex and desktop integrations write these files; seed/migrate regular files.
+^/\.codex/config\.toml(?:\..*)?$
+^/\.codex/hooks\.json(?:\..*)?$
+\.DS_Store

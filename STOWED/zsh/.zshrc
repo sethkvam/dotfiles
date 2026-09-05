@@ -152,7 +152,7 @@ alias bupd='brewomz'
 alias shellupd='brew update && brew upgrade && omz update'
 alias reloadzsh='omz reload && source ~/.zshrc && exec zsh -l && hash -r'
 alias brewomz='shellupd && reloadzsh'
-alias sz= 'source ~/.zshrc'
+alias sz='source ~/.zshrc'
 alias zs='sz'
 
 # open ls after cd
@@ -173,17 +173,17 @@ alias pip='sfw uv pip' 	# Python
 alias uv='sfw uv' 		# Python
 alias cargo='sfw cargo' # Rust
 
-# Added by LM Studio CLI (lms)
-export PATH="$PATH:/Users/kvams/.lmstudio/bin"
-# End of LM Studio CLI section
+# Optional host-installed tools. Put installer-specific additions in .zshrc.local.
+[[ -d "$HOME/.lmstudio/bin" ]] && path+=("$HOME/.lmstudio/bin")
+[[ -d "$HOME/.rd/bin" ]] && path=("$HOME/.rd/bin" $path)
 
-export DOTNET_ROOT="/opt/homebrew/opt/dotnet/libexec"
+if [[ -n ${HOMEBREW_PREFIX:-} && -d "$HOMEBREW_PREFIX/opt/dotnet/libexec" ]]; then
+  export DOTNET_ROOT="$HOMEBREW_PREFIX/opt/dotnet/libexec"
+fi
 
 [[ -f "$HOME/.zshrc.emacs" ]] && source "$HOME/.zshrc.emacs"
 [[ -f "$HOME/.zshrc.tmux" ]] && source "$HOME/.zshrc.tmux"
 
-# Local machine-specific config; (mindful of committing)
-[[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 [[ -f "$HOME/.local/bin/env" ]] && . "$HOME/.local/bin/env"
 
 #alias firefox-dev='~/.local/share/umake/web/firefox-dev/firefox'
@@ -194,19 +194,20 @@ alias la='ls -la'
 #alias enterpcx='ssh -p 922 user@proj.example.edu'
 alias l='ls -lat'   # newest first
 
-### MANAGED BY RANCHER DESKTOP START (DO NOT EDIT)
-export PATH="/Users/kvams/.rd/bin:$PATH"
-### MANAGED BY RANCHER DESKTOP END (DO NOT EDIT)
-
 # bun completions
-[ -s "/Users/kvams/.bun/_bun" ] && source "/Users/kvams/.bun/_bun"
+[ -s "$HOME/.bun/_bun" ] && source "$HOME/.bun/_bun"
 
 # bun
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
 
 path+=$HOME/bin
-source /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh
+if [[ -n ${HOMEBREW_PREFIX:-} && -f "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
+  source "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+fi
+
+# Host-owned settings and installer additions; mise retains runtime PATH priority.
+[[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 
 # mise
 if command -v mise >/dev/null 2>&1; then

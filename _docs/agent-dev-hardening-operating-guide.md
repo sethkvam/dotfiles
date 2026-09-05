@@ -167,11 +167,12 @@ for malformed input and several bypass cases.
 
 ### Restore configuration
 
-Restore focused settings from a known-good commit rather than replacing the
-entire generated `config.toml`. After any configuration or hook rollback:
+Restore focused host settings from a local backup; use `_templates/codex/`
+for portable defaults. The base config and hook registration are regular local
+files, while guard source and rules remain tracked. After any configuration or hook rollback:
 
 ```sh
-jq empty STOWED/agents/.codex/hooks.json
+jq empty "$HOME/.codex/hooks.json"
 codex --strict-config doctor --json
 git diff --check
 ```
@@ -183,64 +184,18 @@ read-only SQLite checks before considering remediation.
 
 ## Reproducing on a new machine
 
-Prerequisites include Codex, GNU Stow, Bash, `jq`, Git, and ShellCheck. Review
-the repository and scripts before installation, then:
+Follow the [canonical setup guide](setup.md). It seeds missing local Codex
+settings, preserves existing configuration, and installs rules and guard source
+with Stow's `--no-folding` option. Then validate the host integration:
 
-1. Clone this repository to the intended dotfiles location.
-2. Create real runtime target directories before Stowing:
-
-   ```sh
-   mkdir -p \
-     "$HOME/.codex/rules" \
-     "$HOME/.agents/skills" \
-     "$HOME/.local/share/bash-guard" \
-     "$HOME/.config/opencode"
-   ```
-
-3. From the repository's `STOWED` directory, simulate the package first:
-
-   ```sh
-   stow --simulate --verbose=2 --target="$HOME" agents
-   ```
-
-4. Resolve any conflict without deleting machine-local runtime state. Install
-   only after the proposed links are understood:
-
-   ```sh
-   stow --verbose=2 --target="$HOME" agents
-   ```
-
-5. Confirm `~/.codex/rules/hardening.rules` and the Bash guard resolve to the
-   repository while `~/.codex/rules` remains a real directory. Preserve a local
-   `default.rules` file if present and audit it separately.
-6. Validate from the repository root:
-
-   ```sh
-   jq empty STOWED/agents/.codex/hooks.json
-   bash -n STOWED/agents/.local/share/bash-guard/bash-guard.sh
-   bash -n _scripts/test-bash-guard.sh
-   shellcheck \
-     STOWED/agents/.local/share/bash-guard/bash-guard.sh \
-     _scripts/test-bash-guard.sh
-   _scripts/test-bash-guard.sh
-   codex execpolicy check \
-     --rules STOWED/agents/.codex/rules/hardening.rules \
-     -- git push --force origin main
-   codex --strict-config doctor --json
-   git diff --check
-   ```
-
-7. If machine-local `default.rules` exists, repeat representative checks with a
-   second `--rules "$HOME/.codex/rules/default.rules"` argument. Confirm that
-   stricter hardening decisions win over local allows.
-8. Inspect environment **names only** and confirm no inherited name contains
-   `KEY`, `SECRET`, `TOKEN`, or `PASSWORD`. Do not print values into logs.
-9. Restart Codex and retest one allowed, one prompted, and one forbidden case.
-
-The temporary-home Stow integration test specified in the original plan was
-explicitly waived. Live-home Stow simulation and activation succeeded, but a
-fresh machine should therefore treat steps 2–5 as required acceptance work,
-not as already-proven portability.
+1. Confirm `~/.codex/rules/hardening.rules` and the Bash guard resolve to the
+   repository while `~/.codex/rules` remains a real directory. Preserve any
+   machine-local `default.rules` and audit it separately.
+2. Run `python3 -B _scripts/check.py` from the repository root, validate
+   `~/.codex/hooks.json` with `jq empty`, and run
+   `codex --strict-config doctor --json`.
+3. Restart Codex and verify one allowed, one prompted, and one forbidden case.
+   Fixture checks do not prove hook trust or loading in the live client.
 
 ## Read-only host and remote checklist
 

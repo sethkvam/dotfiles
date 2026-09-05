@@ -1,17 +1,17 @@
 # Codex plugins and computer access
 
-This repository tracks selected Codex enablement in
-`STOWED/agents/.codex/config.toml`. It does not track downloaded plugin bodies,
-OAuth tokens, browser data, website approvals, or macOS privacy permissions.
-Those remain account- or machine-local state.
+Codex plugin enablement belongs to the host's regular `~/.codex/config.toml`.
+The repository supplies only portable initial defaults; see [setup](setup.md).
+Downloaded plugins, OAuth tokens, browser data, website approvals, and macOS
+privacy permissions remain account- or machine-local state.
 
-## Current additions
+## Per-host integrations
 
-| Capability   | Repository state                                                                                | Local state still required                                                                                |
+| Capability   | Configuration owner                                                                                | Local state still required                                                                                |
 | ------------ | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| Linear       | The Linear plugin is installed locally, but it has no explicit entry in the tracked config.     | The downloaded plugin, Linear OAuth connection, selected workspace, and service permissions.              |
-| Chrome       | `chrome@openai-bundled` is enabled in the tracked config.                                       | The ChatGPT Chrome extension, native browser connection, signed-in browser state, and per-site approvals. |
-| Computer Use | `computer-use@openai-bundled` is enabled, and the tracked `computer-use` MCP server is enabled. | macOS Screen Recording and Accessibility permissions plus any always-allowed app choices.                 |
+| Linear       | Install and enable through Codex on each host. | The downloaded plugin, Linear OAuth connection, selected workspace, and service permissions. |
+| Chrome       | Enable in the host's Codex configuration. | The ChatGPT Chrome extension, native browser connection, signed-in browser state, and per-site approvals. |
+| Computer Use | Enable the plugin and its MCP server on the host. | macOS Screen Recording and Accessibility permissions plus any always-allowed app choices. |
 
 The Linear plugin manages issues, projects, and team workflows through its
 connector. This is separate from the Codex-for-Linear cloud integration that

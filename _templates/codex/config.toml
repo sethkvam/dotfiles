@@ -1,0 +1,19 @@
+# Initial defaults only. The installed ~/.codex/config.toml belongs to the host.
+# Change this seed for future machines; edit the installed file for this one.
+model = "gpt-6-astra"
+model_reasoning_effort = "xhigh"
+model_verbosity = "low"
+personality = "pragmatic"
+approval_policy = "on-request"
+approvals_reviewer = "user"
+allow_login_shell = false
+sandbox_mode = "workspace-write"
+web_search = "indexed"
+
+[shell_environment_policy]
+inherit = "core"
+ignore_default_excludes = false
+experimental_use_profile = false
+
+[tui]
+terminal_title = []
