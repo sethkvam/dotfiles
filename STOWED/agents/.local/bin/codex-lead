@@ -1,4 +1,4 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-exec codex --profile deep "$@"
+exec codex --profile astra-luna "$@"

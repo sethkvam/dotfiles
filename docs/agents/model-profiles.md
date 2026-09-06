@@ -9,7 +9,8 @@ hooks, plugins, network policy, or any other authority setting.
 | `codex` | Tracked setting (template: Astra / XHigh) | Use the model selected on this machine |
 | `codex --profile quick` | Luna / Low | Mechanical, reversible work with deterministic validation |
 | `codex --profile build` | Terra / High | Substantive implementation with settled architecture and clear acceptance |
-| `codex-lead` or `codex --profile deep` | Sol / XHigh | Ambiguous diagnosis, architecture, migrations, security, privacy, or expensive failure |
+| `codex --profile deep` | Sol / XHigh | Ambiguous diagnosis, architecture, migrations, security, privacy, or expensive failure |
+| `codex-lead` or `codex --profile astra-luna` | Astra / High; Luna / Medium workers | Bounded independent work under one lead; at most three concurrent workers |
 | `codex --profile ultra` | Sol / Ultra | Lead-owned work with substantial independent workstreams |
 
 ## Base default
@@ -56,14 +57,61 @@ controls when needed. Scheduled tasks keep their own explicit model and effort
 and must not depend on the interactive default.
 
 The `codex-lead` command is the canonical CLI entry point for a lead-developer
-mission. It is a thin launcher for `codex --profile deep`: it starts Sol/XHigh
-but does not grant additional authority or invoke a skill automatically. Invoke
-`lead-dev-orchestrator` when the mission actually needs multi-agent delivery.
+mission. It launches `codex --profile astra-luna`: Astra/High leads, and generic
+subagents default to Luna/Medium. The limit of three subagents excludes the lead.
+The launcher does not invoke a skill automatically. Start a delegated mission
+with:
+
+```bash
+codex-lead '$lead-dev-orchestrator Implement the requested feature.'
+```
+
+In Desktop, select Astra/High and invoke `$lead-dev-orchestrator`. Its explicit
+spawn routing selects Luna for routine work and Astra for high-risk work and
+independent review. The skill caps concurrency even without the CLI profile.
+Neither a profile nor the skill can replace the model of an already-running
+lead. Existing tasks and scheduled jobs retain their own settings.
 
 The issue-workbench TUI always launches `deep` because a dispatch can implement,
 publish, and open a draft pull request after its isolation and eligibility
 gates. It still uses normal interactive approvals and never gains merge
 authority from the profile.
+
+## Astra/Luna evaluation
+
+Adopt the model split from
+[`donvito/codex-astra-luna-orchestrator`](https://github.com/donvito/codex-astra-luna-orchestrator/tree/b6fe51c90e548cf334b7be40fc36bbec97883df0),
+reviewed on 2026-09-06, through the existing lead skill and a separate profile.
+This is a local adaptation of the approach; no upstream installer or role files
+are vendored. Keeping one delegation policy avoids competing skill triggers.
+
+Luna suits narrow tasks whose results the lead can verify. Astra owns design,
+integration, high-risk work, and review. Delegate only independently useful
+work; a multi-file edit alone does not justify another agent. Upstream's broad
+mandatory-delegation gate and six-worker default add overhead for small tasks.
+Its README and TOML also disagree on reasoning defaults; this profile chooses
+explicit values instead of relying on those examples.
+
+The [official subagent guidance](https://learn.chatgpt.com/docs/agent-configuration/subagents)
+supports bounded Luna tasks and cautions that delegation consumes additional
+tokens. The [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
+documents the default model, effort, and concurrency settings. Explicit spawn
+choices override profile defaults. Lower total cost or faster completion is a
+hypothesis to check on real work, not a measured result of installing a profile.
+
+The base config, existing named profiles, permissions, and service tier are
+unchanged. To return to the earlier CLI lead model, use `codex --profile deep`.
+To undo adoption, revert the profile, launcher, and lead skill changes together.
+
+Install the profile through the existing Stow package:
+
+```bash
+stow --dir="$PWD/STOWED" --target="$HOME" --no-folding --simulate agents
+stow --dir="$PWD/STOWED" --target="$HOME" --no-folding agents
+```
+
+These files use the existing agents package and home-link provisioning path;
+the repository architecture diagram's relationships remain unchanged.
 
 ## Validation
 
@@ -76,6 +124,7 @@ codex --profile quick debug prompt-input "configuration smoke" >/dev/null
 codex --profile build debug prompt-input "configuration smoke" >/dev/null
 codex --profile deep debug prompt-input "configuration smoke" >/dev/null
 codex --profile ultra debug prompt-input "configuration smoke" >/dev/null
+codex --profile astra-luna debug prompt-input "configuration smoke" >/dev/null
 codex-lead debug prompt-input "configuration smoke" >/dev/null
 git diff --check
 ```
@@ -91,4 +140,14 @@ codex exec --strict-config --profile quick --ephemeral \
   "Reply exactly PROFILE_OK. Do not use tools, inspect files, or delegate."
 ```
 
-Repeat with `build`, `deep`, and `ultra`.
+Repeat with `build`, `deep`, `ultra`, and `astra-luna`. A no-op proves the lead
+model path only. To verify delegation, run a bounded task and inspect successful
+spawn events for Luna/Medium workers and Astra/High review. Prompt rendering and
+TOML parsing alone do not prove worker execution or model routing at runtime.
+
+Local adoption checks on 2026-09-06 with Codex CLI 0.153.4 passed: profile TOML
+parsing, skill validation, launcher shell syntax, seven Stow tests, and the
+installed launcher's prompt rendering. A read-only, ephemeral `astra-luna` run
+passed `--strict-config` and returned `PROFILE_OK` from Astra/High. The Stow
+installation added only the new profile link. Generic worker-default routing
+and performance remain unmeasured by these checks.
