@@ -4,14 +4,28 @@ The skill-specific branch of [`writing-for-agents`](SKILL.md): what changes when
 
 ## Invocation
 
-Two choices, trading the two loads:
+Separate discovery wording from the host's invocation policy. A concise
+`description` explains the workflow and its meaningful trigger branches; keep it
+even for an explicitly invoked skill so the user can identify what it does.
 
-- A **model-invoked** skill keeps a `description`, so the agent can fire it autonomously — and other skills can reach it. You can still type its name: model-invocation always _includes_ user reach; a description only ever adds agent discovery, never removes the human's. The description is the skill's top-level context pointer, forced to stay loaded at all times — permanent context load in exchange for discoverability. A model-invoked skill whose content is all reference is also one home for shared reference: another skill can invoke it, so reference needed by several skills lives in one place. Mechanics: omit `disable-model-invocation`, and write a model-facing description carrying the trigger branches (the pointer-writing rules in `SKILL.md` apply in full).
-- A **user-invoked** skill strips the description from the agent's reach: only the human typing its name can invoke it, and no other skill can. Zero context load, but it spends cognitive load — you are the index that must remember it exists. Mechanics: set `disable-model-invocation: true`; the `description` becomes human-facing — a one-line summary, trigger lists stripped.
+For Codex, automatic selection is enabled by default. Preserve the existing
+policy, and keep new skills automatically discoverable unless the user requests
+explicit-only invocation. Configure that choice in `agents/openai.yaml`:
 
-Pick model-invocation only when the agent must reach the skill on its own, or another skill must. If it only ever fires by hand, make it user-invoked and pay no context load.
+```yaml
+policy:
+  allow_implicit_invocation: false
+```
 
-Shared reference that two user-invoked skills both need can live in neither — with no descriptions, neither can fire the other. Push it to a plain file outside the skill system: external reference any skill can point at.
+This prevents implicit selection while preserving explicit `$skill-name` use.
+Keep unrelated UI metadata and dependencies intact. For current host semantics,
+consult the [Codex skill documentation](https://learn.chatgpt.com/docs/build-skills).
+Other clients may use different settings; verify their supported mechanism rather
+than treating a frontmatter flag as portable.
+
+Shared reference that another workflow must consult should be an ordinary linked
+file, or an available automatically discoverable skill. A pointer does not change
+the target skill's invocation policy or grant permission to run its workflow.
 
 ## Splitting by invocation
 
@@ -19,4 +33,7 @@ The invocation cut of splitting (the sequence cut lives in `SKILL.md`): split of
 
 ## Router skills
 
-When user-invoked skills multiply past what you can remember, that piled-up cognitive load is cured by a **router skill**: one user-invoked skill that names the others and when to reach for each, so the human has one skill to remember instead of many. It can only hint, never fire them: user-invoked skills have no description, so nothing but the human can reach them.
+Use a **router skill** when several substantial workflows share a real entry point.
+It should identify the relevant branch without loading every branch. Respect each
+target's invocation policy; references needed automatically belong in accessible
+supporting files. A short, single-purpose skill does not need another router.

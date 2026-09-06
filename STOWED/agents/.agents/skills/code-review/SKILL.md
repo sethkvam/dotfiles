@@ -1,26 +1,41 @@
 ---
 name: code-review
-description: Review the changes since a fixed point (commit, branch, tag, or merge-base) along two axes — Standards (does the code follow this repo's documented coding standards?) and Spec (does the code match what the originating issue/spec asked for?). Runs both reviews in parallel sub-agents and reports them side by side. Use when the user wants to review a branch, a PR, work-in-progress changes, or asks to "review since X".
+description: "Review a branch, PR, selected diff, or uncommitted changes against repository standards and the available specification. Report supported findings with an explicit comparison scope."
 ---
 
-Two-axis review of the diff between `HEAD` and a fixed point the user supplies:
+Review the requested change along two separate axes:
 
 - **Standards** — does the code conform to this repo's documented coding standards?
 - **Spec** — does the code faithfully implement the originating issue / spec?
 
-Both axes run as **parallel sub-agents** so they don't pollute each other's context, then this skill aggregates their findings.
+For a substantive diff, separate read-only reviewers can evaluate the axes when
+delegation is permitted and independently useful. For a small review or when
+delegation is unavailable, evaluate them directly and keep the findings separate.
 
-The issue tracker should have been provided to you — run `/setup-matt-pocock-skills` if `docs/agents/issue-tracker.md` is missing.
+Use the repository's existing issue-tracker guidance when available. Missing
+tracker configuration is not a reason to configure the repository during a review.
 
 ## Process
 
-### 1. Pin the fixed point
+### 1. Resolve the comparison scope
 
-Whatever the user said is the fixed point — a commit SHA, branch name, tag, `main`, `HEAD~5`, etc. If they didn't specify one, ask for it.
+Use the user's specified PR, branch, commit, selected diff, or working-tree scope.
+Infer a PR's base from its metadata and a branch's base from established repository
+context. Ask only if materially different comparisons remain plausible.
 
-Capture the diff command once: `git diff <fixed-point>...HEAD` (three-dot, so the comparison is against the merge-base). Also note the list of commits via `git log <fixed-point>..HEAD --oneline`.
+Record the resolved base, paths, and diff command before reviewing:
 
-Before going further, confirm the fixed point resolves (`git rev-parse <fixed-point>`) and the diff is non-empty. A bad ref or empty diff should fail here — not inside two parallel sub-agents.
+- Branch/PR changes: compare the base's merge-base with `HEAD`, normally
+  `git diff <base>...HEAD`, and record relevant commits.
+- Staged changes: `git diff --cached`.
+- Unstaged changes: `git diff`.
+- All uncommitted changes: `git diff HEAD`, plus the in-scope untracked files
+  identified by `git status --short` and inspected directly.
+
+Keep any requested path restriction. Validate named refs before using them. If
+the selected comparison is empty, report that result; do not silently widen it.
+For a PR, use its fetched diff or verify that the local checkout matches its head
+before comparing local refs.
 
 ### 2. Identify the spec source
 
@@ -29,7 +44,9 @@ Look for the originating spec, in this order:
 1. Issue references in the commit messages (`#123`, `Closes #45`, GitLab `!67`, etc.) — fetch via the workflow in `docs/agents/issue-tracker.md`.
 2. A path the user passed as an argument.
 3. A spec file under `docs/`, `specs/`, or `.scratch/` matching the branch name or feature.
-4. If nothing is found, ask the user where the spec is. If they say there isn't one, the **Spec** sub-agent will skip and report "no spec available".
+4. Use relevant requirements already supplied in the conversation. If no spec is
+   available, state that limitation and continue the Standards review. Ask only
+   when a missing requirement prevents judging a consequential behavior.
 
 ### 3. Identify the standards sources
 
@@ -55,9 +72,11 @@ Each smell reads *what it is* → *how to fix*; match it against the diff:
 - **Middle Man** — a class or function that mostly just delegates onward. → cut it, call the real target direct.
 - **Refused Bequest** — a subclass or implementer that ignores or overrides most of what it inherits. → drop the inheritance, use composition.
 
-### 4. Spawn both sub-agents in parallel
+### 4. Evaluate both axes
 
-Send a single message with two `Agent` tool calls. Use the `general-purpose` subagent for both.
+Use the briefs below for direct review or for bounded read-only subagents through
+the host's available delegation tools. Give each reviewer the resolved comparison
+scope and source material; reviewers return findings without editing or delegating.
 
 **Standards sub-agent prompt** — include:
 
@@ -78,6 +97,15 @@ If the spec is missing, skip the Spec sub-agent and note this in the final repor
 Present the two reports under `## Standards` and `## Spec` headings, verbatim or lightly cleaned. Do **not** merge or rerank findings — the two axes are deliberately separate (see _Why two axes_).
 
 End with a one-line summary: total findings per axis, and the worst issue _within each axis_ (if any). Don't pick a single winner across axes — that's the reranking the separation exists to prevent.
+
+## Completion
+
+Finish when the in-scope changed files and relevant nearby code have been evaluated
+against the available standards and requirements, and each reported finding has
+supporting evidence. Separate defects from optional simplifications. State which
+checks were run and which behaviors remain unverified; an empty findings list is
+a valid result. Apply fixes only when included in the user's request, then verify
+those fixes without expanding into unrelated cleanup.
 
 ## Why two axes
 

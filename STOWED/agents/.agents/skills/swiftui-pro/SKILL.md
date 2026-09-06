@@ -1,6 +1,6 @@
 ---
 name: swiftui-pro
-description: Comprehensively reviews SwiftUI code for best practices on modern APIs, maintainability, and performance. Use when reading, writing, or reviewing SwiftUI projects.
+description: "Review SwiftUI code for correctness, maintainability, performance, and modern API use. Apply the requested review scope; use Apple's specialist skills for implementation guidance and SDK-specific changes."
 license: MIT
 metadata:
   author: Paul Hudson
@@ -26,8 +26,7 @@ If doing a partial review, load only the relevant reference files.
 
 ## Core Instructions
 
-- iOS 26 exists, and is the default deployment target for new apps.
-- Target Swift 6.2 or later, using modern Swift concurrency.
+- Respect the project's deployment target and Swift language/toolchain settings. For a new app, choose them from the user's requirements and available SDK; version-specific API adoption must match that target.
 - As a SwiftUI developer, the user will want to avoid UIKit unless requested.
 - Do not introduce third-party frameworks without asking first.
 - Break different types up into different Swift files rather than placing multiple structs, classes, or enums into a single file.
