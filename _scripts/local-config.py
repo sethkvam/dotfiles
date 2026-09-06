@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import os
 from pathlib import Path
 import plistlib
+import subprocess
 import sys
 import tempfile
 
@@ -34,6 +35,29 @@ def check_parents(path: Path, target: Path) -> None:
             raise ValueError(f"Expected a real directory, not a folded Stow link: {parent}")
 
 
+def legacy_contents(destination: Path, legacy: str) -> bytes:
+    try:
+        return destination.read_bytes()
+    except FileNotFoundError:
+        # Updating the checkout removes formerly tracked sources before this
+        # helper can detach their home links. Recover only the known path.
+        revision = subprocess.run(
+            ["git", "-C", str(ROOT), "log", "-1", "--format=%H",
+             "--diff-filter=AM", "HEAD", "--", legacy], capture_output=True,
+        )
+        if revision.returncode == 0 and revision.stdout.strip():
+            result = subprocess.run(
+                ["git", "-C", str(ROOT), "show",
+                 f"{revision.stdout.decode().strip()}:{legacy}"], capture_output=True,
+            )
+            if result.returncode == 0:
+                return result.stdout
+        raise ValueError(
+            f"Cannot recover removed settings for {destination}; restore the legacy "
+            "source from a backup or fetch its Git history, then rerun."
+        ) from None
+
+
 def plan(target: Path, with_limit_watch: bool):
     changes = []
     for relative, (legacy, seed) in FILES.items():
@@ -42,8 +66,7 @@ def plan(target: Path, with_limit_watch: bool):
         if destination.is_symlink():
             if destination.resolve() != (ROOT / legacy).resolve():
                 raise ValueError(f"Refusing unrelated symlink: {destination}")
-            # Read before any changes, including simulation. Broken links fail.
-            changes.append((destination, destination.read_bytes(), os.readlink(destination)))
+            changes.append((destination, legacy_contents(destination, legacy), os.readlink(destination)))
         elif destination.exists():
             if not destination.is_file():
                 raise ValueError(f"Expected a regular file: {destination}")
@@ -91,7 +114,7 @@ def install(target: Path, changes) -> None:
                 os.link(temporary, destination)
             else:
                 if (not destination.is_symlink() or os.readlink(destination) != link
-                        or destination.read_bytes() != content):
+                        or legacy_contents(destination, FILES[destination.relative_to(target).as_posix()][0]) != content):
                     raise ValueError(f"Settings changed during migration; rerun: {destination}")
                 os.replace(temporary, destination)
         finally:

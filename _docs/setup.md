@@ -90,7 +90,9 @@ Existing regular files are left untouched. Legacy symlinks to this checkout's
 Codex settings, Git identity files, `.zshrc.local`, and watcher LaunchAgent are
 replaced with regular files containing exactly the same bytes. Before migration,
 it saves those contents under `~/.local/state/dotfiles/backups/<timestamp>/`.
-It fails on unrelated or broken symlinks and folded parent directories before
+If an update removed a known tracked source, it recovers the last committed
+contents from this checkout's Git history and backs them up before detaching.
+It fails on unrelated or unrecoverable symlinks and folded parent directories before
 applying planned changes. Run it from the checkout those old links reference.
 
 The Stow runner includes the theme and uses `--no-folding`, so runtime directories

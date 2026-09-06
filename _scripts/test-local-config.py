@@ -109,6 +109,36 @@ class LocalConfigTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(list(backups[0].parent.iterdir()), backups)
 
+    def test_upgrade_recovers_sources_removed_by_checkout(self):
+        self.make_legacy()
+        expected = {p: (self.target / p).read_bytes() for p in LEGACY}
+        def git(*args):
+            return subprocess.run(["git", "-C", str(self.repo),
+                                   "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                                   *args], check=True, capture_output=True, text=True).stdout.strip()
+        git("init")
+        git("add", ".")
+        git("commit", "-m", "Legacy settings")
+        legacy_commit = git("rev-parse", "HEAD")
+        for source in LEGACY.values():
+            (self.repo / source).unlink()
+        git("add", "-u")
+        git("commit", "-m", "Detach host configuration")
+        upgrade_commit = git("rev-parse", "HEAD")
+        git("checkout", legacy_commit)
+        git("checkout", upgrade_commit)
+        self.assertTrue(all((self.target / p).is_symlink() for p in LEGACY))
+        result = self.run_config("--simulate")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.target / ".local").exists())
+        result = self.run_config()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        backup, = (self.target / ".local/state/dotfiles/backups").iterdir()
+        for relative, content in expected.items():
+            self.assertFalse((self.target / relative).is_symlink())
+            self.assertEqual((self.target / relative).read_bytes(), content)
+            self.assertEqual((backup / relative).read_bytes(), content)
+
     def test_stow_preserves_host_files_and_ignores_legacy_sources(self):
         self.make_legacy()
         result = self.run_config()

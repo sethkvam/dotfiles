@@ -124,6 +124,7 @@ flowchart TD
     _scripts_brewfile_helpers -->|install or parse export| packageManagers
     _scripts_brewfile_helpers -->|promote successful export| brewManifest
     _templates_host_config -->|seed missing files| _scripts_local_config_py
+    repository -->|Git history recovery for removed settings| _scripts_local_config_py
     toolManifests -->|manual runtime and CLI restore| packageManagers
     bunGlobalInstaller -->|manual exact restore| packageManagers
     codexEnvironment -->|setup and actions| codexWorktree

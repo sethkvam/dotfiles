@@ -15,6 +15,11 @@ It needs Git, Bash, Python 3.11+, jq, ShellCheck, and GNU Stow. It checks:
 - the guard fixtures and every `_scripts/test-*.py` suite, including all six tools
   and temporary-target Stow, local configuration migration, and Brewfile failure tests.
 
+Migration fixtures include a Git checkout that removes legacy settings before
+detaching their home links. Credit fixtures cover repeated token snapshots,
+changed default tiers, missing sources, database paths with URI characters,
+and repeated or delayed calibration acceptance.
+
 The check does not install packages, apply Stow to the home directory, read
 personal Messages or usage history, or contact issue trackers. Test state lives
 in temporary directories. The HTTP tests bind loopback; any skipped test fails

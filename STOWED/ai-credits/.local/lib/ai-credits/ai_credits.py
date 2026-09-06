@@ -604,13 +604,11 @@ class Ledger:
             self.connection.execute(
                 """
                 UPDATE usage_events
-                SET service_tier = COALESCE(service_tier, ?),
-                    credits = ?, pricing_status = ?, pricing_reason = ?,
+                SET credits = ?, pricing_status = ?, pricing_reason = ?,
                     rate_card_version = ?, calibration_factor = ?
                 WHERE source = ? AND event_id = ?
                 """,
                 (
-                    tier,
                     credits,
                     status,
                     reason,
@@ -626,6 +624,7 @@ class Ledger:
         self.connection.execute("DELETE FROM source_files")
         self.connection.execute("DELETE FROM source_health")
         self.connection.execute("DELETE FROM meta WHERE key = 'opencode.cursor_ms'")
+        self.connection.execute("DELETE FROM meta WHERE key LIKE 'codex.cumulative.%'")
 
 
 def codex_surface(originator: Any) -> str:
@@ -677,6 +676,8 @@ def collect_codex(ledger: Ledger, codex_home: Path) -> None:
     observed = 0
     for path in files:
         key = file_key(path)
+        cumulative_key = f"codex.cumulative.{key}"
+        previous_total = ledger.get_meta(cumulative_key)
         state = ledger.connection.execute(
             "SELECT * FROM source_files WHERE file_key = ?", (key,)
         ).fetchone()
@@ -694,6 +695,7 @@ def collect_codex(ledger: Ledger, codex_home: Path) -> None:
                 source = "codex-cli"
                 current_model = None
                 current_tier = None
+                previous_total = None
                 warnings.add("source_file_rewritten")
             with path.open("rb") as handle:
                 handle.seek(offset)
@@ -750,6 +752,17 @@ def collect_codex(ledger: Ledger, codex_home: Path) -> None:
                             except (TypeError, ValueError, OverflowError):
                                 warnings.add("event_timestamp_invalid")
                                 continue
+                            total = info.get("total_token_usage")
+                            fingerprint = None
+                            if isinstance(total, Mapping) and cumulative_usage_valid(info):
+                                # Persist only numeric metadata, alongside the file cursor.
+                                fingerprint = json.dumps([integer_or_none(total.get(name)) for name in (
+                                    "input_tokens", "cached_input_tokens", "output_tokens",
+                                    "reasoning_output_tokens", "total_tokens",
+                                )])
+                            if fingerprint is not None and fingerprint == previous_total:
+                                continue
+                            previous_total = fingerprint
                             stable_session = str(session_id or key)
                             ledger.upsert_event(
                                 UsageEvent(
@@ -780,6 +793,7 @@ def collect_codex(ledger: Ledger, codex_home: Path) -> None:
                                 warnings.add("cumulative_totals_invalid")
         except OSError:
             warnings.add("source_file_unreadable")
+        ledger.set_meta(cumulative_key, previous_total or "")
         ledger.connection.execute(
             """
             INSERT INTO source_files(
@@ -855,7 +869,7 @@ def collect_opencode(ledger: Ledger, database: Path) -> None:
         ledger.set_health("opencode", "no-sample", "database_missing")
         return
     try:
-        source = sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5)
+        source = sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)
         source.row_factory = sqlite3.Row
         source.execute("PRAGMA busy_timeout=5000")
     except sqlite3.Error:
@@ -1054,20 +1068,15 @@ def build_status(ledger: Ledger, card: RateCard, now: dt.datetime) -> dict[str, 
         state = "verified" if verification["verified_at"] else "unverified"
         if state == "unverified":
             partial_reasons.add(f"{source}_unverified")
-        if source_health and source_health["state"] in (
-            "warning",
-            "error",
-            "schema-drift",
-        ):
-            partial_reasons.add(f"{adapter}_{source_health['state']}")
+        health_state = "unknown" if source_health is None else source_health["state"]
+        if health_state != "observed":
+            partial_reasons.add(f"{adapter}_{health_state}")
         sources.append(
             {
                 "name": source,
                 "state": state,
                 "events": count,
-                "health": (
-                    "unknown" if source_health is None else source_health["state"]
-                ),
+                "health": health_state,
             }
         )
     if recent_unpriced_rows:
@@ -1434,7 +1443,14 @@ def record_exhaustion(app: CreditApplication) -> str:
     if estimated <= 0:
         raise CreditError("cannot calibrate an empty estimate")
     known = float(window["allowance_credits"])
-    factor = known / estimated
+    # Stored factors are absolute multipliers, not corrections to the previous
+    # factor. Remove applied factors before proposing the next one.
+    uncalibrated = app.ledger.connection.execute(
+        """SELECT SUM(credits / calibration_factor) FROM usage_events
+           WHERE occurred_at >= ? AND occurred_at < ? AND credits IS NOT NULL""",
+        (window["starts_at"], window["resets_at"]),
+    ).fetchone()[0]
+    factor = known / float(uncalibrated)
     cursor = app.ledger.connection.execute(
         """
         INSERT INTO calibrations(
@@ -1464,7 +1480,9 @@ def accept_calibration(app: CreditApplication, calibration_id: int) -> str:
     effective = parse_timestamp(row["window_start"]) + dt.timedelta(
         hours=app.card.window_hours
     )
-    accepted = iso_z(utc_now())
+    accepted_at = utc_now()
+    effective = max(effective, accepted_at)
+    accepted = iso_z(accepted_at)
     app.ledger.connection.execute(
         "UPDATE calibrations SET status = 'accepted', accepted_at = ? WHERE id = ?",
         (accepted, calibration_id),
