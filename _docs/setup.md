@@ -127,6 +127,23 @@ Sign in to Codex and configure plugins/MCP servers on each host. Review the seed
 Bash hook when Codex asks to trust it. The model profiles remain shared files;
 the [profile guide](../docs/agents/model-profiles.md) explains selection.
 
+### Shared instructions and Orca skills
+
+`STOWED/agents/.agents/AGENTS.md` is the canonical global instruction file.
+`STOWED/agents/.codex/AGENTS.md` is a relative symlink to it, so Codex loads the
+same content through `~/.codex/AGENTS.md` without a second copy or a prompt-time
+include. After installation, `codex debug prompt-input "instruction smoke"`
+should include the shared todo-capture, GitHub diagnostics, and progress rules.
+Start a fresh Codex session or Desktop task to load the updated instructions and
+skill catalog.
+
+The local `orca-orchestration` and `orca-computer-use` skills apply to selected
+Orca workflows. Their adapter names differ from the upstream runtime guide names
+(`orca skills get orchestration` and `orca skills get computer-use`). They are
+maintained here and excluded from the upstream skill updater lock. When migrating
+an existing installation, preserve any local edits before replacing old
+`orchestration` and `computer-use` skill copies with the renamed Stow sources.
+
 ## Configuration ownership
 
 | Owner | Files | Update behavior |

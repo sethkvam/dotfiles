@@ -1,12 +1,14 @@
 # Codex model profiles
 
-The base model lives in the Git-backed Codex config. Portable templates use Astra/XHigh.
+The machine default comes from `STOWED/agents/.codex/config.toml`. The portable
+template in `_templates/codex/config.toml` is a separate starting point for another
+machine; it does not set this machine's model or effort.
 Named CLI profiles make stronger or cheaper model choices explicit without changing approvals, sandboxing,
 hooks, plugins, network policy, or any other authority setting.
 
 | Invocation | Model and effort | Use when |
 | --- | --- | --- |
-| `codex` | Tracked setting (template: Astra / XHigh) | Use the model selected on this machine |
+| `codex` | Tracked machine setting | Use the model selected on this machine |
 | `codex --profile quick` | Luna / Low | Mechanical, reversible work with deterministic validation |
 | `codex --profile build` | Terra / High | Substantive implementation with settled architecture and clear acceptance |
 | `codex --profile deep` | Sol / XHigh | Ambiguous diagnosis, architecture, migrations, security, privacy, or expensive failure |
@@ -15,12 +17,9 @@ hooks, plugins, network policy, or any other authority setting.
 
 ## Base default
 
-Set this machine's base model in `~/.codex/config.toml`:
-
-```toml
-model = "gpt-6-astra"
-model_reasoning_effort = "xhigh"
-```
+Set this machine's base model and effort in `~/.codex/config.toml`. Read its
+`model` and `model_reasoning_effort` values for the current default rather than
+copying the portable template over the live configuration.
 
 The installed file links to `STOWED/agents/.codex/config.toml`, so edits remain
 visible to Git. `_templates/codex/config.toml` is a portable reference for another
@@ -37,7 +36,9 @@ codex --profile deep -c 'model_reasoning_effort="max"'
 
 ## Routing rules
 
-- Start with the default unless the task clearly matches another row.
+- Preserve an explicitly selected session model. The rows above guide new task
+  selection; choosing a skill does not require relaunching an Astra lead on Sol.
+- Otherwise start with the default unless the task clearly matches another row.
 - Use `quick` only when the result is easy to verify and cheap to reverse.
 - Use `build` when the desired behavior and integration seams are already
   settled.
