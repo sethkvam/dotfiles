@@ -1354,7 +1354,7 @@ class FzfClient:
 
 
 def review_picker(
-    candidates: Sequence[Candidate], fzf: FzfClient
+    candidates: Sequence[Candidate], fzf: FzfClient, *, create_all: bool = False
 ) -> ReviewSelection:
     retry_by_id = {
         item.candidate_id: item
@@ -1366,7 +1366,11 @@ def review_picker(
         for item in candidates
         if item.creatable and not item.saved_approved
     }
-    staged_actions: dict[str, str] = {}
+    staged_actions: dict[str, str] = {
+        identifier: "create"
+        for identifier, item in candidate_by_id.items()
+        if create_all and not item.existing_url_issue
+    }
     # Exact URL matches remain visible so selecting Create can request the
     # explicit override in the final summary. Source matches are never present.
     while candidate_by_id:
@@ -2347,6 +2351,10 @@ def run_review(
 ) -> int:
     if require_tty and (not sys.stdin.isatty() or not sys.stdout.isatty()):
         raise IngestionError("review requires an interactive terminal")
+    since = getattr(args, "since", None)
+    until = getattr(args, "until", None)
+    if since and until and since > until:
+        raise IngestionError("--since must be on or before --until")
     with advisory_lock(paths.lock):
         config = load_config(paths.config)
         destination = destination_from_args(args, config.destination)
@@ -2368,10 +2376,23 @@ def run_review(
             )
         with review_stage("candidate-preparation", timings):
             occurrences = occurrence_candidates(messages)
+            # Filter occurrences before URL consolidation so out-of-range notes
+            # and source markers never enter the selected batch.
+            occurrences = [
+                item for item in occurrences
+                if (since is None or item.sent_at.astimezone().date() >= since)
+                and (until is None or item.sent_at.astimezone().date() <= until)
+            ]
             candidates, unavailable = prepare_candidates(occurrences, snapshot, existing)
         print_discovery(stats, len(candidates))
+        if since or until:
+            print(
+                f"Date range (local, inclusive): {since or 'configured start'} "
+                f"through {until or 'latest'}; configured discovery start still applies."
+            )
         if unavailable:
-            print(f"Unavailable pending candidates: {unavailable}.")
+            qualifier = " or outside the date range" if since or until else ""
+            print(f"Unavailable{qualifier} approved occurrences: {unavailable}.")
         source_matches = [item for item in candidates if item.existing_source_issue]
         if source_matches:
             print(
@@ -2382,7 +2403,10 @@ def run_review(
         if not reviewable:
             print("No reviewable candidates remain.")
             return 0
-        selection = review_picker(reviewable, fzf or FzfClient())
+        selection = review_picker(
+            reviewable, fzf or FzfClient(),
+            create_all=getattr(args, "create_all", False),
+        )
         had_staged_actions = bool(selection.creates or selection.dismissals)
         if not had_staged_actions:
             print(
@@ -2548,6 +2572,15 @@ def run_doctor(
     return 0 if all(passed for _, passed, _ in checks) else 1
 
 
+def review_date(value: str) -> dt.date:
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+            raise ValueError
+        return dt.date.fromisoformat(value)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("use a valid date in YYYY-MM-DD format") from exc
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="imessage-todo",
@@ -2573,6 +2606,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     review_destination.add_argument(
         "--linear-team", default=None, help="override with a Linear team UUID"
+    )
+    review.add_argument(
+        "--since", type=review_date, metavar="YYYY-MM-DD",
+        help="include messages on or after this local date (within configured discovery window)",
+    )
+    review.add_argument(
+        "--until", type=review_date, metavar="YYYY-MM-DD",
+        help="include messages through this local date, inclusive",
+    )
+    review.add_argument(
+        "--create-all", action="store_true",
+        help="stage all matching fresh items for Create; skip exact URL duplicates; still review and confirm",
     )
     review.add_argument(
         "--dry-run",

@@ -141,6 +141,28 @@ Keep remote duplicate checks fresh. Do not add a cache or move writes ahead of
 confirmation to reduce startup time. Synthetic timing results and the first
 cleanup decision are in [the CLI review](research/cli-cleanup-2026-09-06.md).
 
+## Select a date range in one step
+
+To stage all uncaptured items from August 16 through September 6 for Create:
+
+```bash
+imessage-todo review --since 2026-08-16 --until 2026-09-06 --create-all
+```
+
+`--since` and `--until` are inclusive local calendar dates; either may be
+omitted. They narrow the configured discovery window, without changing setup
+or selecting additional conversations. Messages are filtered before repeated
+URLs are grouped, so notes from outside the range stay outside the batch.
+Omit `--create-all` to review the date range with ordinary manual selection.
+
+`--create-all` opens the picker with matching fresh items staged for Create.
+Exact URL duplicates remain Pending; source-marker matches cannot be recreated.
+Use `Ctrl-P` to return selected items to Pending or `Ctrl-X` to dismiss them.
+Press `Esc` to review the summary, keep or adjust each item's labels, and type
+`CONFIRM` to apply the batch. Add `--dry-run` to try this without writes.
+Previously approved retries within the range retain the existing retry behavior;
+retries outside the range remain untouched.
+
 ## Review Controls and Confirmation
 
 Candidates are shown newest first. An explicit `todo:`, `explore:`, or
