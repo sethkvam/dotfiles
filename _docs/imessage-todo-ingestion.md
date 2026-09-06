@@ -115,6 +115,32 @@ correctness, or live destination behavior. The doctor, dry review, two-item
 create, and repeat check above are the manual production checks for each
 configured destination.
 
+## Measure review startup
+
+Run this in your usual terminal with Messages access:
+
+```bash
+imessage-todo review --dry-run --timings
+```
+
+The optional timing lines on stderr report remote reconciliation, local message
+discovery, and candidate preparation in seconds. They contain fixed stage names
+and durations only. They exclude picker time, confirmation time, and issue
+creation. A failed stage still reports its elapsed time. Ordinary review output
+stays unchanged when the flag is absent.
+
+GitHub reconciliation now requests all pages of open and closed issues through
+`gh api graphql --paginate --slurp`, selecting only issue URLs and bodies. It
+rejects partial or malformed responses before the picker opens. The previous
+1,000-issue limit could miss an older capture; increasing an arbitrary limit
+would leave the same failure at a later date. Review no longer makes a redundant
+repository preflight request; `doctor` retains its explicit access check.
+
+Use the stage timings from a few normal reviews to choose the next improvement.
+Keep remote duplicate checks fresh. Do not add a cache or move writes ahead of
+confirmation to reduce startup time. Synthetic timing results and the first
+cleanup decision are in [the CLI review](research/cli-cleanup-2026-09-06.md).
+
 ## Review Controls and Confirmation
 
 Candidates are shown newest first. An explicit `todo:`, `explore:`, or

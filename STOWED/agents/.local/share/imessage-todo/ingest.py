@@ -27,6 +27,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -1539,19 +1540,26 @@ class GitHubClient:
             )
 
     def existing_issues(self) -> ExistingIssues:
-        self.preflight()
+        # Request only reconciliation fields. gh owns cursor pagination; this
+        # query includes both open and closed issues, without a total-count cap.
+        owner, separator, name = self.repository.partition("/")
+        if not separator or not owner or not name:
+            raise IngestionError("GitHub destination must be owner/repository")
+        query = """
+            query($owner: String!, $name: String!, $endCursor: String) {
+              repository(owner: $owner, name: $name) {
+                issues(first: 100, after: $endCursor,
+                       orderBy: {field: CREATED_AT, direction: ASC}) {
+                  nodes { url body }
+                  pageInfo { hasNextPage endCursor }
+                }
+              }
+            }
+        """
         result = self._run(
             [
-                "issue",
-                "list",
-                "--repo",
-                self.repository,
-                "--state",
-                "all",
-                "--limit",
-                "1000",
-                "--json",
-                "url,body",
+                "api", "graphql", "--paginate", "--slurp",
+                "-F", f"owner={owner}", "-F", f"name={name}", "-f", f"query={query}",
             ]
         )
         if result.returncode != 0:
@@ -1560,10 +1568,36 @@ class GitHubClient:
                 f"(gh exit {result.returncode})"
             )
         try:
-            payload = json.loads(result.stdout)
-        except json.JSONDecodeError as exc:
-            raise IngestionError("GitHub CLI returned invalid issue JSON") from exc
-        return extract_existing_issues(payload)
+            pages = json.loads(result.stdout)
+            if not isinstance(pages, list) or not pages:
+                raise ValueError
+            issues: list[dict[str, Any]] = []
+            for index, page in enumerate(pages):
+                if page.get("errors"):
+                    raise ValueError
+                connection = page["data"]["repository"]["issues"]
+                nodes = connection["nodes"]
+                if not isinstance(nodes, list):
+                    raise ValueError
+                info = connection["pageInfo"]
+                if info["hasNextPage"] is not (index < len(pages) - 1):
+                    raise ValueError
+                if info["hasNextPage"] and not info.get("endCursor"):
+                    raise ValueError
+                for node in nodes:
+                    if not isinstance(node, dict) or not isinstance(node.get("url"), str):
+                        raise ValueError
+                    if "body" not in node or (
+                        node["body"] is not None and not isinstance(node["body"], str)
+                    ):
+                        raise ValueError
+                    issues.append(node)
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            # Never echo API output: it can contain private issue bodies.
+            raise IngestionError(
+                "GitHub CLI returned an incomplete or invalid issue scan"
+            ) from exc
+        return extract_existing_issues(issues)
 
     def create_issue(self, draft: IssueDraft) -> str:
         temporary: str | None = None
@@ -2288,6 +2322,19 @@ def run_setup(
         return 0
 
 
+@contextlib.contextmanager
+def review_stage(name: str, enabled: bool) -> Iterator[None]:
+    """Emit aggregate timing only; keep private candidate data out of metrics."""
+    if not enabled:
+        yield
+        return
+    started = time.perf_counter()
+    try:
+        yield
+    finally:
+        print(f"Timing {name}: {time.perf_counter() - started:.3f}s", file=sys.stderr)
+
+
 def run_review(
     args: argparse.Namespace,
     paths: Paths,
@@ -2312,12 +2359,16 @@ def run_review(
             client = linear_factory(destination.target)
         # A complete duplicate scan is mandatory before any private content is
         # displayed for staging. Failure stops before fzf.
-        existing = client.existing_issues()
-        messages, stats = MessagesDatabase(paths.messages_db).messages(
-            config.chat_ids, config.initial_review_start
-        )
-        occurrences = occurrence_candidates(messages)
-        candidates, unavailable = prepare_candidates(occurrences, snapshot, existing)
+        timings = getattr(args, "timings", False)
+        with review_stage("remote-reconciliation", timings):
+            existing = client.existing_issues()
+        with review_stage("message-discovery", timings):
+            messages, stats = MessagesDatabase(paths.messages_db).messages(
+                config.chat_ids, config.initial_review_start
+            )
+        with review_stage("candidate-preparation", timings):
+            occurrences = occurrence_candidates(messages)
+            candidates, unavailable = prepare_candidates(occurrences, snapshot, existing)
         print_discovery(stats, len(candidates))
         if unavailable:
             print(f"Unavailable pending candidates: {unavailable}.")
@@ -2527,6 +2578,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--dry-run",
         action="store_true",
         help="run discovery and review without state or destination writes",
+    )
+    review.add_argument(
+        "--timings", action="store_true",
+        help="print aggregate pre-picker stage durations to stderr",
     )
     doctor = subparsers.add_parser(
         "doctor", help="check local requirements without changing Messages or state"
