@@ -85,15 +85,15 @@ bash _scripts/stowfile.sh
 mise exec -- bash _scripts/bun-global-install.sh
 ```
 
-`local-config.py` copies missing defaults into regular home-directory files.
-Existing regular files are left untouched. Legacy symlinks to this checkout's
-Codex settings, Git identity files, `.zshrc.local`, and watcher LaunchAgent are
-replaced with regular files containing exactly the same bytes. Before migration,
-it saves those contents under `~/.local/state/dotfiles/backups/<timestamp>/`.
-If an update removed a known tracked source, it recovers the last committed
-contents from this checkout's Git history and backs them up before detaching.
-It fails on unrelated or unrecoverable symlinks and folded parent directories before
-applying planned changes. Run it from the checkout those old links reference.
+`local-config.py` seeds missing Git identity overrides and `.zshrc.local`.
+It preserves existing regular files and detaches only untracked local overrides,
+with a backup under `~/.local/state/dotfiles/backups/<timestamp>/`.
+
+Stow links the previously tracked Codex config, hooks, hooks backup, and watcher
+LaunchAgent directly into Git. Edits through those links change repository
+files. If an existing regular file conflicts, back up both versions and preserve
+your current settings in the repository source before replacing it with a link.
+Do not use Stow's `--adopt` to resolve a conflict without reviewing its contents.
 
 The Stow runner includes the theme and uses `--no-folding`, so runtime directories
 stay real. It does not reload your shell or launch background services. Bun's
@@ -131,28 +131,26 @@ the [profile guide](../docs/agents/model-profiles.md) explains selection.
 
 | Owner | Files | Update behavior |
 | --- | --- | --- |
-| Git and Stow | Shell/Git defaults, named Codex profiles, rules, skills, local tool source | Edit the repository; linked defaults change with it. |
-| Git seed templates | `_templates/codex/*`, `_templates/zshrc.local`, Git local example | Used only for missing files; never merged over existing settings. |
-| Host and applications | `~/.codex/config.toml`, `hooks.json`, project trust, plugin state, local paths, `.gitconfig.local/personal/work`, `.zshrc.local` | Regular files outside Git; edit locally or through the owning app. |
-| Host-generated service | `~/Library/LaunchAgents/com.kvams.codex-limit-watch.plist` | Rendered for this home directory on explicit installation; activation stays manual. |
+| Git and Stow | Shell/Git defaults, Codex config/hooks/hooks backup, named profiles, rules, skills, tool source, and watcher LaunchAgent | Live files are linked into the repository. Review their changes with Git. |
+| Portable reference templates | `_templates/codex/*`, watcher template | Optional starting points for another machine; never overwrite the tracked live settings automatically. |
+| Local seed templates | `_templates/zshrc.local`, Git local example | Seed missing local overrides only. |
+| Host and applications | Previously untracked Git identity overrides, `.zshrc.local`, credentials, databases, downloaded plugins, and runtime state | Remain local and untracked. |
 
-Codex supports user config plus separate `<name>.config.toml` profile layers.
-The seed is a provisioning input, not an extra Codex include layer. Change
-`~/.codex/config.toml` for this machine; review and manually adopt future seed
-changes when appropriate.
-[Official Codex configuration documentation](https://learn.chatgpt.com/docs/config-file/config-advanced#profiles)
+Codex config and hook registration remain Git-backed, including settings written
+by applications. Application writes that replace a symlink can break that link;
+check the live file and preserve its latest contents before relinking it.
+Portable templates provide references for another machine, while the tracked
+live settings preserve this machine's configuration.
 
-Old machine files inside `STOWED` are ignored by both Git and Stow and may remain
-as migration sources. Do not force-add them. Migration backups preserve local
-settings, including private values; keep them on this machine. To recover,
-copy the needed backup's contents into its regular home-directory destination
-and restart the owning app. Do not restore the old symlink.
+Local migration backups can contain private values. Keep them on this machine.
+Restore the required contents to the appropriate repository source for a tracked
+file, or to the regular home file for an untracked override.
 
 ## Optional projects and services
 
-- [Codex limit watcher](codex-limit-watch.md): create a missing LaunchAgent with
-  `python3 -B _scripts/local-config.py --with-limit-watch`, then follow its
-  notification and activation checks. This command never loads the service.
+- [Codex limit watcher](codex-limit-watch.md): Stow links the tracked LaunchAgent.
+  Review its absolute command path on another machine before following the
+  notification and activation checks. Stow never loads the service.
 - [Blender MCP validation](validation.md#blender-mcp): initialize the submodule
   from the private `sethkvam/blender_mcp` development copy and restore its
   environment separately. GitHub access is required. The Brewfile's `blender-mcp-server`

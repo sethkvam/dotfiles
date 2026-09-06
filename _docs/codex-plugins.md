@@ -1,7 +1,7 @@
 # Codex plugins and computer access
 
-Codex plugin enablement belongs to the host's regular `~/.codex/config.toml`.
-The repository supplies only portable initial defaults; see [setup](setup.md).
+Codex plugin enablement lives in the Git-backed `~/.codex/config.toml`.
+The repository retains the live settings; see [setup](setup.md).
 Downloaded plugins, OAuth tokens, browser data, website approvals, and macOS
 privacy permissions remain account- or machine-local state.
 

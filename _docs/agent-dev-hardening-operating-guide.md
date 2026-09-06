@@ -167,9 +167,9 @@ for malformed input and several bypass cases.
 
 ### Restore configuration
 
-Restore focused host settings from a local backup; use `_templates/codex/`
-for portable defaults. The base config and hook registration are regular local
-files, while guard source and rules remain tracked. After any configuration or hook rollback:
+Restore focused settings in the tracked repository sources from Git or a local
+backup. The base config and hook registration remain Git-backed links, alongside
+guard source and rules. `_templates/codex/` provides portable references. After any configuration or hook rollback:
 
 ```sh
 jq empty "$HOME/.codex/hooks.json"
@@ -184,9 +184,9 @@ read-only SQLite checks before considering remediation.
 
 ## Reproducing on a new machine
 
-Follow the [canonical setup guide](setup.md). It seeds missing local Codex
-settings, preserves existing configuration, and installs rules and guard source
-with Stow's `--no-folding` option. Then validate the host integration:
+Follow the [canonical setup guide](setup.md). It preserves local overrides and
+links tracked Codex settings, rules, and guard source with Stow's `--no-folding`
+option. Then validate the host integration:
 
 1. Confirm `~/.codex/rules/hardening.rules` and the Bash guard resolve to the
    repository while `~/.codex/rules` remains a real directory. Preserve any

@@ -23,7 +23,6 @@ From the dotfiles checkout:
 
 ```bash
 cd ~/.dotfiles
-python3 -B _scripts/local-config.py --with-limit-watch
 stow --no-folding --dir="$PWD/STOWED" --target="$HOME" --verbose codex-limit-watch
 codex-limit-watch check
 codex-limit-watch test-notification
@@ -32,10 +31,9 @@ launchctl bootstrap \
   "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
 ```
 
-The configuration helper renders a missing LaunchAgent from `_templates/` with
-this home directory's absolute command path. It leaves an existing regular file
-unchanged and never loads the service. Follow the [setup guide](setup.md) for
-prerequisites and migration of older Stow links.
+Stow links the tracked LaunchAgent. On another machine, review its absolute
+command path before loading it. `_templates/` retains a portable reference.
+Follow the [setup guide](setup.md) for prerequisites.
 
 The first check records a baseline and does not notify. The LaunchAgent runs the
 same check every 60 seconds with `--stop-after-reset`. Network, authentication,
@@ -314,8 +312,7 @@ cd ~/.dotfiles/STOWED
 stow -D --target="$HOME" codex-limit-watch
 ```
 
-The regular LaunchAgent file remains after unstowing. After booting it out, it
-can be moved aside independently if the watcher is being removed permanently.
+Unstowing removes the LaunchAgent link and preserves its repository source.
 
 Neither command deletes the metadata-only state directory. Move that directory
 aside if a fresh baseline is needed.

@@ -124,7 +124,6 @@ flowchart TD
     _scripts_brewfile_helpers -->|install or parse export| packageManagers
     _scripts_brewfile_helpers -->|promote successful export| brewManifest
     _templates_host_config -->|seed missing files| _scripts_local_config_py
-    repository -->|Git history recovery for removed settings| _scripts_local_config_py
     toolManifests -->|manual runtime and CLI restore| packageManagers
     bunGlobalInstaller -->|manual exact restore| packageManagers
     codexEnvironment -->|setup and actions| codexWorktree
@@ -136,7 +135,7 @@ flowchart TD
     subgraph targets["Managed targets"]
         direction TB
         %% source[home_local_config]: _scripts/local-config.py, _templates/**
-        home_local_config["Host config, identities, and LaunchAgent"]
+        home_local_config["Untracked local overrides and identities"]
         homeLinks["Home-directory symlinks"]
         agentConfig["Codex, OpenCode, skills, hooks, and Bash guard"]
         shellConfig["Shell, Git, SSH, tmux, editor, and runtime config"]
@@ -178,7 +177,7 @@ flowchart TD
     aiCreditsRuntime -->|renders estimate| creditStatus
     codexAccountMeter -->|read only| codexLimitWatchRuntime
     homeLinks -->|watcher command| codexLimitWatchRuntime
-    home_local_config -->|manual LaunchAgent activation| codexLimitWatchRuntime
+    shellConfig -->|tracked LaunchAgent, manual activation| codexLimitWatchRuntime
     codexLimitWatchRuntime -->|local notification| codexResetAlert
     codexLimitWatchRuntime -->|publishes reset only| ntfyPushService
     ntfyPushService -->|pushes| codexResetAlert
@@ -220,7 +219,7 @@ flowchart TD
 
 | Area                | Source of truth                                         | What the diagram claims                                                                                                                                            |
 | ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`                     | GNU Stow links portable defaults, profiles, source, and the shell theme; machine-owned files are excluded. `_scripts/local-config.py` seeds missing host settings or preserves existing legacy-link contents with a local backup.                                                                                                    |
+| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`                     | GNU Stow links defaults, live Codex settings, the watcher LaunchAgent, profiles, source, and the shell theme; untracked local overrides are excluded. `_scripts/local-config.py` seeds missing host settings or preserves existing legacy-link contents with a local backup.                                                                                                    |
 | Local tools         | `homebrew/Brewfile`, mise config, JavaScript tool manifests, and `_scripts/bun-global-install.sh` | The Brewfile declares Homebrew packages plus persistent npm and uv tools; mise declares Bun and language runtimes; an exact Bun-global manifest has a manual restore script; the npm list is reference-only and the on-demand JavaScript list documents manual invocations. Brewfile helpers install without upgrades and promote only successful, parsed exports. None proves installation on a host. |
 | Codex worktrees     | `.codex/environments/environment.toml`, `_scripts/check.py`, `_scripts/test-*.py`, `_scripts/test-bash-guard.sh` | New managed worktrees check prerequisites. Validate checks tracked AI-credit sources, submodule metadata, shell syntax/lint, guard fixtures, and all Dotfiles Python suites; skipped tests fail the aggregate check. Blender and host acceptance remain separate. |
 | Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
@@ -231,7 +230,7 @@ flowchart TD
 | Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
 | Issue workbench web review | `STOWED/agents/.local/bin/issue-workbench-web`, `STOWED/agents/.local/share/issue-workbench-web/**`, `_scripts/test-issue-workbench-web.py` | Stow exposes a loopback-only reviewer backed by disposable private SQLite state. An opt-in confirmed handoff creates only an isolated worktree and prompt packet for a separate operator-controlled Codex task. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
-| Setup and local ownership | `_docs/setup.md`, `_scripts/local-config.py`, `_templates/**`, package ignore files | One manual macOS setup path covers runtime restoration, Stow, and host-owned configuration. Initial copies and migration are fixture-tested; a full fresh macOS installation remains unverified. |
+| Setup and local ownership | `_docs/setup.md`, `_scripts/local-config.py`, `_templates/**`, package ignore files | One manual macOS setup path covers runtime restoration, Stow, tracked settings, and untracked local overrides. Initial copies and migration are fixture-tested; a full fresh macOS installation remains unverified. |
 
 ## Refresh contract
 

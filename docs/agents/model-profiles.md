@@ -1,12 +1,12 @@
 # Codex model profiles
 
-The base model is a host-owned setting; the initial seed uses Astra/XHigh.
+The base model lives in the Git-backed Codex config. Portable templates use Astra/XHigh.
 Named CLI profiles make stronger or cheaper model choices explicit without changing approvals, sandboxing,
 hooks, plugins, network policy, or any other authority setting.
 
 | Invocation | Model and effort | Use when |
 | --- | --- | --- |
-| `codex` | Host setting (seed: Astra / XHigh) | Use the model selected on this machine |
+| `codex` | Tracked setting (template: Astra / XHigh) | Use the model selected on this machine |
 | `codex --profile quick` | Luna / Low | Mechanical, reversible work with deterministic validation |
 | `codex --profile build` | Terra / High | Substantive implementation with settled architecture and clear acceptance |
 | `codex-lead` or `codex --profile deep` | Sol / XHigh | Ambiguous diagnosis, architecture, migrations, security, privacy, or expensive failure |
@@ -21,9 +21,9 @@ model = "gpt-6-astra"
 model_reasoning_effort = "xhigh"
 ```
 
-The installed file is a regular, host-owned file. `_templates/codex/config.toml`
-seeds missing settings during [setup](../../_docs/setup.md); existing settings
-are preserved. Named profile files remain Stow links. The base applies
+The installed file links to `STOWED/agents/.codex/config.toml`, so edits remain
+visible to Git. `_templates/codex/config.toml` is a portable reference for another
+machine. Named profile files remain Stow links. The base applies
 when a new task starts without an explicit profile or model selection; it does
 not rewrite an already-running session or the named profile files.
 

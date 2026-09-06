@@ -15,8 +15,8 @@ It needs Git, Bash, Python 3.11+, jq, ShellCheck, and GNU Stow. It checks:
 - the guard fixtures and every `_scripts/test-*.py` suite, including all six tools
   and temporary-target Stow, local configuration migration, and Brewfile failure tests.
 
-Migration fixtures include a Git checkout that removes legacy settings before
-detaching their home links. Credit fixtures cover repeated token snapshots,
+Configuration fixtures verify that tracked settings remain linked through
+Stow and helper reruns, while untracked overrides retain their contents. Credit fixtures cover repeated token snapshots,
 changed default tiers, missing sources, database paths with URI characters,
 and repeated or delayed calibration acceptance.
 

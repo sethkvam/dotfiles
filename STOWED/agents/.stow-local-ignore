@@ -1,4 +1,4 @@
-# Codex and desktop integrations write these files; seed/migrate regular files.
-^/\.codex/config\.toml(?:\..*)?$
-^/\.codex/hooks\.json(?:\..*)?$
+# Keep newly generated backups local; link the previously tracked files.
+^/\.codex/config\.toml\..*$
+^/\.codex/hooks\.json\.(?!bak$).*$
 \.DS_Store

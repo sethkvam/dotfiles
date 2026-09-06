@@ -18,6 +18,7 @@ directories real with `--no-folding`, and exits on Stow failures. It does not
 reload the shell or update packages. Machine-local runtime files remain in
 the home directory rather than being folded into this repository.
 
-Codex's base config/hooks, Git identity overrides, `.zshrc.local`, and the
-watcher LaunchAgent are excluded from Stow. Named Codex profiles, rules, skills,
-shell defaults, and the Oh My Zsh theme remain linked.
+Codex's base config, hooks, hooks backup, and watcher LaunchAgent remain tracked
+and linked. Git identity overrides and `.zshrc.local` remain untracked regular
+files. Named Codex profiles, rules, skills, shell defaults, and the Oh My Zsh
+theme remain linked.

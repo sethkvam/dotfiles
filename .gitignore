@@ -1,11 +1,9 @@
 *.local
 !_templates/zshrc.local
-# Legacy machine-owned files stay on disk for migration, but leave Git/Stow.
-/STOWED/agents/.codex/config.toml
+# Untracked local backups remain outside Git; preserve previously tracked files.
 /STOWED/agents/.codex/config.toml.*
-/STOWED/agents/.codex/hooks.json
 /STOWED/agents/.codex/hooks.json.*
-/STOWED/codex-limit-watch/Library/LaunchAgents/
+!/STOWED/agents/.codex/hooks.json.bak
 # Track only AI-credit source, never ledgers or other machine-local state.
 !STOWED/ai-credits/.local/
 STOWED/ai-credits/.local/*
