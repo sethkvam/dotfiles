@@ -71,6 +71,15 @@ A reviewed candidate occurrence explicitly excluded from capture and future revi
 **Approved candidate**:
 A candidate explicitly selected for capture but not yet confirmed as durably saved.
 
+**Device queued action**:
+An approved native-app capture or edit stored on the iPhone or watch with a stable
+request UUID, awaiting a confirmed Mac transaction. A device queued action is not
+yet a captured item or a committed edit.
+
+**Edit receipt**:
+The frozen response and payload digest committed alongside an item edit, allowing
+an identical request UUID to replay its acknowledgment without editing twice.
+
 **Captured item**:
 An approved task saved with a stable UUID by a committed local SQLite transaction.
 Legacy GitHub/Linear captures retain their durable external issue receipts.

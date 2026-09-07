@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -304,13 +305,28 @@ class Inbox:
             raise InboxError("Manual capture requires a UUID request ID") from exc
         return self.capture_batch([dict(title=title, notes=notes, workflow=workflow, labels=labels or [], urls=urls or [], sources=[{"source_key": "manual:" + canonical}])])[0]
 
-    def edit(self, item_id, revision, changes):
+    def edit(self, item_id, revision, changes, *, request_id=None):
         allowed = {"title", "notes", "urls", "workflow", "labels", "state"}
         if not isinstance(changes, dict) or not changes or set(changes) - allowed:
             raise InboxError("Invalid item changes")
         if type(revision) is not int or revision < 1:
             raise InboxError("Invalid item revision")
+        receipt_key = None
+        if request_id is not None:
+            try:
+                receipt_key = "edit_receipt:" + str(uuid.UUID(str(request_id)))
+            except (ValueError, TypeError, AttributeError) as exc:
+                raise InboxError("Edit requires a UUID request ID") from exc
+        digest = hashlib.sha256(json.dumps([item_id, revision, changes], sort_keys=True,
+                                          separators=(",", ":")).encode()).hexdigest()
         with self.transaction() as connection:
+            if receipt_key:
+                saved = connection.execute("SELECT value FROM metadata WHERE key=?", (receipt_key,)).fetchone()
+                if saved:
+                    receipt = json.loads(saved[0])
+                    if receipt["digest"] != digest:
+                        raise Conflict("Request ID already used for different changes")
+                    return receipt["item"]
             row = connection.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
             if row is None:
                 raise NotFound("Item not found")
@@ -323,7 +339,11 @@ class Inbox:
             valid = validate_content(merged)
             connection.execute("UPDATE items SET title=?,notes=?,urls=?,workflow=?,labels=?,state=?,revision=revision+1,updated_at=? WHERE id=?", (
                 valid["title"], valid["notes"], json.dumps(valid["urls"]), valid["workflow"], json.dumps(valid["labels"]), merged["state"], now(), item_id))
-            return _item(connection.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone())
+            result = _item(connection.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone())
+            if receipt_key:
+                connection.execute("INSERT INTO metadata(key,value) VALUES (?,?)", (
+                    receipt_key, json.dumps({"digest": digest, "item": result})))
+            return result
 
     def receipts(self):
         with self.read() as connection:

@@ -7,6 +7,11 @@ remain operator steps. See [operations](imessage-todo-inbox-operations.md) and
 [shared contracts](imessage-todo-inbox-contract.md). The design below remains the
 reference specification; the implementation notes at the end record refinements.
 
+Native-client extension: [`apps/Inbox`](../apps/Inbox/README.md) adds an iPhone app
+and watch companion over the same authoritative inbox. Its device queues and
+retryable edit receipts are documented in the shared contracts; this plan's
+browser release remains the original baseline.
+
 Date: 2026-09-06
 
 ## Outcome

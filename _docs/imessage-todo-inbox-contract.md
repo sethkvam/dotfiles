@@ -125,3 +125,25 @@ proof that it was never sent.
 requires an operator-created private activation record matching this host and DB.
 `cutover --migration-reviewed --devices-reviewed` backs up then writes that record.
 No marker on a remote host means NOT CAPTURED, never an empty second canonical inbox.
+
+
+## Native client extension (2026-09-06)
+
+`apps/Inbox/` adds SwiftUI iPhone and watch clients; see its README for setup,
+delivery semantics, privacy, and operator acceptance. The watch relays through
+the iPhone. Devices retain subordinate queues/caches and keep stable request UUIDs.
+Only a persisted Mac response permits a saved acknowledgment.
+
+GET `/api/config` additionally returns `capabilities: ["edit-receipts-v1"]`.
+POST `/api/items/{id}/edit` accepts optional `request_id` (UUID). Legacy callers
+remain revision-only. Native callers always supply the UUID. In the existing
+metadata table, `edit_receipt:<UUID>` stores the canonical payload digest and
+frozen committed item response in the edit transaction. Identical retries return
+that response without modifying later revisions; changed-payload reuse is 409.
+Backup/export/restore include these receipts without a schema change. The native
+client refuses edits against servers lacking this capability.
+
+Device queues remain visible on failure. Conflicts require explicit review and a
+new edit based on the latest revision; retries never silently rebase. Neither
+client provides a GitHub publication action. Existing live-data, Tailscale, and
+login activation steps remain operator-owned.

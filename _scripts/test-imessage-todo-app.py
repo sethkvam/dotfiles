@@ -71,6 +71,21 @@ class AppTests(unittest.TestCase):
         self.assertEqual(status, 200, item)
         return payload, item
 
+    def test_native_edit_receipt_and_verification(self):
+        _, item = self.capture()
+        self.assertIn('edit-receipts-v1', self.request('GET', '/api/config')[1]['capabilities'])
+        payload = {'request_id': str(uuid.uuid4()), 'revision': item['revision'], 'changes': {'state': 'done'}}
+        path = '/api/items/' + item['id'] + '/edit'
+        first = self.request('POST', path, payload)
+        self.assertEqual(first[0], 200)
+        repeated = self.request('POST', path, payload)
+        self.assertEqual(repeated[1], first[1])
+        self.assertEqual(self.request('POST', path, payload, overrides={'X-CSRF-Token': None})[0], 403)
+        self.assertEqual(self.request('POST', path, payload, overrides={'Origin': None})[0], 403)
+        self.assertEqual(self.request('POST', path, payload, overrides={'Tailscale-User-Login': None})[0], 403)
+        changed = payload | {'changes': {'state': 'archived'}}
+        self.assertEqual(self.request('POST', path, changed)[0], 409)
+
     def test_capture_duplicate_edit_conflict_and_search(self):
         payload, item = self.capture()
         self.assertEqual(self.request('POST', '/api/items', payload)[1]['id'], item['id'])

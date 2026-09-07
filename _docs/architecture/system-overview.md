@@ -114,6 +114,22 @@ flowchart TD
     _scripts_test_imessage_inbox -->|fixtures only| inboxPython
     repository --> _scripts_test_imessage_inbox
 
+    %% source[apps_Inbox_project]: apps/Inbox/Inbox.xcodeproj/project.pbxproj, apps/Inbox/generate-project.py
+    apps_Inbox_project["Native Inbox iPhone and watch sources"]
+    %% source[apps_Inbox_tests]: apps/Inbox/Tests/**, apps/Inbox/UITests/**
+    apps_Inbox_tests["Swift delivery and native UI checks"]
+    apps_Inbox_xcode["Xcode build and simulator tools"]
+    apps_Inbox_phone["iPhone app - signed-device check pending"]
+    apps_Inbox_watch["Watch companion - paired-device check pending"]
+    repository --> apps_Inbox_project
+    apps_Inbox_project -->|manual build and signing| apps_Inbox_xcode
+    apps_Inbox_tests -->|synthetic verification| apps_Inbox_xcode
+    apps_Inbox_xcode -->|install| apps_Inbox_phone
+    apps_Inbox_xcode -->|install| apps_Inbox_watch
+    apps_Inbox_watch -->|queued actions via WatchConnectivity| apps_Inbox_phone
+    apps_Inbox_phone -->|receipts and recent items| apps_Inbox_watch
+    apps_Inbox_phone -->|owner authenticated HTTPS| inboxServe
+
     repository --> tracked
 
     subgraph runtimeInputs["Runtime inputs not managed by this repository"]
