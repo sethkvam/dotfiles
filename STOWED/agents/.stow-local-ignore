@@ -1,0 +1,4 @@
+# Keep newly generated backups local; link the previously tracked files.
+^/\.codex/config\.toml\..*$
+^/\.codex/hooks\.json\.(?!bak$).*$
+\.DS_Store

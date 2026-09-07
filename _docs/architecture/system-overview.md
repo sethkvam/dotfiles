@@ -29,6 +29,9 @@ flowchart TD
         %% source[imessageTodoImporter]: STOWED/agents/.local/bin/imessage-todo, STOWED/agents/.local/share/imessage-todo/**, _scripts/test-imessage-todo-ingest.py
         imessageTodoImporter["Selective iMessage todo importer"]
 
+        %% source[todoShortlistSource]: STOWED/agents/.local/bin/todo-shortlist, STOWED/agents/.local/share/imessage-todo/shortlist.py, _scripts/test-todo-shortlist.py
+        todoShortlistSource["Local or GitHub public-link shortlist"]
+
         %% source[issueWorkbenchTui]: STOWED/agents/.local/bin/issue-workbench-tui, STOWED/agents/.local/share/issue-workbench-tui/**, _scripts/test-issue-workbench-tui.py
         issueWorkbenchTui["Review-first issue workbench TUI"]
 
@@ -47,8 +50,11 @@ flowchart TD
         %% source[bunGlobalInstaller]: _scripts/bun-global-install.sh, STOWED/npm/bun-global-packages.txt
         bunGlobalInstaller["Bun global CLI restore"]
 
-        %% source[codexEnvironment]: .codex/environments/environment.toml
+        %% source[codexEnvironment]: .codex/environments/environment.toml, _scripts/check.py, _scripts/test-*.py, _scripts/test-bash-guard.sh
         codexEnvironment["Codex worktree environment"]
+
+        %% source[blender_mcp]: .gitmodules, blender_mcp (Git submodule)
+        blender_mcp["Pinned Blender MCP submodule"]
 
         %% source[macosDefaults]: macos/macos.sh
         macosDefaults["macos/macos.sh"]
@@ -59,9 +65,54 @@ flowchart TD
         %% source[vpsRunbook]: _scripts/hetzner-vps/**, _docs/hetzner-vps-hardening-checklist.md
         vpsRunbook["Hetzner VPS scripts and runbook"]
 
-        %% source[draftInstaller]: _scripts/install-UNTESTED.sh
-        draftInstaller["install-UNTESTED.sh"]
+        %% source[_docs_setup_md]: _docs/setup.md
+        _docs_setup_md["macOS setup guide"]
+
+        %% source[_templates_host_config]: _templates/**, STOWED/git/.gitconfig.local.example
+        _templates_host_config["Portable initial settings"]
+
+        %% source[_scripts_brewfile_helpers]: _scripts/brewfile-install.sh, _scripts/brewfile-update.sh
+        _scripts_brewfile_helpers["Brewfile install and atomic export"]
     end
+
+    %% source[_scripts_plannotator_install_sh]: _scripts/plannotator-install.sh
+    _scripts_plannotator_install_sh["Manual Plannotator runtime restore"]
+    %% source[STOWED_agents_plannotator]: STOWED/agents/.local/bin/plannotator, STOWED/agents/.codex/skills/plannotator*/**, STOWED/agents/.local/share/plannotator/**
+    STOWED_agents_plannotator["Plannotator skills and launcher"]
+    plannotatorTargets["Local Codex skills and pinned runtime"]
+    repository --> _scripts_plannotator_install_sh
+    repository --> STOWED_agents_plannotator
+    _scripts_plannotator_install_sh -->|checksum and provenance| plannotatorTargets
+    STOWED_agents_plannotator -->|GNU Stow| plannotatorTargets
+
+    %% source[STOWED_agents_imessage_inbox]: STOWED/agents/.local/share/imessage-todo/inbox.py, STOWED/agents/.local/share/imessage-todo/schema.sql, STOWED/agents/.local/share/imessage-todo/promotion.py, STOWED/agents/.local/share/imessage-todo/migration.py
+    STOWED_agents_imessage_inbox["Approved-item inbox source and schema"]
+    %% source[STOWED_agents_imessage_app]: STOWED/agents/.local/share/imessage-todo/app.py, STOWED/agents/.local/share/imessage-todo/static/**, STOWED/agents/.local/share/imessage-todo/requirements.lock
+    STOWED_agents_imessage_app["Inbox app and locked web runtime"]
+    %% source[STOWED_agents_imessage_cli]: STOWED/agents/.local/share/imessage-todo/inbox_cli.py
+    STOWED_agents_imessage_cli["Manual setup, login, and cutover commands"]
+    %% source[_scripts_test_imessage_inbox]: _scripts/test-imessage-todo-inbox.py, _scripts/test-imessage-todo-app.py, _scripts/test-imessage-todo-migration.py, _scripts/test-imessage-todo-promotion.py, _scripts/test-imessage-todo-local-review.py, _scripts/test-imessage-todo-cli.py, _scripts/check.py, _scripts/test-imessage-todo-browser.js
+    _scripts_test_imessage_inbox["Synthetic inbox acceptance checks"]
+    inboxPython["Python SQLite CLI and FastAPI loopback service"]
+    inboxOwnedState["Private authoritative inbox and backups"]
+    inboxLogin["User LaunchAgent - manual activation"]
+    inboxServe["Private Tailscale HTTPS - operator configuration"]
+    inboxDevices["Mac and iPhone browsers - live checks pending"]
+    repository --> STOWED_agents_imessage_inbox
+    repository --> STOWED_agents_imessage_app
+    repository --> STOWED_agents_imessage_cli
+    STOWED_agents_imessage_inbox -->|shared operations| inboxPython
+    STOWED_agents_imessage_app -->|explicit dependency setup| inboxPython
+    STOWED_agents_imessage_cli -->|generates and installs| inboxLogin
+    inboxLogin -->|starts at login| inboxPython
+    inboxPython -->|atomic local receipts| inboxOwnedState
+    inboxDevices -->|owner authenticated HTTPS| inboxServe
+    inboxServe -->|loopback proxy| inboxPython
+    imessageTodoRuntime -->|confirmed local mode| inboxOwnedState
+    inboxOwnedState -->|local mode read| todoShortlistRuntime
+    inboxPython -->|separately confirmed publication| engineeringIssueAccess
+    _scripts_test_imessage_inbox -->|fixtures only| inboxPython
+    repository --> _scripts_test_imessage_inbox
 
     repository --> tracked
 
@@ -77,14 +128,20 @@ flowchart TD
         linearTodoAccess["Team-scoped Linear API key and personal team"]
         %% source[xPostPreviewAccess]: STOWED/agents/.local/share/imessage-todo/ingest.py, _docs/imessage-todo-ingestion.md
         xPostPreviewAccess["Public X oEmbed endpoint"]
+        %% source[todoShortlistModel]: STOWED/agents/.local/share/imessage-todo/shortlist.py
+        todoShortlistModel["OpenAI API key and Responses endpoint"]
         engineeringIssueAccess["GitHub CLI auth and dotfiles engineering tracker"]
     end
 
     subgraph consumers["Provisioning and validation tools"]
         direction TB
         gnuStow["GNU Stow"]
+        %% source[_scripts_local_config_py]: _scripts/local-config.py
+        _scripts_local_config_py["Local config seed and migration"]
         packageManagers["Homebrew, mise, Bun, npm, bunx, and uv"]
         codexWorktree["Codex managed worktree"]
+        %% source[gitmodules_tool]: .gitmodules
+        gitmodules_tool["Git submodule commands"]
         macosDefaultsCli["macOS defaults CLI"]
         via["VIA keyboard configurator"]
         vpsOperator["Guarded operator workflow"]
@@ -92,6 +149,8 @@ flowchart TD
         codexLimitWatchRuntime["Codex app server and Python watcher"]
         xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
         imessageTodoRuntime["Python, SQLite, fzf, and selected issue client"]
+        %% source[todoShortlistRuntime]: STOWED/agents/.local/share/imessage-todo/shortlist.py
+        todoShortlistRuntime["Manual Python shortlist with local or GitHub reads"]
         issueWorkbenchRuntime["Python curses, GitHub CLI, Git, and interactive Codex"]
         issueWorkbenchWebRuntime["Loopback Python, SQLite, Git, and GitHub CLI"]
     end
@@ -104,24 +163,33 @@ flowchart TD
     aiCreditsPackage -->|input| gnuStow
     codexLimitWatchPackage -->|input| gnuStow
     xBookmarksPackage -->|input| gnuStow
+    todoShortlistSource -->|input| gnuStow
     imessageTodoImporter -->|input| gnuStow
     issueWorkbenchTui -->|input| gnuStow
     issueWorkbenchWeb -->|input| gnuStow
     brewManifest -->|manifest| packageManagers
-    toolManifests -.->|manual or unfinished path| packageManagers
+    _scripts_brewfile_helpers -->|install or parse export| packageManagers
+    _scripts_brewfile_helpers -->|promote successful export| brewManifest
+    _templates_host_config -->|seed missing files| _scripts_local_config_py
+    toolManifests -->|manual runtime and CLI restore| packageManagers
     bunGlobalInstaller -->|manual exact restore| packageManagers
     codexEnvironment -->|setup and actions| codexWorktree
+    blender_mcp -->|manual init or update| gitmodules_tool
     macosDefaults -->|manual script| macosDefaultsCli
     keyboardLayout -->|manual import| via
     vpsRunbook -->|dry run, then apply| vpsOperator
 
     subgraph targets["Managed targets"]
         direction TB
+        %% source[home_local_config]: _scripts/local-config.py, _templates/**
+        home_local_config["Untracked local overrides and identities"]
         homeLinks["Home-directory symlinks"]
         agentConfig["Codex, OpenCode, skills, hooks, and Bash guard"]
         shellConfig["Shell, Git, SSH, tmux, editor, and runtime config"]
         localTools["Local applications and CLI tools"]
-        worktreeChecks["Read-only prerequisites and Bash guard validation"]
+        worktreeChecks["Read-only prerequisites and Dotfiles validation"]
+        %% source[blender_mcp_checkout]: .gitmodules, blender_mcp (Git submodule)
+        blender_mcp_checkout["Blender MCP checkout"]
         macosHost["macOS user defaults"]
         keyboardFirmware["Keyboard layout state"]
         remoteVps["Remote Ubuntu VPS"]
@@ -132,6 +200,8 @@ flowchart TD
         %% source[linearTodoInbox]: STOWED/agents/.local/share/imessage-todo/ingest.py, _docs/imessage-todo-ingestion.md
         linearTodoInbox["Personal Linear todo issues"]
         xBookmarkReceipts["Local bookmark ID receipts"]
+        %% source[todoShortlistReceipts]: STOWED/agents/.local/share/imessage-todo/shortlist.py
+        todoShortlistReceipts["Local UUID or legacy issue assessment receipts"]
         imessageTodoReceipts["Local hashed decisions and issue receipts"]
         %% source[issueWorkbenchHandoff]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py, docs/agents/issue-workbench-tui.md
         issueWorkbenchHandoff["Isolated issue worktree and draft-PR handoff"]
@@ -146,6 +216,7 @@ flowchart TD
     homeLinks --> shellConfig
     packageManagers -->|installs or updates| localTools
     codexWorktree -->|runs| worktreeChecks
+    gitmodules_tool -->|retrieves pinned revision| blender_mcp_checkout
     macosDefaultsCli -->|writes| macosHost
     via -->|applies| keyboardFirmware
     vpsOperator -->|applies with stop/go gates| remoteVps
@@ -154,7 +225,8 @@ flowchart TD
     aiCreditsRuntime -->|writes locally| usageLedger
     aiCreditsRuntime -->|renders estimate| creditStatus
     codexAccountMeter -->|read only| codexLimitWatchRuntime
-    homeLinks -->|command and LaunchAgent| codexLimitWatchRuntime
+    homeLinks -->|watcher command| codexLimitWatchRuntime
+    shellConfig -->|tracked LaunchAgent, manual activation| codexLimitWatchRuntime
     codexLimitWatchRuntime -->|local notification| codexResetAlert
     codexLimitWatchRuntime -->|publishes reset only| ntfyPushService
     ntfyPushService -->|pushes| codexResetAlert
@@ -164,6 +236,11 @@ flowchart TD
     localTools -->|xurl and GitHub CLI| xBookmarksRuntime
     xBookmarksRuntime -->|creates only with apply| todoInbox
     xBookmarksRuntime -->|records returned issue URLs| xBookmarkReceipts
+    homeLinks -->|manual shortlist command| todoShortlistRuntime
+    githubTodoAccess -->|open issues read only| todoShortlistRuntime
+    xPostPreviewAccess -->|public text only| todoShortlistRuntime
+    todoShortlistRuntime -->|tool-free assessment; live proof pending| todoShortlistModel
+    todoShortlistRuntime -->|successful assessments only| todoShortlistReceipts
     messagesHistory -->|read only after local approval| imessageTodoRuntime
     homeLinks -->|manual review command| imessageTodoRuntime
     githubTodoAccess -->|authenticated issue access| imessageTodoRuntime
@@ -183,30 +260,33 @@ flowchart TD
     issueWorkbenchWebRuntime -->|caches and records locally| issueWorkbenchWebState
     issueWorkbenchWebRuntime -.->|confirmed packet handoff only| issueWorkbenchWebHandoff
 
-    draftInstaller -.->|unfinished orchestration| stowRunner
-    draftInstaller -.->|unfinished orchestration| packageManagers
+    _docs_setup_md -->|manual sequence| stowRunner
+    _docs_setup_md -->|manual restore| _scripts_brewfile_helpers
+    _docs_setup_md -->|manual initialization| _scripts_local_config_py
+    _scripts_local_config_py -->|copy or preserve content| home_local_config
 
-    classDef draft fill:#fff4cc,stroke:#9a6700,stroke-dasharray: 5 5,color:#3d2b00;
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
-    class draftInstaller draft;
-    class bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,imessageTodoRuntime,issueWorkbenchRuntime,issueWorkbenchHandoff,issueWorkbenchWebRuntime,issueWorkbenchWebHandoff manual;
+    class _docs_setup_md,_scripts_local_config_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,imessageTodoRuntime,issueWorkbenchRuntime,issueWorkbenchHandoff,issueWorkbenchWebRuntime,issueWorkbenchWebHandoff manual;
 ```
 
 ## Scope and evidence
 
 | Area                | Source of truth                                         | What the diagram claims                                                                                                                                            |
 | ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`                     | GNU Stow maps selected packages into the user's home directory.                                                                                                    |
-| Local tools         | `homebrew/Brewfile`, mise config, JavaScript tool manifests, and `_scripts/bun-global-install.sh` | The Brewfile declares Homebrew packages plus persistent npm and uv tools; mise declares Bun and language runtimes; an exact Bun-global manifest has a manual restore script; separate npm and on-demand JavaScript lists feed manual or unfinished paths. None proves installation on a host. |
-| Codex worktrees     | `.codex/environments/environment.toml`                  | New managed worktrees run read-only prerequisite checks and expose validation actions.                                                                             |
+| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`                     | GNU Stow links defaults, live Codex settings, the watcher LaunchAgent, profiles, source, and the shell theme; untracked local overrides are excluded. `_scripts/local-config.py` seeds missing host settings or preserves existing legacy-link contents with a local backup.                                                                                                    |
+| Local tools         | `homebrew/Brewfile`, mise config, JavaScript tool manifests, and `_scripts/bun-global-install.sh` | The Brewfile declares Homebrew packages plus persistent npm and uv tools; mise declares Bun and language runtimes; an exact Bun-global manifest has a manual restore script; the npm list is reference-only and the on-demand JavaScript list documents manual invocations. Brewfile helpers install without upgrades and promote only successful, parsed exports. None proves installation on a host. |
+| Codex worktrees     | `.codex/environments/environment.toml`, `_scripts/check.py`, `_scripts/test-*.py`, `_scripts/test-bash-guard.sh` | New managed worktrees check prerequisites. Validate checks tracked AI-credit sources, submodule metadata, shell syntax/lint, guard fixtures, and all Dotfiles Python suites; skipped tests fail the aggregate check. Blender and host acceptance remain separate. |
+| Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
-| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and a one-minute LaunchAgent; macOS activation and the optional private ntfy topic remain explicit per-host actions.     |
+| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and links the tracked LaunchAgent, which runs the probe every minute; macOS activation and the optional private ntfy topic remain explicit per-host actions. |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations, may fetch a recognized public X Post preview from X oEmbed, and creates issues in either the configured private GitHub repository or one Linear team only after explicit confirmation; live Messages and destination access remain operator checks. |
+| SQLite approved inbox | `STOWED/agents/.local/share/imessage-todo/{inbox,inbox_cli,app,promotion,migration}.py`, `schema.sql`, `requirements.lock`, `_scripts/test-imessage-todo-*.py` | Owns approved content and local receipts; exact-draft publication is separate. Manual setup generates login startup; Tailscale configuration, personal migration, and live devices remain operator checks. |
+| Todo shortlist | `STOWED/agents/.local/bin/todo-shortlist`, `STOWED/agents/.local/share/imessage-todo/shortlist.py`, `_scripts/test-todo-shortlist.py` | Manual read-only review of active local items or legacy open todo issues. Only fetched canonical public X text goes to a tool-free model API request; local receipts store UUIDs or legacy issue IDs and dates. Live model quality remains unverified. |
 | Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
 | Issue workbench web review | `STOWED/agents/.local/bin/issue-workbench-web`, `STOWED/agents/.local/share/issue-workbench-web/**`, `_scripts/test-issue-workbench-web.py` | Stow exposes a loopback-only reviewer backed by disposable private SQLite state. An opt-in confirmed handoff creates only an isolated worktree and prompt packet for a separate operator-controlled Codex task. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
-| Draft orchestration | `_scripts/install-UNTESTED.sh`                          | The script intends to connect setup steps but remains explicitly unfinished and unverified.                                                                        |
+| Setup and local ownership | `_docs/setup.md`, `_scripts/local-config.py`, `_templates/**`, package ignore files | One manual macOS setup path covers runtime restoration, Stow, tracked settings, and untracked local overrides. Initial copies and migration are fixture-tested; a full fresh macOS installation remains unverified. |
 
 ## Refresh contract
 

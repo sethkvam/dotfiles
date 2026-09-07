@@ -27,16 +27,17 @@ Begin delegation only after the architecture and file-ownership map are clear.
 
 ## Route models
 
-Use this balanced routing policy unless the user supplies another policy:
+Use this routing policy unless the user supplies another policy:
 
-- Keep the active lead on the session-selected model. Prefer `gpt-5.6-sol` with `xhigh` reasoning for the lead session. For a new CLI lead mission, use `codex-lead`; it selects the `deep` profile. In Codex Desktop or an IDE, select Sol/XHigh before starting a consequential mission.
-- Assign security, networking, concurrency, data integrity, game rules, migrations, architecture, and difficult debugging to `gpt-5.6-sol` with `xhigh` reasoning.
-- Assign bounded UI implementation, test infrastructure, documentation, routine refactors, and other lower-risk work to `gpt-5.6-terra` with `high` reasoning.
-- Raise routine work to the critical tier when a mistake could expose data, weaken an authorization boundary, corrupt state, or invalidate recovery.
+- Keep the active lead on the session-selected model. For a new CLI lead mission, use `codex-lead`; its `astra-luna` profile selects `gpt-6-astra` with `high` reasoning. In Codex Desktop or an IDE, select Astra/High before starting the mission.
+- Assign bounded exploration, implementation, tests, documentation, and research with clear acceptance criteria to `gpt-5.6-luna` with `medium` reasoning.
+- Keep architecture and ambiguous diagnosis with the lead. Assign delegated security, concurrency, data-integrity, migration, recovery, or other high-risk work to `gpt-6-astra` with `high` reasoning from the start.
+- When an independent review materially improves confidence, use an Astra/High reviewer with a read-only brief. The lead still inspects the contributed diff and owns acceptance.
+- If a Luna task reveals an unresolved design decision or fails repeatedly, narrow the brief, handle it in the lead, or reassign it to Astra. Report the reason for escalation.
 
-The skill cannot switch the active lead model in place. If it is invoked from another model or effort, continue for routine missions; before consequential architecture, security, data-integrity, migration, or recovery work begins, recommend relaunching with `codex-lead` or selecting Sol/XHigh. When spawning a model override, use a fresh or bounded context fork and include all task-local context in the brief. Inherit the lead model only when inheritance is the intentional routing choice.
+The skill cannot switch the active lead model in place. Respect an explicit user model choice; otherwise recommend Astra/High before consequential work if the active model is unsuitable. Continue routine work on the selected lead.
 
-Codex configuration profiles are launch conveniences for the lead session, not authority changes. Spawned agents receive their model and reasoning settings in the delegation call, so the launcher's profile does not replace explicit worker routing.
+Specify both model and reasoning effort in delegation calls. Use a fresh or bounded context fork with all task-local context in the brief; full-history forks may prevent model overrides. The CLI profile supplies defaults for generic spawns, but explicit routing also works in Desktop and takes precedence over those defaults. Profiles and model choices do not grant additional authority.
 
 ## Design the delegation map
 

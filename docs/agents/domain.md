@@ -2,10 +2,11 @@
 
 This repository uses a single-context domain-documentation layout.
 
-## Before exploring, read these
+## Consult when the task needs domain context
 
-- `CONTEXT.md` at the repository root.
-- Relevant ADRs under `docs/adr/`.
+- Read `CONTEXT.md` when interpreting or changing domain terminology, behavior,
+  interfaces, or test names.
+- Read relevant ADRs when the work touches a recorded architectural decision.
 
 If these paths do not exist, proceed silently. Do not suggest creating them
 upfront. The domain-modeling workflows create them lazily when terminology or

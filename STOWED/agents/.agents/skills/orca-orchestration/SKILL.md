@@ -1,33 +1,18 @@
 ---
-name: orchestration
-description: >-
-  Use Orca orchestration for structured multi-agent coordination: threaded
-  messages, blocking ask/reply flows, task dispatch, worker_done/escalation
-  waits, task DAGs, decision gates, coordinator loops, or decomposing work
-  across agents. Use `orca-cli` instead for full ownership handoffs, including
-  requests phrased as "hand off", "handoff", "handover", "give this to another
-  agent", or "another worktree" when the user did not explicitly ask to
-  supervise, monitor, wait for results, or coordinate a DAG. Use `orca-cli` for
-  ordinary terminal control, lightweight terminal prompts, shell commands, Orca
-  worktree management, reading or waiting on terminals, and automation of the
-  browser embedded inside Orca. Use Computer Use for browser windows, webviews,
-  Orca app UI, or desktop UI outside Orca's embedded browser.
+name: orca-orchestration
+description: Coordinate agents through Orca when the user requests Orca orchestration or the established workflow requires Orca task state. Ordinary Codex delegation uses the available native subagent tools.
 ---
 
 # Orca Orchestration
 
-This file is a discovery stub, not the usage guide. The full, version-matched Orca
-orchestration reference is served by the `orca` binary itself — kept out of this file on
-purpose so it can never drift from the binary that will actually run your commands.
+Use this skill for coordination owned by Orca: task dispatch, threaded messages,
+worker lifecycle events, decision gates, and supervised results. Generic delegation
+requests in Codex use the available native subagent tools. Within an Orca workflow,
+use `orca-cli` for full ownership handoffs, terminal control, worktrees, and its
+embedded browser. Orca task state must be managed through Orca's runtime.
 
-Engage Orca orchestration whenever you need structured multi-agent coordination: threaded
-messages, blocking ask/reply flows, task dispatch, worker_done/escalation waits, task DAGs,
-decision gates, coordinator loops, or decomposing work across agents. Use the orca-cli skill
-instead for full ownership handoffs ("hand off", "handoff", "handover", "give this to
-another agent", "another worktree") when the user did not ask to supervise, monitor, wait
-for results, or coordinate a DAG — and for ordinary terminal control, shell commands,
-worktree management, and the built-in browser. Coordination requires real Orca runtime
-state; never substitute a non-Orca subagent tool.
+This locally maintained adapter loads the version-matched guide from the Orca
+binary. The upstream guide names below remain unchanged.
 
 ## Resolve the CLI for this session
 

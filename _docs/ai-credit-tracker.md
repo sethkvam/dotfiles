@@ -237,7 +237,9 @@ ai-credits calibrate accept 1
 ```
 
 Accepted factors apply only to events from the following allowance window
-onward. Historical estimates are preserved.
+onward, and never before acceptance if the review is delayed. Historical
+estimates are preserved. Each proposed factor uses usage before calibration,
+so accepting another calibration replaces the previous absolute multiplier.
 
 ## Rate-card changes and rebuilds
 
@@ -252,6 +254,11 @@ metadata:
 ```bash
 ai-credits rebuild
 ```
+
+After updating from the initial collector, rebuild once to remove duplicate
+Codex token snapshots and clear default tiers previously stored as native
+metadata. Rebuild requires the original local logs; it preserves reviewed
+configuration and accepted calibrations.
 
 Rebuild clears collected usage and cursors, not the versioned rate cards,
 source-verification decisions, notifications, window override, or accepted

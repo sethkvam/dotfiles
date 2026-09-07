@@ -10,7 +10,7 @@ uses the same definition.
 When starting a worktree chat for this repository, select the **Dotfiles**
 environment. Its setup script performs read-only prerequisite checks:
 
-- `git`, `bash`, `jq`, and `shellcheck` are available;
+- `git`, `bash`, Python 3.11+, `jq`, `shellcheck`, and `stow` are available;
 - the tracked Bash guard and its test harness exist and are executable.
 
 Missing requirements stop setup with a list of the affected tools or files.
@@ -20,8 +20,12 @@ the home directory.
 The environment provides two actions in the Codex app:
 
 - **Status** shows the current branch/status and all repository worktrees.
-- **Validate** runs Bash syntax checks, ShellCheck, and the Bash guard test
-  suite.
+- **Validate** runs `python3 -B _scripts/check.py`: tracked AI-credit source
+  checks, submodule metadata checks, Bash syntax checks, selected ShellCheck
+  entry points, the Bash guard suite, and every `_scripts/test-*.py` suite.
+  Required skipped tests make validation fail; the web tests need permission
+  to bind a temporary loopback port. See [validation](validation.md) for the
+  separate Blender and host checks.
 
 Environment setup runs only when Codex creates a new worktree. Adding or
 changing the environment does not initialize an already-existing worktree.

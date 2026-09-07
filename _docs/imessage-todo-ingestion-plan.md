@@ -1,3 +1,8 @@
+> Historical plan for the legacy remote importer. Its exclusions of a browser app
+> and approved-content retention are superseded by the implemented
+> [SQLite inbox plan](imessage-todo-sqlite-app-plan.md). The selected-conversation,
+> explicit-approval, and pending/dismissed privacy boundaries remain in force.
+
 # iMessage Todo Ingestion
 
 Status: GitHub support was implemented on 2026-08-11. Linear support was added

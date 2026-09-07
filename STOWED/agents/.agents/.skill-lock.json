@@ -1,15 +1,6 @@
 {
   "version": 3,
   "skills": {
-    "computer-use": {
-      "source": "stablyai/orca",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/stablyai/orca.git",
-      "skillPath": "skills/computer-use/SKILL.md",
-      "skillFolderHash": "2072384f53670cb61d93f4f6264ad2d8f6b5239c",
-      "installedAt": "2026-08-23T04:37:37.740Z",
-      "updatedAt": "2026-08-23T04:37:37.740Z"
-    },
     "orca-cli": {
       "source": "stablyai/orca",
       "sourceType": "github",
@@ -18,15 +9,6 @@
       "skillFolderHash": "ee3a35c76f875ea6ebaf68947af13ba6346b13f2",
       "installedAt": "2026-08-23T04:37:37.743Z",
       "updatedAt": "2026-08-23T04:37:37.743Z"
-    },
-    "orchestration": {
-      "source": "stablyai/orca",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/stablyai/orca.git",
-      "skillPath": "skills/orchestration/SKILL.md",
-      "skillFolderHash": "9aa26fde93c0592e5983cdca1ccd33b402802255",
-      "installedAt": "2026-08-23T04:37:37.744Z",
-      "updatedAt": "2026-08-23T04:37:37.744Z"
     },
     "find-skills": {
       "source": "vercel-labs/skills",

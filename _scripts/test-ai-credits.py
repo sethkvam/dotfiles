@@ -11,6 +11,7 @@ import sqlite3
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 REPOSITORY = Path(__file__).resolve().parents[1]
@@ -96,6 +97,42 @@ class CreditTrackerTest(unittest.TestCase):
         self.assertAlmostEqual(by_source["codex-desktop"], 1.0625)
         self.assertIsNone(by_source["opencode"])
 
+    def test_codex_repeated_snapshots_do_not_bill_twice_across_refreshes(self) -> None:
+        path = next(p for p in self.codex_home.rglob("*.jsonl") if "fixture-cli" in p.read_text())
+        records = [json.loads(line) for line in path.read_text().splitlines()]
+        snapshot = records[-1]
+        self.app.refresh()
+        original = self.app.ledger.connection.execute(
+            "SELECT credits, occurred_at FROM usage_events WHERE source = 'codex-cli'"
+        ).fetchone()
+        snapshot["timestamp"] = "2026-08-06T10:02:00Z"
+        with path.open("a") as stream:
+            stream.write(json.dumps(snapshot) + "\n")
+        self.app.close()
+        self.app = ai_credits.CreditApplication(self.paths)
+        self.app.refresh()
+        rows = self.app.ledger.connection.execute(
+            "SELECT credits, occurred_at FROM usage_events WHERE source = 'codex-cli'"
+        ).fetchall()
+        self.assertEqual([tuple(row) for row in rows], [tuple(original)])
+        # An equal-sized new request has different cumulative totals and bills once.
+        total = snapshot["payload"]["info"]["total_token_usage"]
+        for counter in total:
+            total[counter] *= 2
+        with path.open("a") as stream:
+            stream.write(json.dumps(snapshot) + "\n")
+            stream.write(json.dumps(snapshot) + "\n")
+        self.app.refresh()
+        for replay in (False, True):
+            if replay:
+                self.app.ledger.rebuild_usage()
+                self.app.refresh()
+            count, credits = self.app.ledger.connection.execute(
+                "SELECT COUNT(*), SUM(credits) FROM usage_events WHERE source = 'codex-cli'"
+            ).fetchone()
+            self.assertEqual(count, 2)
+            self.assertAlmostEqual(credits, original["credits"] * 2)
+
     def test_opencode_stays_unpriced_until_semantics_are_verified(self) -> None:
         self.app.refresh()
         before = self._event("opencode", "fixture-message")
@@ -130,6 +167,84 @@ class CreditTrackerTest(unittest.TestCase):
         self.assertAlmostEqual(
             self._event("opencode", "fixture-message")["credits"], 0.0074
         )
+
+    def test_opencode_database_path_can_contain_uri_characters(self) -> None:
+        self.app.close()
+        renamed = self.root / "opencode #1?.db"
+        self.openc_db.rename(renamed)
+        self.paths = ai_credits.Paths(self.state, RATE_CARD, self.codex_home, renamed)
+        self.app = ai_credits.CreditApplication(self.paths)
+        self.app.refresh()
+        self._event("opencode", "fixture-message")
+
+    def test_default_tier_changes_reprice_only_inferred_tiers(self) -> None:
+        self.app.refresh()
+        self.app.ledger.connection.execute(
+            "UPDATE usage_events SET service_tier = NULL WHERE source = 'codex-cli'"
+        )
+        self.app.ledger.verify_source("codex-cli", default_tier="default", cache_mode=None)
+        self.app.ledger.refresh_pricing()
+        before = self.app.ledger.connection.execute(
+            "SELECT credits FROM usage_events WHERE source = 'codex-cli'"
+        ).fetchone()[0]
+        desktop = self.app.ledger.connection.execute(
+            "SELECT credits FROM usage_events WHERE source = 'codex-desktop'"
+        ).fetchone()[0]
+        for source in ("codex-cli", "codex-desktop"):
+            self.app.ledger.verify_source(source, default_tier="fast", cache_mode=None)
+        self.app.ledger.refresh_pricing()
+        row = self.app.ledger.connection.execute(
+            "SELECT credits, service_tier FROM usage_events WHERE source = 'codex-cli'"
+        ).fetchone()
+        self.assertAlmostEqual(row["credits"], before * 2.5)
+        self.assertIsNone(row["service_tier"])
+        self.assertEqual(self.app.ledger.connection.execute(
+            "SELECT credits FROM usage_events WHERE source = 'codex-desktop'"
+        ).fetchone()[0], desktop)
+
+    def test_missing_verified_source_makes_estimate_partial(self) -> None:
+        self.app.refresh()
+        for source in ai_credits.EXPECTED_SOURCES:
+            self.app.ledger.verify_source(source, default_tier="default", cache_mode="included")
+        self.app.ledger.set_meta("window.anchor_override", "2026-08-06T00:00:00Z")
+        now = ai_credits.parse_timestamp("2026-08-06T13:00:00Z")
+        self.app.ledger.refresh_pricing()
+        self.assertEqual(ai_credits.build_status(self.app.ledger, self.app.card, now)["confidence"],
+                         "estimated")
+        self.openc_db.unlink()
+        self.app.refresh()
+        status = ai_credits.build_status(self.app.ledger, self.app.card, now)
+        self.assertEqual(status["confidence"], "partial")
+        self.assertIn("opencode_no-sample", status["partial_reasons"])
+
+    def test_repeated_calibration_uses_uncalibrated_usage(self) -> None:
+        with patch.object(ai_credits, "utc_now", return_value=ai_credits.parse_timestamp("2026-08-06T13:00:00Z")):
+            ai_credits.record_exhaustion(self.app)
+            ai_credits.accept_calibration(self.app, 1)
+        self.app.ledger.upsert_event(ai_credits.UsageEvent(
+            source="codex-cli", event_id="next-window",
+            occurred_at=ai_credits.parse_timestamp("2026-08-13T12:00:00Z"),
+            model="gpt-5.6-luna", service_tier="default", input_tokens=1_000_000,
+            cached_input_tokens=0, output_tokens=0, reasoning_output_tokens=0,
+            cache_write_input_tokens=0))
+        with patch.object(ai_credits, "utc_now", return_value=ai_credits.parse_timestamp("2026-08-13T13:00:00Z")):
+            ai_credits.record_exhaustion(self.app)
+        pending = self.app.ledger.connection.execute("SELECT * FROM calibrations WHERE id=2").fetchone()
+        self.assertAlmostEqual(pending["suggested_factor"], self.app.card.allowance_credits / 5)
+
+    def test_late_calibration_acceptance_preserves_intervening_history(self) -> None:
+        with patch.object(ai_credits, "utc_now", return_value=ai_credits.parse_timestamp("2026-08-06T13:00:00Z")):
+            ai_credits.record_exhaustion(self.app)
+        self.app.ledger.upsert_event(ai_credits.UsageEvent(
+            source="codex-cli", event_id="before-acceptance",
+            occurred_at=ai_credits.parse_timestamp("2026-08-13T12:00:00Z"),
+            model="gpt-5.6-luna", service_tier="default", input_tokens=1_000_000,
+            cached_input_tokens=0, output_tokens=0, reasoning_output_tokens=0,
+            cache_write_input_tokens=0))
+        self.app.ledger.refresh_pricing()
+        with patch.object(ai_credits, "utc_now", return_value=ai_credits.parse_timestamp("2026-08-14T13:00:00Z")):
+            ai_credits.accept_calibration(self.app, 1)
+        self.assertEqual(self._event("codex-cli", "before-acceptance")["credits"], 5)
 
     def test_incomplete_opencode_message_is_unpriced(self) -> None:
         self.app.refresh()

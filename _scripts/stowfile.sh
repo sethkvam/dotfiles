@@ -1,38 +1,44 @@
-# shellcheck shell=bash
-# USAGE: -D to delete. -R to refresh. --simulate to test
+#!/usr/bin/env bash
+set -euo pipefail
 
-#stow --simulate --verbose --target="$HOME" zsh git tmux ssh npm mise
-# --simulate
+usage() {
+  printf 'Usage: bash %s [--simulate] [-S|-R|-D] [--target DIR]\n' "$0"
+  printf 'Restows the selected packages by default. No shell reload or package updates.\n'
+}
 
-# stow tmux emacs zsh git ssh npm mise codex opencode agents
+repo_root=$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+target=$HOME
+action=--restow
+options=(--verbose --no-folding '--ignore=(^|/)__pycache__(/|$)|\.py[co]$')
 
-# cd ~/.dotfiles/STOWED #FROM INSIDE OF /STOWED
-cd "$STOW_DIR" || exit
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    -n | --no | --simulate) options+=(--simulate) ;;
+    -S | --stow) action=--stow ;;
+    -R | --restow) action=--restow ;;
+    -D | --delete) action=--delete ;;
+    -t | --target)
+      if [[ $# -lt 2 || -z $2 ]]; then
+        printf 'Missing directory after %s\n' "$1" >&2
+        exit 2
+      fi
+      target=$2
+      shift
+      ;;
+    --target=*) target=${1#*=} ;;
+    -h | --help) usage; exit 0 ;;
+    *) printf 'Unsupported argument: %s\n' "$1" >&2; usage >&2; exit 2 ;;
+  esac
+  shift
+done
 
-stow --target="$HOME" --verbose stow
-stow --target="$HOME" --verbose tmux
-stow --target="$HOME" --verbose emacs
-stow --target="$HOME" --verbose zsh
-stow --target="$HOME" --verbose git
-stow --target="$HOME" --verbose ssh
-stow --target="$HOME" --verbose npm
-stow --target="$HOME" --verbose mise
-stow --target="$HOME" --verbose uv
-stow --target="$HOME" --verbose ai-credits
-stow --no-folding --target="$HOME" --verbose codex-limit-watch
-stow --target="$HOME" --verbose x-bookmarks
-# Pre-create machine-local target directories so a fresh install gets leaf
-# links instead of folding runtime directories into the repository.
-mkdir -p \
-  "$HOME/.codex/rules" \
-  "$HOME/.agents/skills" \
-  "$HOME/.local/bin" \
-  "$HOME/.local/share/bash-guard" \
-  "$HOME/.local/share/imessage-todo" \
-  "$HOME/.config/opencode" \
-  "$HOME/.config/opencode/skills/i-have-adhd"
-stow -R --target="$HOME" --verbose agents # codex, opencode, etc.
+if [[ ! -d $target ]]; then
+  printf 'Stow target must be an existing directory: %s\n' "$target" >&2
+  exit 2
+fi
 
-rehash
-reloadzsh
-bupd
+packages=(stow tmux emacs zsh omz git ssh npm mise uv ai-credits codex-limit-watch x-bookmarks agents)
+# Stow plans the entire operation before applying it. Keeping directories real
+# protects machine-local state without mkdir side effects during simulation.
+exec stow --dir="$repo_root/STOWED" --target="$target" \
+  "${options[@]}" "$action" "${packages[@]}"

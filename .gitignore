@@ -1,4 +1,27 @@
 *.local
+!_templates/zshrc.local
+# Untracked local backups remain outside Git; preserve previously tracked files.
+/STOWED/agents/.codex/config.toml.*
+/STOWED/agents/.codex/hooks.json.*
+!/STOWED/agents/.codex/hooks.json.bak
+# Track only AI-credit source, never ledgers or other machine-local state.
+!STOWED/ai-credits/.local/
+STOWED/ai-credits/.local/*
+!STOWED/ai-credits/.local/bin/
+STOWED/ai-credits/.local/bin/*
+!STOWED/ai-credits/.local/bin/ai-credits
+!STOWED/ai-credits/.local/lib/
+STOWED/ai-credits/.local/lib/*
+!STOWED/ai-credits/.local/lib/ai-credits/
+STOWED/ai-credits/.local/lib/ai-credits/*
+!STOWED/ai-credits/.local/lib/ai-credits/ai_credits.py
+!STOWED/ai-credits/.local/share/
+STOWED/ai-credits/.local/share/*
+!STOWED/ai-credits/.local/share/ai-credits/
+STOWED/ai-credits/.local/share/ai-credits/*
+!STOWED/ai-credits/.local/share/ai-credits/swiftbar/
+STOWED/ai-credits/.local/share/ai-credits/swiftbar/*
+!STOWED/ai-credits/.local/share/ai-credits/swiftbar/ai-credits.30s.sh
 # Keep this one portable script; its `.local` parent is otherwise ignored.
 !STOWED/agents/.local/
 !STOWED/agents/.local/bin/
@@ -29,3 +52,14 @@
 .ssh/*.pub
 .secrets
 node_modules/
+
+# Approved-content local inbox source; runtime databases stay outside this repo.
+!STOWED/agents/.local/share/imessage-todo/*.py
+!STOWED/agents/.local/share/imessage-todo/schema.sql
+!STOWED/agents/.local/share/imessage-todo/requirements.in
+!STOWED/agents/.local/share/imessage-todo/requirements.lock
+!STOWED/agents/.local/share/imessage-todo/static/
+!STOWED/agents/.local/share/imessage-todo/static/*
+
+# Local synthetic browser evidence.
+/output/playwright/

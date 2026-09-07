@@ -11,7 +11,7 @@ When exploring the codebase, read `CONTEXT.md` (if it exists) to get a clear men
 
 ## Phase 1 — Build a feedback loop
 
-**This is the skill.** Everything else is mechanical. If you have a **tight** pass/fail signal for the bug — one that goes red on _this_ bug — you will find the cause; bisection, hypothesis-testing, and instrumentation all just consume it. If you don't have one, no amount of staring at code will save you.
+Prefer a **tight** pass/fail signal for the reported bug. Use it to test hypotheses, bisect, and verify a fix. Static investigation can help construct that signal; when runtime access is blocked, use the bounded investigation path below.
 
 Spend disproportionate effort here. **Be aggressive. Be creative. Refuse to give up.**
 
@@ -46,7 +46,17 @@ The goal is not a clean repro but a **higher reproduction rate**. Loop the trigg
 
 ### When you genuinely cannot build a loop
 
-Stop and say so explicitly. List what you tried. Ask the user for: (a) access to whatever environment reproduces it, (b) a captured artifact (HAR file, log dump, core dump, screen recording with timestamps), or (c) permission to add temporary production instrumentation. Do **not** proceed to hypothesise without a loop.
+State what blocks reproduction and what you tried. Continue with available code,
+configuration, logs, and captured artifacts. Form ranked, explicitly unverified
+hypotheses using Phase 3, with evidence and a check that could confirm or refute each.
+Prepare a focused reproduction command or harness where useful, and continue
+independent work while requesting only the missing access or artifact needed to
+verify the cause. Obtain authorization before adding production instrumentation.
+
+Keep reproduction and runtime verification marked pending. A proposed patch may
+be prepared within the authorized scope, but static checks alone do not establish
+that it fixes the reported runtime failure. Resume the feedback loop when the
+required environment or evidence becomes available.
 
 ### Completion criterion — a tight loop that goes red
 
@@ -57,7 +67,7 @@ Phase 1 is done when the loop is **tight** and **red-capable**: you can name **o
 - [ ] **Fast** — seconds, not minutes.
 - [ ] **Agent-runnable** — you can run it unattended; a human in the loop only via `scripts/hitl-loop.template.sh`.
 
-If you catch yourself reading code to build a theory before this command exists, **stop — jumping straight to a hypothesis is the exact failure this skill prevents.** No red-capable command, no Phase 2.
+Use code reading to design the loop and distinguish hypotheses. If reproduction is blocked, follow the investigation path above without marking Phase 1 complete.
 
 ## Phase 2 — Reproduce + minimise
 
@@ -77,7 +87,7 @@ Why bother: a minimal repro shrinks the hypothesis space in Phase 3 (fewer movin
 
 Done when **every remaining element is load-bearing** — removing any one of them makes the loop go green.
 
-Do not proceed until you have reproduced **and** minimised.
+Reproduce and minimise before treating a runtime hypothesis as confirmed. While reproduction is blocked, Phase 3 may guide static investigation; runtime acceptance remains pending.
 
 ## Phase 3 — Hypothesise
 
@@ -123,7 +133,7 @@ If a correct seam exists:
 
 ## Phase 6 — Cleanup + post-mortem
 
-Required before declaring done:
+Required before declaring the runtime bug fixed (a blocked investigation ends with findings and the remaining verification steps):
 
 - [ ] Original repro no longer reproduces (re-run the Phase 1 loop)
 - [ ] Regression test passes (or absence of seam is documented)

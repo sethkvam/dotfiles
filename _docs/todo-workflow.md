@@ -1,5 +1,17 @@
 # Durable Todo Workflow
 
+The SQLite inbox implementation is ready for operator setup and validation.
+After deliberate [migration and cutover](imessage-todo-inbox-operations.md), approved
+personal items belong to the Mac-owned inbox. Mac/iPhone use its private HTTPS app;
+agent captures use host-verified `imessage-todo capture --json-stdin` and return a
+stable UUID. GitHub engineering publication has a separate reviewed draft and receipt.
+Unavailable/unsupported hosts report NOT CAPTURED and retain the draft.
+
+The remaining sections describe the **legacy pre-cutover workflow**. Keep existing
+issues as migration references. At cutover, stop X-bookmark and manual GitHub personal
+intake, or explicitly retain them as separate workflows. Do not run two implicit
+canonical backlogs. See the runbook's writer inventory and rollback procedure.
+
 GitHub Issues in the private [`sethkvam/todo`](https://github.com/sethkvam/todo)
 repository remain the source of truth for repository work and this existing
 cross-device capture workflow. The iMessage importer may instead use one Linear

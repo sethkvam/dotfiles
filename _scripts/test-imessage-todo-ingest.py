@@ -172,6 +172,85 @@ def write_linear_config(path: Path, chat_ids: tuple[int, ...] = (1,)) -> bytes:
     return path.read_bytes()
 
 
+class GitHubScanTests(unittest.TestCase):
+    @staticmethod
+    def page(nodes, more=False):
+        return {"data": {"repository": {"issues": {
+            "nodes": nodes,
+            "pageInfo": {"hasNextPage": more, "endCursor": "next" if more else None},
+        }}}}
+
+    def test_scan_reconciles_source_beyond_first_thousand_issues(self):
+        candidate = one_candidate("https://example.test/old-capture")
+        nodes = [{"url": f"https://github.com/sethkvam/todo/issues/{i}", "body": ""}
+                 for i in range(1, 1001)]
+        receipt = "https://github.com/sethkvam/todo/issues/1001"
+        nodes.append({"url": receipt, "body":
+                      f"iMessage-Todo-Source: `{candidate.source_marker}`"})
+        pages = [self.page(nodes[i:i + 100], i + 100 < len(nodes))
+                 for i in range(0, len(nodes), 100)]
+        client = imessage_todo.GitHubClient("sethkvam/todo", executable="gh")
+        result = SimpleNamespace(returncode=0, stdout=json.dumps(pages))
+        with mock.patch.object(client, "_run", return_value=result) as run:
+            existing = client.existing_issues()
+        prepared, _ = imessage_todo.prepare_candidates(
+            [candidate], imessage_todo.StateSnapshot.empty(), existing)
+        self.assertFalse(prepared[0].creatable)
+        self.assertEqual(prepared[0].existing_source_issue, receipt)
+        run.assert_called_once()  # No redundant repo-view preflight.
+        command = run.call_args.args[0]
+        self.assertEqual(command[:4], ["api", "graphql", "--paginate", "--slurp"])
+        self.assertIn("owner=sethkvam", command)
+        self.assertIn("name=todo", command)
+        query = next(arg for arg in command if arg.startswith("query="))
+        self.assertIn("$endCursor", query)
+        self.assertNotIn("states:", query)  # Closed captures remain in scope.
+
+    def test_scan_rejects_partial_or_malformed_results_without_echoing_content(self):
+        private = "PRIVATE-ISSUE-CONTENT"
+        cases = [[], {}, [self.page([], True)],
+                 [{"errors": [{"message": private}]}],
+                 [{"data": {"repository": None}}],
+                 [self.page([{"url": 3, "body": private}])],
+                 [self.page([{"url": "https://github.com/sethkvam/todo/issues/1"}])],
+                 [self.page([]), self.page([])]]
+        client = imessage_todo.GitHubClient("sethkvam/todo", executable="gh")
+        for payload in cases:
+            with self.subTest(payload=payload), mock.patch.object(
+                client, "_run", return_value=SimpleNamespace(
+                    returncode=0, stdout=json.dumps(payload))):
+                with self.assertRaises(imessage_todo.IngestionError) as error:
+                    client.existing_issues()
+                self.assertNotIn(private, str(error.exception))
+        with mock.patch.object(client, "_run", return_value=SimpleNamespace(
+            returncode=1, stdout=private)):
+            with self.assertRaisesRegex(imessage_todo.IngestionError, "gh exit 1"):
+                client.existing_issues()
+
+    def test_empty_repository_and_bodyless_issues_are_valid(self):
+        client = imessage_todo.GitHubClient("sethkvam/todo", executable="gh")
+        for nodes in ([], [{"url": "https://github.com/sethkvam/todo/issues/1", "body": None}]):
+            with mock.patch.object(client, "_run", return_value=SimpleNamespace(
+                returncode=0, stdout=json.dumps([self.page(nodes)]))):
+                self.assertEqual(client.existing_issues(), imessage_todo.ExistingIssues.empty())
+
+    def test_timings_are_opt_in_and_record_failed_stages(self):
+        self.assertFalse(imessage_todo.build_parser().parse_args(["review"]).timings)
+        self.assertTrue(imessage_todo.build_parser().parse_args(
+            ["review", "--dry-run", "--timings"]).timings)
+        output = io.StringIO()
+        with contextlib.redirect_stderr(output):
+            with imessage_todo.review_stage("candidate-preparation", False):
+                pass
+        self.assertEqual(output.getvalue(), "")
+        with contextlib.redirect_stderr(output), mock.patch.object(
+            imessage_todo.time, "perf_counter", side_effect=[10.0, 10.25]):
+            with self.assertRaisesRegex(RuntimeError, "private"):
+                with imessage_todo.review_stage("remote-reconciliation", True):
+                    raise RuntimeError("private")
+        self.assertEqual(output.getvalue(), "Timing remote-reconciliation: 0.250s\n")
+
+
 class SelectAllFzf:
     def __init__(self) -> None:
         self.calls = 0
@@ -946,6 +1025,91 @@ class IMessageTodoImporterTest(unittest.TestCase):
         self.assertNotIn(candidates[0].candidate_id, staged)
         self.assertEqual(selection.pending_count, 1)
 
+    def test_bulk_create_is_reversible_and_skips_duplicates(self) -> None:
+        fresh = one_candidate("fresh", row_id=1)
+        duplicate = imessage_todo.dataclasses.replace(
+            one_candidate("https://example.test/existing", row_id=2),
+            existing_url_issue="https://github.com/sethkvam/todo/issues/1",
+        )
+        captured = imessage_todo.dataclasses.replace(
+            one_candidate("captured", row_id=3), existing_source_issue="receipt",
+        )
+        test = self
+
+        class Picker:
+            calls = 0
+
+            def choose_action(self, candidates, actions):
+                self.calls += 1
+                test.assertEqual(candidates, [fresh, duplicate])
+                if self.calls == 1:
+                    test.assertEqual(actions, {fresh.candidate_id: "create"})
+                    return "ctrl-p", [fresh.candidate_id]
+                test.assertEqual(actions, {})
+                return None
+
+        selection = imessage_todo.review_picker(
+            [fresh, duplicate, captured], Picker(), create_all=True,
+        )
+        self.assertEqual(selection.creates, [])
+        self.assertEqual(selection.pending_count, 2)
+
+    def test_bulk_date_range_boundaries_confirmation_and_dry_run(self) -> None:
+        for dry_run, confirmation in [(True, "CONFIRM"), (False, "cancel"), (False, "CONFIRM")]:
+            with self.subTest(dry_run=dry_run, confirmation=confirmation), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                paths = imessage_todo.Paths(
+                    config=root / "config.json", state=root / "state.sqlite3",
+                    lock=root / "review.lock", messages_db=root / "chat.db",
+                )
+                start = dt.datetime(2026, 8, 10).astimezone(UTC)
+                end = dt.datetime(2026, 8, 12).astimezone(UTC)
+                create_messages_database(paths.messages_db, messages=(
+                    (1, 1, "old", "outside note https://example.test/shared", start - dt.timedelta(seconds=1)),
+                    (2, 1, "first", "inside note https://example.test/shared", start),
+                    (3, 1, "last", "todo: last included", end - dt.timedelta(seconds=1)),
+                    (4, 1, "later", "todo: outside later", end),
+                ))
+                config_before = write_config(paths.config)
+                github = FakeGitHub([
+                    "https://github.com/sethkvam/todo/issues/91",
+                    "https://github.com/sethkvam/todo/issues/92",
+                ])
+                test = self
+
+                class Picker:
+                    def choose_action(self, candidates, actions):
+                        test.assertEqual(len(candidates), 2)
+                        test.assertEqual(set(actions.values()), {"create"})
+                        test.assertEqual(len(actions), 2)
+                        test.assertTrue(all("outside" not in item.text for item in candidates))
+                        test.assertTrue(all(item.occurrence_count == 1 for item in candidates))
+                        return None
+
+                args = imessage_todo.build_parser().parse_args([
+                    "review", "--since", "2026-08-10", "--until", "2026-08-11", "--create-all",
+                ] + (["--dry-run"] if dry_run else []))
+                answers = iter(["", "", confirmation])
+                with contextlib.redirect_stdout(io.StringIO()):
+                    result = imessage_todo.run_review(
+                        args, paths, fzf=Picker(), github_factory=lambda _: github,
+                        input_fn=lambda _: next(answers), require_tty=False,
+                    )
+                self.assertEqual(result, 0)
+                self.assertEqual(paths.config.read_bytes(), config_before)
+                writes = not dry_run and confirmation == "CONFIRM"
+                self.assertEqual(len(github.created), 2 if writes else 0)
+                self.assertEqual(paths.state.exists(), writes)
+
+    def test_invalid_review_dates_fail_before_discovery(self) -> None:
+        parser = imessage_todo.build_parser()
+        for value in ["2026-02-30", "20260810", "yesterday"]:
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                parser.parse_args(["review", "--since", value])
+        args = parser.parse_args(["review", "--since", "2026-08-12", "--until", "2026-08-10"])
+        with self.assertRaisesRegex(imessage_todo.IngestionError, "--since must"):
+            imessage_todo.run_review(args, None, require_tty=False)
+
     def test_review_picker_preserves_approved_retry_without_false_pending_control(self) -> None:
         retry = imessage_todo.dataclasses.replace(
             one_candidate("todo: retry this capture"),
@@ -1282,10 +1446,11 @@ class IMessageTodoImporterTest(unittest.TestCase):
             github = FakeGitHub()
             output = io.StringIO()
             answers = iter(["", "CONFIRM"])
+            timings = io.StringIO()
 
-            with contextlib.redirect_stdout(output):
+            with contextlib.redirect_stdout(output), contextlib.redirect_stderr(timings):
                 result = imessage_todo.run_review(
-                    SimpleNamespace(repo=None, dry_run=True),
+                    SimpleNamespace(repo=None, dry_run=True, timings=True),
                     paths,
                     fzf=SelectAllFzf(),
                     github_factory=lambda _: github,
@@ -1299,6 +1464,10 @@ class IMessageTodoImporterTest(unittest.TestCase):
             self.assertEqual(github.created, [])
             self.assertEqual(github.existing_calls, 1)
             self.assertIn("Dry run complete", output.getvalue())
+            self.assertEqual(len(timings.getvalue().splitlines()), 3)
+            for stage in ("remote-reconciliation", "message-discovery", "candidate-preparation"):
+                self.assertIn(f"Timing {stage}:", timings.getvalue())
+            self.assertNotIn("keep this local", timings.getvalue())
 
     def test_review_uses_configured_linear_destination_and_records_receipt(self) -> None:
         receipt = "https://linear.app/personal/issue/PER-9/captured"

@@ -1,11 +1,46 @@
 {
   "version": 2,
   "skills": {
+    "adopt-c-bounds-safety": {
+      "source": "mariusfanu/xcode-skills",
+      "sourceType": "github",
+      "ref": "eac75420373906011b1768b4548ec56318fa48e6",
+      "skillPath": "plugins/xcode-skills/skills/adopt-c-bounds-safety/SKILL.md",
+      "computedHash": "40bac54c8047486056338e860d043b1562c2a00101e2f2ed654cd8b3a95ba0f9"
+    },
+    "app-intents-specialist": {
+      "source": "mariusfanu/xcode-skills",
+      "sourceType": "github",
+      "ref": "eac75420373906011b1768b4548ec56318fa48e6",
+      "skillPath": "plugins/xcode-skills/skills/app-intents-specialist/SKILL.md",
+      "computedHash": "7255dea182f2723302c9932b1e36fc492d949acfc4bafa461d8c8e7eedbba4dd"
+    },
+    "app-intents-whats-new-27": {
+      "source": "mariusfanu/xcode-skills",
+      "sourceType": "github",
+      "ref": "eac75420373906011b1768b4548ec56318fa48e6",
+      "skillPath": "plugins/xcode-skills/skills/app-intents-whats-new-27/SKILL.md",
+      "computedHash": "c9262aff0a6a6815a063bafc8ce279a7fae039f08d9d546f1a94105350d7b882"
+    },
     "apple-design": {
       "source": "emilkowalski/skills",
       "sourceType": "github",
       "skillPath": "skills/apple-design/SKILL.md",
       "computedHash": "8b94db67cb9edaad5f1501010804caa610131f1d2dfda0a27664b2e858deade3"
+    },
+    "audit-xcode-security-settings": {
+      "source": "mariusfanu/xcode-skills",
+      "sourceType": "github",
+      "ref": "eac75420373906011b1768b4548ec56318fa48e6",
+      "skillPath": "plugins/xcode-skills/skills/audit-xcode-security-settings/SKILL.md",
+      "computedHash": "985ed46fa72fd662d5573a08d33c36f5da5ef537df3794bf14eb001a90793d26"
+    },
+    "building-document-based-swiftui-applications": {
+      "source": "mariusfanu/xcode-skills",
+      "sourceType": "github",
+      "ref": "eac75420373906011b1768b4548ec56318fa48e6",
+      "skillPath": "plugins/xcode-skills/skills/building-document-based-swiftui-applications/SKILL.md",
+      "computedHash": "f9e96f0e818fcc5198300abf33a7c85a304707cfe69c455ff97285d3f4976e9e"
     },
     "code-review": {
       "source": "mattpocock/skills",
@@ -18,6 +53,13 @@
       "sourceType": "github",
       "skillPath": "skills/engineering/codebase-design/SKILL.md",
       "computedHash": "6d9d51d8caa01633fd00cf87089c5618c982321f942ac69f62565dc001c6b22f"
+    },
+    "device-interaction": {
+      "source": "mariusfanu/xcode-skills",
+      "sourceType": "github",
+      "ref": "eac75420373906011b1768b4548ec56318fa48e6",
+      "skillPath": "plugins/xcode-skills/skills/device-interaction/SKILL.md",
+      "computedHash": "1af95d41e82eeb5debc3b6bb9cea97c45156a90ba69da96e1cc27c9f94527aa7"
     },
     "diagnosing-bugs": {
       "source": "mattpocock/skills",
@@ -78,6 +120,13 @@
       "sourceType": "github",
       "skillPath": "skills/in-progress/loop-me/SKILL.md",
       "computedHash": "1001228c475a89d565d0059ebd64b3e922f93a87aad29becb8e358c0399880a7"
+    },
+    "modernize-tests": {
+      "source": "mariusfanu/xcode-skills",
+      "sourceType": "github",
+      "ref": "eac75420373906011b1768b4548ec56318fa48e6",
+      "skillPath": "plugins/xcode-skills/skills/modernize-tests/SKILL.md",
+      "computedHash": "4963af469e2c61ae9dbd3621c6da106a27fc883528b4741c44aa38942fc702b6"
     },
     "opentui": {
       "source": "msmps/opentui-skill",
@@ -151,6 +200,32 @@
       "skillPath": "plugins/show-me/skills/show-me/SKILL.md",
       "computedHash": "de32a72f802801f08a84641b467f2c6306d35a58ce5e59ea607ac3a993a18c91"
     },
+    "swift-testing-expert": {
+      "source": "AvdLee/Swift-Testing-Agent-Skill",
+      "sourceType": "github",
+      "skillPath": "swift-testing-expert/SKILL.md",
+      "computedHash": "ee2a73c7148264cb7e0a0819d3063225541e57162353d97707d9fab830d27ba6"
+    },
+    "swiftui-pro": {
+      "source": "twostraws/SwiftUI-Agent-Skill",
+      "sourceType": "github",
+      "skillPath": "swiftui-pro/SKILL.md",
+      "computedHash": "f3eeafeea8d624835cd3a20a885efb7c27c31701092039ab9d66332eb6aaa5cb"
+    },
+    "swiftui-specialist": {
+      "source": "mariusfanu/xcode-skills",
+      "sourceType": "github",
+      "ref": "eac75420373906011b1768b4548ec56318fa48e6",
+      "skillPath": "plugins/xcode-skills/skills/swiftui-specialist/SKILL.md",
+      "computedHash": "b55ed288496b341c2e5b44a5757602e6f0d8357b2f31d3cb851317705cd541af"
+    },
+    "swiftui-whats-new-27": {
+      "source": "mariusfanu/xcode-skills",
+      "sourceType": "github",
+      "ref": "eac75420373906011b1768b4548ec56318fa48e6",
+      "skillPath": "plugins/xcode-skills/skills/swiftui-whats-new-27/SKILL.md",
+      "computedHash": "d5774f6fbd8402e031422597994e58e398dae104f08fc8f9373036f731eb73a8"
+    },
     "tdd": {
       "source": "mattpocock/skills",
       "sourceType": "github",
@@ -180,6 +255,13 @@
       "sourceType": "github",
       "skillPath": "skills/engineering/triage/SKILL.md",
       "computedHash": "1bc5349f0b61e19a6df61496b5a03d88cd69595dd303353f87945997a9e4a884"
+    },
+    "uikit-app-modernization": {
+      "source": "mariusfanu/xcode-skills",
+      "sourceType": "github",
+      "ref": "eac75420373906011b1768b4548ec56318fa48e6",
+      "skillPath": "plugins/xcode-skills/skills/uikit-app-modernization/SKILL.md",
+      "computedHash": "b38442d133ef1af63e4ad3e09c9979daa121e95e115851a463a8566764c70f01"
     },
     "wayfinder": {
       "source": "mattpocock/skills",

@@ -22,14 +22,18 @@ never part of the Stow package.
 From the dotfiles checkout:
 
 ```bash
-cd ~/.dotfiles/STOWED
-stow --no-folding --target="$HOME" --verbose codex-limit-watch
+cd ~/.dotfiles
+stow --no-folding --dir="$PWD/STOWED" --target="$HOME" --verbose codex-limit-watch
 codex-limit-watch check
 codex-limit-watch test-notification
 launchctl bootstrap \
   "gui/$(id -u)" \
   "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
 ```
+
+Stow links the tracked LaunchAgent. On another machine, review its absolute
+command path before loading it. `_templates/` retains a portable reference.
+Follow the [setup guide](setup.md) for prerequisites.
 
 The first check records a baseline and does not notify. The LaunchAgent runs the
 same check every 60 seconds with `--stop-after-reset`. Network, authentication,
@@ -253,7 +257,7 @@ PYTHONDONTWRITEBYTECODE=1 \
 bash -n STOWED/codex-limit-watch/.local/bin/codex-limit-watch
 shellcheck STOWED/codex-limit-watch/.local/bin/codex-limit-watch
 plutil -lint \
-  STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist
+  "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
 git diff --check
 ```
 
@@ -307,6 +311,8 @@ Remove its home-directory links afterward if desired:
 cd ~/.dotfiles/STOWED
 stow -D --target="$HOME" codex-limit-watch
 ```
+
+Unstowing removes the LaunchAgent link and preserves its repository source.
 
 Neither command deletes the metadata-only state directory. Move that directory
 aside if a fresh baseline is needed.

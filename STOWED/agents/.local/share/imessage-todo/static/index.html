@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#163b35">
+    <title>Local inbox</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/app.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div><p class="eyebrow">Private local inbox</p><h1>Things worth doing</h1></div>
+      <div class="top-actions"><span id="connection" class="status">Loading…</span><span id="backup" class="status"></span><button id="new-item" type="button">Add item</button></div>
+    </header>
+    <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
+    <main>
+      <section id="list-pane" class="list-pane" aria-label="Inbox items">
+        <div class="toolbar">
+          <label class="search"><span class="sr-only">Search</span><input id="search" type="search" maxlength="240" placeholder="Search title, notes, or links"></label>
+          <label class="select-label"><span class="sr-only">State</span><select id="state"><option value="active">Active</option><option value="done">Done</option><option value="archived">Archived</option><option value="promoted">Promoted</option><option value="all">All states</option></select></label>
+          <label class="select-label"><span class="sr-only">Workflow</span><select id="workflow"><option value="">All workflows</option><option value="inbox">Inbox</option><option value="explore">Explore</option><option value="implement">Implement</option></select></label>
+        </div>
+        <ol id="items" class="items" aria-live="polite"><li class="empty">Loading items…</li></ol>
+      </section>
+      <section id="detail-pane" class="detail-pane" aria-label="Item detail">
+        <div id="detail" class="empty detail-empty"><h2>Select an item</h2><p>Choose an item to review or edit it.</p></div>
+      </section>
+    </main>
+    <dialog id="preview-dialog"><form method="dialog"><div class="dialog-head"><h2>Review promotion</h2><button class="close" value="cancel" aria-label="Close">×</button></div><label class="field"><span>Repository</span><select id="preview-repository"></select></label><div id="preview" class="preview"></div><p id="preview-error" class="error" hidden></p><p id="delivery-status" class="status" hidden></p><label class="check"><input id="confirm-publish" type="checkbox"> I reviewed this exact draft and authorize publication.</label><div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button id="publish" type="button">Publish</button><button id="retry" type="button" class="secondary" hidden>Retry promotion</button></div></form></dialog>
+  </body>
+</html>

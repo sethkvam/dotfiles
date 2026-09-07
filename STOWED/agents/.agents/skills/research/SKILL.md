@@ -1,12 +1,20 @@
 ---
 name: research
-description: Investigate a question against high-trust primary sources and capture the findings as a Markdown file in the repo. Use when the user wants a topic researched, docs or API facts gathered, or reading legwork delegated to a background agent.
+description: "Investigate a topic and produce a cited research note. Use for a requested research deliverable or delegated investigation; handle quick factual lookups directly."
 ---
 
-Spin up a **background agent** to do the research, so you keep working while it reads.
+Investigate the requested question against primary sources: official documentation,
+source code, specifications, and first-party APIs. Trace consequential claims to
+the source that owns them; distinguish evidence, inference, and unresolved gaps.
 
-Its job:
+Delegate a bounded question when the task permits delegation and useful independent
+work can proceed alongside it. Otherwise research directly. A delegated researcher
+returns cited findings within its assigned scope; it does not recursively delegate.
 
-1. Investigate the question against **primary sources** — official docs, source code, specs, first-party APIs — not a secondary write-up of them. Follow every claim back to the source that owns it.
-2. Write the findings to a single Markdown file, citing each claim's source.
-3. Save it where the repo already keeps such notes; match the existing convention, and if there is none, put it somewhere sensible and say where.
+For a research deliverable, write one cited Markdown note in the repository's
+existing research location, or the user's requested destination. A brief factual
+lookup can be answered directly without creating a document.
+
+Finish when the requested question is answered to the available evidence, the
+deliverable is saved if requested, and material uncertainties have a specific
+follow-up check. Report inaccessible sources without inventing their contents.

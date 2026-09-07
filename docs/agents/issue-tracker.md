@@ -1,12 +1,15 @@
 # Issue tracker: GitHub
 
 Issues and specs for this repo live in the `sethkvam/dotfiles` GitHub Issues
-tracker. Use the `gh` CLI for all operations.
+tracker. Prefer a connected repository-scoped GitHub tool for supported reads and
+authorized writes. Use the `gh` examples below as a fallback, from this checkout.
+Follow the active [GitHub access boundaries](../../STOWED/agents/.agents/AGENTS.md)
+for exact-command network approval. These examples do not grant write authority.
 
 ## Conventions
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a
-  heredoc for multi-line bodies.
+- **Create an issue**: write multi-line Markdown to a temporary file and use
+  `gh issue create --title "..." --body-file <path>`.
 - **Read an issue**: `gh issue view <number> --comments`, filtering comments
   with `jq` and also fetching labels.
 - **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'`
@@ -39,11 +42,12 @@ GitHub shares one number space across issues and PRs. Resolve an ambiguous
 
 ## When a skill says “publish to the issue tracker”
 
-Create a GitHub issue.
+Create a GitHub issue when publication is authorized by the user's request.
 
 ## When a skill says “fetch the relevant ticket”
 
-Run `gh issue view <number> --comments`.
+Read the issue and comments through the connected GitHub tool, or use
+`gh issue view <number> --comments` as the fallback.
 
 ## Issue workbench and implementation dispatch
 

@@ -1,5 +1,19 @@
 # iMessage Todo Ingestion
 
+Local SQLite mode is implemented: `imessage-todo review --local` saves explicitly
+approved content and all confirmed occurrence decisions in one local transaction.
+The UUID is the capture receipt. This mode uses local receipt reconciliation and
+works without a remote issue scan. The same selected self-conversation picker,
+Create/Dismiss/Pending choices, exact-URL override, and final confirmation remain.
+Canceled/dry reviews create no inbox records. Pending/dismissed content remains in
+Messages; approved title/notes/URLs are retained in private `inbox.sqlite3`.
+GitHub promotion requires separate exact-draft approval in the app.
+
+See [setup, migration, recovery, and cutover](imessage-todo-inbox-operations.md).
+The sections below document the retained **legacy GitHub/Linear mode**, its
+metadata-only `state.sqlite3`, and its separate external capture receipt semantics.
+Run that legacy mode only as an intentionally separate workflow after local cutover.
+
 `imessage-todo` is a manual, local review tool for turning explicitly chosen
 Messages conversations into issues in either private
 [`sethkvam/todo`](https://github.com/sethkvam/todo) or one configured Linear
@@ -114,6 +128,54 @@ personal-Mac FDA, Messages schema compatibility, selected-conversation
 correctness, or live destination behavior. The doctor, dry review, two-item
 create, and repeat check above are the manual production checks for each
 configured destination.
+
+## Measure review startup
+
+Run this in your usual terminal with Messages access:
+
+```bash
+imessage-todo review --dry-run --timings
+```
+
+The optional timing lines on stderr report remote reconciliation, local message
+discovery, and candidate preparation in seconds. They contain fixed stage names
+and durations only. They exclude picker time, confirmation time, and issue
+creation. A failed stage still reports its elapsed time. Ordinary review output
+stays unchanged when the flag is absent.
+
+GitHub reconciliation now requests all pages of open and closed issues through
+`gh api graphql --paginate --slurp`, selecting only issue URLs and bodies. It
+rejects partial or malformed responses before the picker opens. The previous
+1,000-issue limit could miss an older capture; increasing an arbitrary limit
+would leave the same failure at a later date. Review no longer makes a redundant
+repository preflight request; `doctor` retains its explicit access check.
+
+Use the stage timings from a few normal reviews to choose the next improvement.
+Keep remote duplicate checks fresh. Do not add a cache or move writes ahead of
+confirmation to reduce startup time. Synthetic timing results and the first
+cleanup decision are in [the CLI review](research/cli-cleanup-2026-09-06.md).
+
+## Select a date range in one step
+
+To stage all uncaptured items from August 16 through September 6 for Create:
+
+```bash
+imessage-todo review --since 2026-08-16 --until 2026-09-06 --create-all
+```
+
+`--since` and `--until` are inclusive local calendar dates; either may be
+omitted. They narrow the configured discovery window, without changing setup
+or selecting additional conversations. Messages are filtered before repeated
+URLs are grouped, so notes from outside the range stay outside the batch.
+Omit `--create-all` to review the date range with ordinary manual selection.
+
+`--create-all` opens the picker with matching fresh items staged for Create.
+Exact URL duplicates remain Pending; source-marker matches cannot be recreated.
+Use `Ctrl-P` to return selected items to Pending or `Ctrl-X` to dismiss them.
+Press `Esc` to review the summary, keep or adjust each item's labels, and type
+`CONFIRM` to apply the batch. Add `--dry-run` to try this without writes.
+Previously approved retries within the range retain the existing retry behavior;
+retries outside the range remain untouched.
 
 ## Review Controls and Confirmation
 
