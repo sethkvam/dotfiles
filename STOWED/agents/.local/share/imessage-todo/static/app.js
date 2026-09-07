@@ -2,6 +2,7 @@
 
 const state = {
   config: null, items: [], item: null, requestId: null, dirty: false, busy: false,
+  review: null, reviewOpening: 0, confirmedItems: new Map(),
   capturePayload: null, listVersion: 0, detailVersion: 0, previewVersion: 0, preview: null, delivery: null,
 };
 const $ = id => document.getElementById(id);
@@ -21,15 +22,20 @@ function validLink(url) {
   try { return ["http:", "https:"].includes(new URL(url).protocol); }
   catch (_) { return false; }
 }
-function links(urls) {
+function links(urls, title = "", notes = "") {
   const group = node("div", null, "links");
   for (const url of urls || []) {
     if (!validLink(url)) continue;
+    const card = node("div", null, "link-card");
+    if (title) card.append(node("strong", title));
+    card.append(node("span", new URL(url).hostname, "link-domain"));
+    if (notes) card.append(node("p", notes.slice(0, 180), "link-excerpt"));
     const link = node("a", url);
     link.href = url;
     link.target = "_blank";
     link.rel = "noopener noreferrer";
-    group.append(link);
+    card.append(link);
+    group.append(card);
   }
   return group;
 }
@@ -55,7 +61,11 @@ async function request(path, payload, refreshToken = true) {
     await refreshConfig();
     return request(path, payload, false);
   }
-  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const error = new Error(data.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
   connection(true);
   return data;
 }
@@ -89,6 +99,7 @@ function setBusy(value) {
   const fields = $("editor-fields");
   if (fields) fields.disabled = value;
   $("new-item").disabled = value;
+  $("review-start").disabled = value;
 }
 async function loadItems() {
   const version = ++state.listVersion;
@@ -96,7 +107,11 @@ async function loadItems() {
   try {
     const data = await request(`/api/items?${query}`);
     if (version !== state.listVersion) return;
-    state.items = data.items;
+    state.items = data.items.map(item => {
+      const confirmed = state.confirmedItems.get(item.id);
+      return confirmed && confirmed.revision > item.revision ? confirmed : item;
+    }).filter(item => ($("state").value === "all" || item.state === $("state").value)
+      && (!$("workflow").value || item.workflow === $("workflow").value));
     renderList();
   } catch (error) {
     if (version === state.listVersion) notice(error.message, true);
@@ -121,7 +136,9 @@ async function loadItem(id, discardCheck = true) {
   const version = ++state.detailVersion;
   setBusy(true);
   try {
-    const item = await request(`/api/items/${encodeURIComponent(id)}`);
+    let item = await request(`/api/items/${encodeURIComponent(id)}`);
+    const confirmed = state.confirmedItems.get(id);
+    if (confirmed && confirmed.revision > item.revision) item = confirmed;
     if (version !== state.detailVersion) return;
     state.item = item;
     state.requestId = null;
@@ -186,7 +203,7 @@ function renderEditor(item) {
   }
   fields.append(actions);
   root.append(fields);
-  if (item.urls.length) root.append(node("h3", "Saved links"), links(item.urls));
+  if (item.urls.length) root.append(node("h3", "Saved links"), links(item.urls, item.title, item.notes));
   if (item.external_url) root.append(node("h3", "External receipt"), links([item.external_url]));
   for (const delivery of item.deliveries || []) {
     root.append(node("p", `Promotion: ${delivery.repository} · ${delivery.status}`, "meta"));
@@ -325,8 +342,157 @@ async function publish(retry = false) {
     $("preview-repository").disabled = false;
   }
 }
+async function openReview(fresh = false) {
+  if (!permitNavigation()) return;
+  if (fresh && state.review?.pending.size) return;
+  const dialog = $("review-dialog");
+  if (!dialog.open) dialog.showModal();
+  if (state.review && !fresh) { renderReview(); return; }
+  const version = ++state.reviewOpening;
+  $("review-content").replaceChildren(node("p", "Finding the ten oldest inbox items…"));
+  $("review-status").textContent = "Loading review";
+  try {
+    const data = await request("/api/items?state=active&workflow=inbox");
+    if (version !== state.reviewOpening) return;
+    state.review = new InboxReview(data.items);
+    renderReview();
+  } catch (error) { $("review-status").textContent = error.message; }
+}
+
+function reviewMessage(session, message, error = false) {
+  session.message = message; session.error = error;
+  if (state.review === session) renderReview();
+}
+
+function renderReview() {
+  const session = state.review;
+  if (!session || !$("review-dialog").open) return;
+  const root = $("review-content");
+  root.replaceChildren();
+  const status = $("review-status");
+  status.textContent = session.message;
+  status.className = session.error ? "error" : "muted";
+  const progress = node("p", `${session.results.size} of ${session.ids.length} reviewed · ${session.savedCount} saved · ${session.skippedCount} skipped`, "review-progress");
+  progress.id = "review-progress";
+  root.append(progress);
+  const meter = node("progress");
+  meter.max = Math.max(1, session.ids.length); meter.value = session.results.size;
+  meter.setAttribute("aria-label", "Review progress");
+  root.append(meter);
+  const item = session.current;
+  if (item) {
+    const content = node("section", null, "review-item");
+    content.dataset.itemId = item.id;
+    content.setAttribute("aria-busy", String(Boolean(session.pending.get(item.id)?.active)));
+    content.append(node("p", `Item ${session.position + 1} of ${session.ids.length}`, "eyebrow"), node("h3", item.title));
+    content.append(node("p", `${item.workflow} · ${item.state}`, "meta"));
+    if (item.notes) content.append(node("p", item.notes, "review-notes"));
+    for (const label of item.labels) content.append(node("span", label, "tag"));
+    if (item.urls.length) content.append(links(item.urls, item.title, item.notes));
+    const actions = node("div", null, "actions");
+    for (const [label, outcome, key] of [["Explore", "explore", "E"], ["Implement", "implement", "I"], ["Archive", "archive", "A"]]) {
+      const control = button(label, () => sendReview(session, session.begin(item.id, outcome)));
+      control.title = `${label} (${key})`;
+      control.disabled = session.pending.has(item.id) || session.reloadRequired.has(item.id) || item.state !== "active"
+        || (outcome !== "archive" && item.workflow === outcome);
+      actions.append(control);
+    }
+    const skip = button("Skip", () => { session.skip(item.id); renderReview(); }, true);
+    skip.title = "Leave this item unchanged (S)";
+    skip.disabled = session.pending.has(item.id);
+    actions.append(skip);
+    content.append(actions);
+    if (session.reloadRequired.has(item.id)) content.append(button("Reload item", () => reloadReviewItem(session, item.id), true));
+    root.append(content);
+  } else {
+    root.append(node("h3", session.complete ? (session.ids.length ? "Review complete" : "Your inbox is clear") : "End of this queue"));
+    if (!session.complete) root.append(button("Return to remaining items", () => { session.remaining(); renderReview(); }, true));
+    const restart = button("Start a new review", () => openReview(true), true);
+    restart.disabled = session.pending.size > 0;
+    root.append(restart);
+  }
+  const navigation = node("div", null, "review-navigation");
+  const previous = button("Previous", () => { session.move(-1); renderReview(); }, true);
+  previous.disabled = session.position <= 0;
+  const next = button("Next", () => { session.move(1); renderReview(); }, true);
+  next.disabled = session.position >= session.ids.length - 1;
+  navigation.append(previous, next);
+  root.append(navigation);
+  if (session.undo) {
+    const undo = button(`Undo: ${session.undo.title}`, () => sendReview(session, session.beginUndo()), true);
+    undo.id = "review-undo";
+    undo.disabled = session.undo.blocked || session.pending.has(session.undo.id);
+    root.append(undo);
+  }
+  for (const operation of session.pending.values()) {
+    const row = node("div", null, "review-pending");
+    row.append(node("p", `${session.items.get(operation.id)?.title}: ${operation.active ? "Saving…" : "Awaiting confirmation"}`));
+    if (!operation.active) row.append(button("Retry save", () => sendReview(session, operation), true));
+    root.append(row);
+  }
+  root.append(node("p", "E Explore · I Implement · A Archive · S Skip · U Undo · ← → Navigate. Implement only classifies the item.", "review-help"));
+}
+
+async function sendReview(session, operation) {
+  if (!operation || operation.active) return;
+  if (!(state.config?.capabilities || []).includes("edit-receipts-v1")) {
+    session.pending.delete(operation.id);
+    reviewMessage(session, "Update the Mac inbox service to support confirmed review saves.", true);
+    return;
+  }
+  operation.active = true;
+  reviewMessage(session, "Saving…");
+  try {
+    const saved = await request(`/api/items/${encodeURIComponent(operation.id)}/edit`, {
+      request_id: operation.request_id, revision: operation.revision, changes: operation.changes,
+    });
+    session.confirm(operation, saved);
+    const current = state.confirmedItems.get(saved.id);
+    if (!current || saved.revision >= current.revision) state.confirmedItems.set(saved.id, saved);
+    ++state.listVersion;
+    if (state.item?.id === saved.id && !state.dirty && saved.revision >= state.item.revision) {
+      state.item = {...state.item, ...saved};
+      renderEditor(state.item);
+    }
+    await loadItems();
+  } catch (error) { session.fail(operation, error); }
+  finally { if (state.review === session) renderReview(); }
+}
+
+async function reloadReviewItem(session, id) {
+  if (session.pending.has(id)) return;
+  try {
+    const item = await request(`/api/items/${encodeURIComponent(id)}`);
+    if (session.pending.has(id)) return;
+    session.replace(item);
+    session.reloadRequired.delete(id);
+    reviewMessage(session, "Latest saved item loaded. Review it before choosing again.");
+  } catch (error) { reviewMessage(session, error.message, true); }
+}
+
+function reviewKeyboard(event) {
+  if (!$("review-dialog").open || !state.review || event.defaultPrevented || event.repeat
+      || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey
+      || event.target.closest("input, textarea, select, [contenteditable=true]")) return;
+  const session = state.review;
+  const key = event.key.toLowerCase();
+  if (["arrowleft", "arrowright"].includes(key)) {
+    event.preventDefault(); session.move(key === "arrowleft" ? -1 : 1); renderReview();
+  } else if (key === "u") {
+    event.preventDefault(); sendReview(session, session.beginUndo());
+  } else if (key === "s" && session.current) {
+    event.preventDefault(); session.skip(session.current.id); renderReview();
+  } else {
+    const outcome = {e: "explore", i: "implement", a: "archive"}[key];
+    if (outcome && session.current) { event.preventDefault(); sendReview(session, session.begin(session.current.id, outcome)); }
+  }
+}
+
 async function initialize() {
   $("new-item").onclick = newItem;
+  $("review-start").onclick = () => openReview();
+  $("review-close").onclick = () => $("review-dialog").close();
+  document.addEventListener("keydown", reviewKeyboard);
   $("publish").onclick = () => publish(false);
   $("retry").onclick = () => publish(true);
   $("preview-repository").onchange = loadPreview;
@@ -335,7 +501,7 @@ async function initialize() {
   for (const id of ["state", "workflow"]) $(id).onchange = loadItems;
   let timer;
   $("search").oninput = () => { clearTimeout(timer); timer = setTimeout(loadItems, 180); };
-  window.addEventListener("beforeunload", event => { if (state.dirty) { event.preventDefault(); event.returnValue = ""; } });
+  window.addEventListener("beforeunload", event => { if (state.dirty || state.review?.pending.size) { event.preventDefault(); event.returnValue = ""; } });
   try { await refreshConfig(); await loadItems(); }
   catch (error) { connection(false); notice(error.message, true); }
   setInterval(() => refreshConfig().catch(() => connection(false)), 20000);

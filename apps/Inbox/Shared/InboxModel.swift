@@ -13,7 +13,7 @@ import Observation
     @ObservationIgnored var bridge: WatchBridge?
     private var isDemo: Bool {
         #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("--demo")
+        ProcessInfo.processInfo.arguments.contains("--demo") || ProcessInfo.processInfo.arguments.contains("--review-demo")
         #else
         false
         #endif
@@ -27,12 +27,34 @@ import Observation
             if ProcessInfo.processInfo.arguments.contains("--demo") {
                 location = folder.appendingPathComponent("Inbox/demo-state.json")
             }
+            if ProcessInfo.processInfo.arguments.contains("--review-demo") {
+                location = folder.appendingPathComponent("Inbox/review-demo-state.json")
+                if ProcessInfo.processInfo.arguments.contains("--reset-review-demo"), FileManager.default.fileExists(atPath: location.path) {
+                    try FileManager.default.removeItem(at: location)
+                }
+            }
             #endif
             let box = try Outbox(file: location)
             outbox = box; state = box.state
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--demo"), state.items.isEmpty {
                 try box.update { $0.items = [InboxItem(id: "00000000-0000-4000-8000-000000000001", title: "Plan a quiet weekend", notes: "Synthetic demo item. Choose a walk and bring a book.", workflow: "explore", labels: ["personal"], urls: ["https://example.com"], state: "active", revision: 1, updated_at: "2026-09-07T00:00:00Z")] }
+                state = box.state
+            }
+            if ProcessInfo.processInfo.arguments.contains("--review-demo"), state.items.isEmpty {
+                try box.update { next in
+                    next.items = (1...12).reversed().map { index in
+                        let number = String(format: "%02d", index)
+                        return InboxItem(id: "00000000-0000-4000-8000-0000000000\(number)",
+                                         title: "Review sample \(number)",
+                                         notes: "Synthetic review item. Choose a workflow or skip for later.",
+                                         workflow: "inbox", labels: ["demo"],
+                                         urls: index == 1 && ProcessInfo.processInfo.arguments.contains("--review-demo-links")
+                                            ? ["https://example.com/review-one", "https://example.org/review-two"] : [], state: "active",
+                                         revision: 1, updated_at: "2026-09-07T12:00:00Z",
+                                         captured_at: "2026-09-07T00:\(number):00Z")
+                    }
+                }
                 state = box.state
             }
             #endif

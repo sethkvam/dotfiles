@@ -21,6 +21,80 @@ final class InboxUITests: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "queued action")).firstMatch
     }
 
+    private func launchReviewDemo(links: Bool = false) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = ["--review-demo", "--reset-review-demo"]
+        if links { app.launchArguments.append("--review-demo-links") }
+        app.launch()
+        XCTAssertTrue(app.buttons["reviewStart"].waitForExistence(timeout: 10))
+        app.buttons["reviewStart"].tap()
+        XCTAssertTrue(app.staticTexts["reviewItemTitle"].waitForExistence(timeout: 5))
+        return app
+    }
+
+    func testReviewCapsAtTenAndSkipKeepsSavedItems() {
+        let app = launchReviewDemo()
+        XCTAssertEqual(app.staticTexts["reviewProgress"].label, "0 of 10 reviewed · 0 saved · 0 skipped")
+        attachScreen("Review starts with ten oldest synthetic items", app: app)
+        for index in 1...10 {
+            XCTAssertEqual(app.staticTexts["reviewItemTitle"].label, "Review sample \(String(format: "%02d", index))")
+            app.buttons["reviewSkip"].tap()
+        }
+        XCTAssertTrue(app.staticTexts["Review complete"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["reviewProgress"].label, "10 of 10 reviewed · 0 saved · 10 skipped")
+        XCTAssertFalse(app.staticTexts["reviewItemTitle"].exists)
+        attachScreen("Review complete without automatic refill", app: app)
+        app.buttons["Close review"].tap()
+        XCTAssertFalse(queuedActions(in: app).exists)
+        app.buttons["reviewStart"].tap()
+        XCTAssertTrue(app.staticTexts["Review complete"].waitForExistence(timeout: 5))
+        app.buttons["Start a new review"].tap()
+        XCTAssertEqual(app.staticTexts["reviewItemTitle"].label, "Review sample 01")
+        XCTAssertEqual(app.staticTexts["reviewProgress"].label, "0 of 10 reviewed · 0 saved · 0 skipped")
+    }
+
+    func testReviewClassificationWaitsForMacAndPersistsQueue() {
+        let app = launchReviewDemo()
+        app.buttons["reviewExplore"].tap()
+        XCTAssertTrue(app.staticTexts["Waiting for Mac confirmation"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["reviewItemTitle"].label, "Review sample 01")
+        XCTAssertEqual(app.staticTexts["reviewProgress"].label, "0 of 10 reviewed · 0 saved · 0 skipped")
+        XCTAssertFalse(app.buttons["reviewExplore"].isEnabled)
+        XCTAssertFalse(app.buttons["reviewSkip"].isEnabled)
+        XCTAssertFalse(app.buttons["reviewUndo"].exists)
+        attachScreen("Classification awaits Mac confirmation", app: app)
+        app.buttons["Close review"].tap()
+        XCTAssertTrue(queuedActions(in: app).waitForExistence(timeout: 5))
+        app.terminate()
+        app.launchArguments = ["--review-demo"]
+        app.launch()
+        XCTAssertTrue(queuedActions(in: app).waitForExistence(timeout: 10))
+        app.buttons["reviewStart"].tap()
+        XCTAssertTrue(app.staticTexts["reviewItemTitle"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["reviewItemTitle"].label, "Review sample 01")
+        XCTAssertEqual(app.staticTexts["reviewProgress"].label, "0 of 10 reviewed · 0 saved · 0 skipped")
+        XCTAssertFalse(app.buttons["reviewExplore"].isEnabled)
+        XCTAssertFalse(app.buttons["reviewSkip"].isEnabled)
+        attachScreen("Persisted classification stays queued after restart", app: app)
+    }
+
+    func testReviewShowsSavedLinkCards() {
+        let app = launchReviewDemo(links: true)
+        app.swipeUp()
+        for domain in ["example.com", "example.org"] {
+            XCTAssertTrue(app.staticTexts[domain].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.staticTexts[domain].isHittable)
+        }
+        for url in ["https://example.com/review-one", "https://example.org/review-two"] {
+            let link = app.buttons[url]
+            XCTAssertTrue(link.exists)
+            XCTAssertTrue(link.isHittable)
+        }
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Review sample 01")).count, 2)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Synthetic review item. Choose a workflow or skip for later.")).count, 2)
+        attachScreen("Saved link cards show title domain excerpt and all URLs", app: app)
+    }
+
     func testCapturePersistsAcrossTermination() {
         let app = launchDemo()
         let title = "Simulator capture \(UUID().uuidString.prefix(8))"

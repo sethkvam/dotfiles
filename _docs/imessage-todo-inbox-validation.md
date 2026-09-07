@@ -1,5 +1,31 @@
 # SQLite inbox validation record
 
+## Review 10 follow-through — 2026-09-07
+
+Implemented and tested locally against `master` at `9683db0`. This section covers
+the subsequent web/iPhone review feature; the original app validation below remains
+historical.
+
+| Check | Result |
+| --- | --- |
+| Repository aggregate | 226 tests plus 7 loopback HTTP tests passed; total command 13.3s. |
+| Swift Core | 21 tests passed, including 8 ReviewSession tests for finite selection, actual durable outbox receipts/restart, conflicts, navigation and Undo races. |
+| Review browser | 12 scenarios passed in 1.4s: bounded oldest-first queue independent of filters, exact target, delayed receipt, lost receipt retry, stale detail/editor recovery, conflict reload, revision-safe Undo, overlapping Undo, keyboard guard, Skip and explicit completion. |
+| Existing browser flow | Completed marker `passed:true`, 2.2s, including capture retry, editor conflicts, mobile lifecycle and synthetic publication receipts. |
+| iPhone Review UI | Final 3 XCTest cases passed in 54.2s (76.8s Xcode session), covering cap/order, Skip, no refill, queued classification/relaunch and saved link cards. Screenshots inspected. |
+| Existing iPhone UI | Capture persistence and navigation cases passed 2/2 in 48.1s (71.1s Xcode session). |
+| Build/static | iOS simulator build (including Watch companion), JS syntax, Mermaid rendering and whitespace validation passed. |
+
+Browser screenshots: `output/playwright/inbox-review-desktop.png` and
+`output/playwright/inbox-review-mobile.png`. Native screenshots are XCTest
+attachments in the local result bundle. Tests use temporary SQLite or dedicated
+DEBUG demo files. They do not prove physical-device Tailscale delivery, TLS,
+background receipt timing, or live service deployment. The feature is not activated
+against the personal inbox as part of these checks. Remote metadata/images remain
+deferred; link cards render saved content without a network preview fetch.
+
+## Original inbox implementation
+
 Verified 2026-09-06/07 in isolated branch `codex/sqlite-inbox-app` at
 `/private/tmp/dotfiles-sqlite-inbox`, based on `9ad95bb`. The exact untracked plan
 was copied from the primary checkout and compared before implementation. The primary

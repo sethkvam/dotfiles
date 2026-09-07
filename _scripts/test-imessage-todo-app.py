@@ -114,7 +114,7 @@ class AppTests(unittest.TestCase):
         connection.close()
 
     def test_fixed_routes_headers_and_redacted_validation(self):
-        for route in ['/', '/static/app.js', '/static/style.css', '/api/config', '/missing', '/schema.sql', '/docs', '/api/messages']:
+        for route in ['/', '/static/app.js', '/static/review.js', '/static/style.css', '/api/config', '/missing', '/schema.sql', '/docs', '/api/messages']:
             status, body, headers = self.request('GET', route)
             self.assertEqual(headers['cache-control'], 'no-store')
             self.assertIn("default-src 'none'", headers['content-security-policy'])
@@ -181,9 +181,10 @@ class AppTests(unittest.TestCase):
             process.communicate(timeout=5)
 
     def test_private_ui_source(self):
-        source = (Path(app.__file__).with_name('static') / 'app.js').read_text()
-        for forbidden in ['innerHTML', 'localStorage', 'sessionStorage', 'serviceWorker']:
-            self.assertNotIn(forbidden, source)
+        for filename in ['app.js', 'review.js']:
+            source = (Path(app.__file__).with_name('static') / filename).read_text()
+            for forbidden in ['innerHTML', 'localStorage', 'sessionStorage', 'serviceWorker']:
+                self.assertNotIn(forbidden, source)
 
 
 if __name__ == '__main__':

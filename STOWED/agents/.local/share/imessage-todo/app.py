@@ -205,6 +205,10 @@ def create_app(store: Inbox, config: dict, publisher=None):
     def javascript():
         return FileResponse(assets / "app.js", media_type="text/javascript")
 
+    @api.get("/static/review.js")
+    def review_javascript():
+        return FileResponse(assets / "review.js", media_type="text/javascript")
+
     @api.get("/static/style.css")
     def stylesheet():
         return FileResponse(assets / "style.css", media_type="text/css")

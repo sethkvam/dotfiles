@@ -6,12 +6,13 @@
     <meta name="theme-color" content="#163b35">
     <title>Local inbox</title>
     <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/review.js" defer></script>
     <script src="/static/app.js" defer></script>
   </head>
   <body>
     <header class="topbar">
       <div><p class="eyebrow">Private local inbox</p><h1>Things worth doing</h1></div>
-      <div class="top-actions"><span id="connection" class="status">Loading…</span><span id="backup" class="status"></span><button id="new-item" type="button">Add item</button></div>
+      <div class="top-actions"><span id="connection" class="status">Loading…</span><span id="backup" class="status"></span><button id="review-start" type="button" class="secondary">Review 10</button><button id="new-item" type="button">Add item</button></div>
     </header>
     <div id="notice" class="notice" role="status" aria-live="polite" hidden></div>
     <main>
@@ -27,6 +28,11 @@
         <div id="detail" class="empty detail-empty"><h2>Select an item</h2><p>Choose an item to review or edit it.</p></div>
       </section>
     </main>
+    <dialog id="review-dialog" aria-labelledby="review-title">
+      <div class="dialog-head"><h2 id="review-title">Review 10</h2><button id="review-close" type="button" class="secondary">Close review</button></div>
+      <p id="review-status" role="status" aria-live="polite"></p>
+      <div id="review-content"></div>
+    </dialog>
     <dialog id="preview-dialog"><form method="dialog"><div class="dialog-head"><h2>Review promotion</h2><button class="close" value="cancel" aria-label="Close">×</button></div><label class="field"><span>Repository</span><select id="preview-repository"></select></label><div id="preview" class="preview"></div><p id="preview-error" class="error" hidden></p><p id="delivery-status" class="status" hidden></p><label class="check"><input id="confirm-publish" type="checkbox"> I reviewed this exact draft and authorize publication.</label><div class="dialog-actions"><button value="cancel" class="secondary">Cancel</button><button id="publish" type="button">Publish</button><button id="retry" type="button" class="secondary" hidden>Retry promotion</button></div></form></dialog>
   </body>
 </html>

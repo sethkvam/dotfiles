@@ -64,6 +64,22 @@ any intentional local project changes before regenerating.
 - The App Shortcut **Capture a thought** opens the capture form. It does not save
   an item until the person taps Save.
 
+## Review 10
+
+On iPhone, **Review 10** selects up to ten oldest active inbox items after attempting
+a refresh. Filters do not change the session. Explore, Implement and Archive use
+the existing outbox; the screen advances only when the Mac receipt is persisted.
+Skip changes no saved data. Previous/Next keep the fixed order, and the finite end
+requires explicitly starting another review. Implement only changes the workflow.
+
+Undo restores the last confirmed workflow/state field using that save's revision;
+a newer device edit causes a conflict. Your current position stays unchanged. Use
+Queued for rejected-action recovery, then reload the saved items before retrying.
+Closing the sheet retains the session; app relaunch resets navigation and Undo
+while preserving queued actions. Older caches without capture dates require a
+successful refresh before classification. Saved-link cards use local title, domain
+and notes without fetching remote previews.
+
 ## Privacy, persistence, and recovery
 
 Device state is a private, atomically replaced JSON file under Application Support
@@ -100,6 +116,13 @@ Debug builds accept `--demo` as a launch argument. It uses a separate
 `Inbox/demo-state.json`, seeds a synthetic item, and disables networking and
 WatchConnectivity. This is suitable for UI exploration without a configured Mac.
 Release builds ignore the flag. Tests never read the personal inbox or Messages.
+
+`--review-demo` uses its own `Inbox/review-demo-state.json` with twelve synthetic
+inbox items and the same disabled networking. Add `--reset-review-demo` to reset
+only that fixture. Review UI tests exercise the finite queue and queued-save
+behavior; Core tests exercise actual outbox persistence and confirmed receipts.
+Add `--review-demo-links` when seeding that fixture to include two synthetic saved
+links on its first item for visual checks.
 
 From the repository root:
 

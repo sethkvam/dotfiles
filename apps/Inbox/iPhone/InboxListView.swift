@@ -6,6 +6,8 @@ struct InboxListView: View {
     @State private var workflow = ""
     @State private var state = "active"
     @State private var showConnection = false
+    @State private var showReview = false
+    @State private var review: ReviewSession?
 
     private var items: [InboxItem] {
         model.state.items.filter {
@@ -19,6 +21,13 @@ struct InboxListView: View {
                 if search.isEmpty {
                     SyncStatusView(model: model)
                     Section {
+                        Button("Review 10", systemImage: "rectangle.stack") {
+                            Task {
+                                if review == nil { await startReview() }
+                                showReview = true
+                            }
+                        }.disabled(model.storageFailure != nil || model.isSyncing)
+                            .accessibilityIdentifier("reviewStart")
                         Picker("Workflow", selection: $workflow) {
                             Text("All workflows").tag("")
                             Text("Inbox").tag("inbox")
@@ -64,7 +73,15 @@ struct InboxListView: View {
             }
             .sheet(isPresented: $model.captureRequested) { ItemEditorView(model: model, item: nil) }
             .sheet(isPresented: $showConnection) { ConnectionView(model: model) }
+            .sheet(isPresented: $showReview) {
+                if let review { ReviewView(model: model, session: review, restart: startReview) }
+            }
             .sensoryFeedback(.success, trigger: model.confirmationCount)
         }
+    }
+    private func startReview() async {
+        guard review?.hasPending != true else { return }
+        await model.synchronize()
+        review = ReviewSession(items: model.state.items)
     }
 }

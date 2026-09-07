@@ -13,7 +13,7 @@ struct ItemDetailView: View {
                     Section { Text(item.title).font(.title2.bold()); Text(item.workflow.capitalized) }
                     if !item.notes.isEmpty { Section("Notes") { Text(item.notes).textSelection(.enabled) } }
                     if !item.labels.isEmpty { Section("Labels") { Text(item.labels.joined(separator: ", ")) } }
-                    ItemLinksView(urls: item.urls)
+                    ItemLinksView(urls: item.urls, title: item.title, notes: item.notes)
                     Section("Status") {
                         Text(item.state.capitalized)
                         if item.state != "promoted" {

@@ -10,4 +10,5 @@ public struct InboxItem: Codable, Identifiable, Equatable, Sendable {
     public var state: String
     public var revision: Int
     public var updated_at: String
+    public var captured_at: String? = nil
 }

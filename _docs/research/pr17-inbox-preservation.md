@@ -2,7 +2,25 @@
 
 Reviewed 2026-09-06. Recommendation: close PR #17 without merging its application;
 retain the source references below for a focused review feature in the new inbox.
-This note does not close the PR or implement the proposed features.
+The source assessment below is historical; see the implementation follow-through
+for the current status.
+
+## Implementation follow-through — 2026-09-07
+
+Implemented locally against `master` at `9683db0`: Review 10 in the web and native
+iPhone clients, fixed oldest-first queues, quick classification and keyboard
+controls, confirmed-save advancement, revision-checked Undo, explicit completion
+and Skip, and compact cards using every saved link's domain plus local title/notes.
+The existing API and native outbox remain the write owners; no schema migration
+or additional canonical store was introduced. Review navigation is session-local.
+
+Regression coverage lives in `_scripts/test-imessage-todo-review-browser.js`,
+`apps/Inbox/Tests/ReviewSessionTests.swift`, and native UI tests. See the
+[validation record](../imessage-todo-inbox-validation.md) and
+[operations](../imessage-todo-inbox-operations.md#review-10-and-saved-links).
+Remote metadata/images remain deferred. The pinned source map below preserves
+that follow-up's implementation and adversarial-test references.
+PR #17 was closed without merging on 2026-09-07, with its original head unchanged.
 
 ## Comparison and evidence
 

@@ -14,6 +14,34 @@ Native edits require this checkout's `edit-receipts-v1` backend capability.
 Signing, private-network setup, and physical paired-device acceptance remain
 operator steps. Device queues are subordinate to this Mac-owned inbox.
 
+## Review 10 and saved links
+
+Choose **Review 10** in the browser or iPhone app to review up to ten oldest active
+`inbox` items. The session keeps its original items and order even when list filters
+or saved workflows change. Explore and Implement classify; Archive dismisses; Skip
+leaves the saved item unchanged. Implement does not launch work or publish anything.
+The queue ends explicitly; choose **Start a new review** for another batch.
+
+A classification advances only after the Mac confirms the save. A lost browser
+response shows **Retry save**, which resends the same request. Native actions use
+the existing durable device queue and remain waiting until its Mac receipt arrives.
+Revision conflicts require reloading and reviewing the latest saved item. Native
+rejections also remain in **Queued** for the existing recovery workflow.
+
+One-step **Undo** restores only the workflow/state field changed by the last
+confirmed classification. It preserves your position and refuses to overwrite a
+newer edit from another device. Previous/Next navigate without classifying. Browser
+shortcuts are E/I/A/S/U and the arrow keys while the review dialog is open; typing
+in fields and modifier shortcuts are ignored.
+
+Closing review retains its place for this page/app session. Reloading the page or
+relaunching the app resets review navigation and Undo. Canonical saves and native
+queued actions retain their normal persistence. Resolve uncertain browser saves
+before leaving the page; the browser warns while a review request is unconfirmed.
+
+Saved-link cards show the item's saved title, domain and note excerpt for every
+link. Cards request no metadata or images; opening a link is an explicit action.
+
 ## Launch and local pilot
 
 Use Python 3.11+ and the existing `fzf` for Messages review. The SQLite CLI requires
@@ -321,3 +349,19 @@ The completed marker must have `passed: true`. The CLI may report the intermedia
 unsaved-draft confirmation before the entire asynchronous script has finished; inspect
 the final marker. Screenshots are written to `output/playwright/`. Stop the fixture
 server with Ctrl-C and close only the `inbox-fixture` browser session afterward.
+
+For Review 10 regressions, start a separate disposable fixture on port 18767 and
+run `_scripts/test-imessage-todo-review-browser.js` with the same CLI. This harness
+seeds twelve synthetic items, checks stable selection, delayed and lost receipts,
+stale reads, revision conflicts, Undo races, keyboard guards and finite completion.
+It returns `passed: true` only when all assertions finish. It archives existing
+active items in that disposable fixture, so never point it at the personal inbox.
+
+```bash
+"$HOME/Library/Application Support/imessage-todo/app-venv/bin/python" -B \
+  _scripts/imessage-todo-app-fixture.py --port 18767
+# Another terminal:
+playwright-cli -s=inbox-review open about:blank --headed
+playwright-cli -s=inbox-review run-code --filename _scripts/test-imessage-todo-review-browser.js
+playwright-cli -s=inbox-review close
+```

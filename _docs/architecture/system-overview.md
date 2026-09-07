@@ -91,7 +91,7 @@ flowchart TD
     STOWED_agents_imessage_app["Inbox app and locked web runtime"]
     %% source[STOWED_agents_imessage_cli]: STOWED/agents/.local/share/imessage-todo/inbox_cli.py
     STOWED_agents_imessage_cli["Manual setup, login, and cutover commands"]
-    %% source[_scripts_test_imessage_inbox]: _scripts/test-imessage-todo-inbox.py, _scripts/test-imessage-todo-app.py, _scripts/test-imessage-todo-migration.py, _scripts/test-imessage-todo-promotion.py, _scripts/test-imessage-todo-local-review.py, _scripts/test-imessage-todo-cli.py, _scripts/check.py, _scripts/test-imessage-todo-browser.js
+    %% source[_scripts_test_imessage_inbox]: _scripts/test-imessage-todo-inbox.py, _scripts/test-imessage-todo-app.py, _scripts/test-imessage-todo-migration.py, _scripts/test-imessage-todo-promotion.py, _scripts/test-imessage-todo-local-review.py, _scripts/test-imessage-todo-cli.py, _scripts/check.py, _scripts/test-imessage-todo-browser.js, _scripts/test-imessage-todo-review-browser.js
     _scripts_test_imessage_inbox["Synthetic inbox acceptance checks"]
     inboxPython["Python SQLite CLI and FastAPI loopback service"]
     inboxOwnedState["Private authoritative inbox and backups"]
