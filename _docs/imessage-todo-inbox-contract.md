@@ -1,5 +1,9 @@
 # Inbox implementation contracts
 
+The [cross-platform integration contract](imessage-todo-scaffold-integration.md)
+records the shared phone/Mac views and foreground refresh added on 2026-09-07.
+It preserves this document's host HTTP/storage and publication contracts.
+
 Lead-owned integration contract, 2026-09-06. Read with the exact SQLite app plan.
 
 ## Ownership (one-level delegation)

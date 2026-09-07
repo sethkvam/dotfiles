@@ -2,7 +2,8 @@
 
 const state = {
   config: null, items: [], item: null, requestId: null, dirty: false, busy: false,
-  review: null, reviewOpening: 0, confirmedItems: new Map(),
+  review: null, reviewOpening: 0, confirmedItems: new Map(), receiptVersion: 0, savingItem: null,
+  refreshTimer: null, refreshRunning: false, refreshWanted: false, refreshReady: false, lifecycle: 0, requests: 0,
   capturePayload: null, listVersion: 0, detailVersion: 0, previewVersion: 0, preview: null, delivery: null,
 };
 const $ = id => document.getElementById(id);
@@ -40,6 +41,12 @@ function links(urls, title = "", notes = "") {
   return group;
 }
 async function request(path, payload, refreshToken = true) {
+  ++state.requests;
+  clearTimeout(state.refreshTimer);
+  try { return await sendRequest(path, payload, refreshToken); }
+  finally { --state.requests; scheduleRefresh(); }
+}
+async function sendRequest(path, payload, refreshToken) {
   let response;
   try {
     response = await fetch(path, {
@@ -69,8 +76,10 @@ async function request(path, payload, refreshToken = true) {
   connection(true);
   return data;
 }
-async function refreshConfig() {
-  state.config = await request("/api/config");
+async function refreshConfig(current = () => true) {
+  const config = await request("/api/config");
+  if (!current()) return;
+  state.config = config;
   $("backup").textContent = state.config.last_backup ? `Last backup: ${state.config.last_backup}` : "No successful backup recorded";
 }
 function button(text, action, secondary = false) {
@@ -100,45 +109,100 @@ function setBusy(value) {
   if (fields) fields.disabled = value;
   $("new-item").disabled = value;
   $("review-start").disabled = value;
+  scheduleRefresh();
 }
-async function loadItems() {
+// Receipt ordering protects only reads started before a confirmation. Item revisions
+// are edit preconditions, not a clock: an operator restore may lower them.
+function confirmItem(item) {
+  state.confirmedItems.set(item.id, {item, version: ++state.receiptVersion});
+  ++state.listVersion;
+}
+function receiptForRead(item, started) {
+  const receipt = state.confirmedItems.get(item.id);
+  return receipt && receipt.version > started ? {...item, ...receipt.item} : item;
+}
+function scheduleRefresh() {
+  clearTimeout(state.refreshTimer);
+  if (!state.refreshReady || document.hidden || state.requests || state.busy || state.refreshRunning) return;
+  state.refreshTimer = setTimeout(refreshVisible, state.refreshWanted ? 0 : 5000);
+}
+function detailCanRefresh() {
+  return state.item && !state.dirty && !state.busy && !state.review?.pending.has(state.item.id)
+    && !$("review-dialog").open && !$("preview-dialog").open
+    && !$("detail").contains(document.activeElement);
+}
+async function refreshVisible() {
+  if (document.hidden || state.refreshRunning || state.requests || state.busy) { scheduleRefresh(); return; }
+  state.refreshRunning = true;
+  state.refreshWanted = false;
+  const lifecycle = state.lifecycle;
+  const current = () => lifecycle === state.lifecycle && !document.hidden && !state.busy && !state.requests;
+  try {
+    await refreshConfig(current);
+    if (!current()) return;
+    await loadItems(current);
+    if (!current() || !detailCanRefresh()) return;
+    const id = state.item.id, version = ++state.detailVersion, receipts = state.receiptVersion;
+    const item = await request(`/api/items/${encodeURIComponent(id)}`);
+    if (!current() || version !== state.detailVersion || state.item?.id !== id || !detailCanRefresh()
+        || receipts !== state.receiptVersion) return;
+    if (JSON.stringify(item) !== JSON.stringify(state.item)) {
+      state.item = item;
+      renderEditor(item, false);
+    }
+  } catch (error) { if (current()) notice(error.message, true); }
+  finally { state.refreshRunning = false; scheduleRefresh(); }
+}
+function refreshLifecycle() {
+  ++state.lifecycle;
+  state.refreshWanted = !document.hidden;
+  scheduleRefresh();
+}
+async function loadItems(current = () => true) {
+  // Event handlers pass an Event; explicit refreshes pass an ownership check.
+  if (typeof current !== "function") current = () => true;
   const version = ++state.listVersion;
   const query = new URLSearchParams({q: $("search").value, state: $("state").value, workflow: $("workflow").value});
   try {
     const data = await request(`/api/items?${query}`);
-    if (version !== state.listVersion) return;
-    state.items = data.items.map(item => {
-      const confirmed = state.confirmedItems.get(item.id);
-      return confirmed && confirmed.revision > item.revision ? confirmed : item;
-    }).filter(item => ($("state").value === "all" || item.state === $("state").value)
-      && (!$("workflow").value || item.workflow === $("workflow").value));
+    if (version !== state.listVersion || !current()) return;
+    state.items = data.items;
     renderList();
   } catch (error) {
-    if (version === state.listVersion) notice(error.message, true);
+    if (version === state.listVersion && current()) notice(error.message, true);
   }
 }
 function renderList() {
   const list = $("items");
-  list.replaceChildren();
-  if (!state.items.length) list.append(node("li", "No items match this view.", "empty"));
-  for (const item of state.items) {
-    const row = node("li");
-    const select = button("", () => loadItem(item.id));
+  const rows = new Map([...list.children].map(row => [row.dataset.itemId, row]));
+  const keep = new Set();
+  for (const [index, item] of state.items.entries()) {
+    let row = rows.get(item.id);
+    if (!row) {
+      row = node("li"); row.dataset.itemId = item.id;
+      row.append(button("", () => loadItem(item.id)));
+    }
+    const select = row.firstElementChild;
     select.className = `item-button${state.item?.id === item.id ? " selected" : ""}`;
-    select.append(node("strong", item.title), node("span", `${item.workflow} · ${item.state}`, "meta"));
-    for (const label of item.labels) select.append(node("span", label, "tag"));
-    row.append(select);
-    list.append(row);
+    const content = JSON.stringify([item.title, item.workflow, item.state, item.labels]);
+    if (row.dataset.content !== content) {
+      select.replaceChildren(node("strong", item.title), node("span", `${item.workflow} · ${item.state}`, "meta"));
+      for (const label of item.labels) select.append(node("span", label, "tag"));
+      row.dataset.content = content;
+    }
+    keep.add(row);
+    if (list.children[index] !== row) list.insertBefore(row, list.children[index] || null);
   }
+  for (const row of [...list.children]) if (!keep.has(row)) row.remove();
+  if (!state.items.length) list.append(node("li", "No items match this view.", "empty"));
 }
 async function loadItem(id, discardCheck = true) {
   if (discardCheck && !permitNavigation()) return;
-  const version = ++state.detailVersion;
+  const version = ++state.detailVersion, receipts = state.receiptVersion;
   setBusy(true);
   try {
     let item = await request(`/api/items/${encodeURIComponent(id)}`);
-    const confirmed = state.confirmedItems.get(id);
-    if (confirmed && confirmed.revision > item.revision) item = confirmed;
+    item = receiptForRead(item, receipts);
     if (version !== state.detailVersion) return;
     state.item = item;
     state.requestId = null;
@@ -146,7 +210,7 @@ async function loadItem(id, discardCheck = true) {
     notice();
     renderEditor(item);
     renderList();
-  } catch (error) { notice(error.message, true); }
+  } catch (error) { if (version === state.detailVersion) notice(error.message, true); }
   finally { if (version === state.detailVersion) setBusy(false); }
 }
 function field(parent, label, id, value, type = "input") {
@@ -171,7 +235,7 @@ function newItem() {
   state.dirty = false;
   renderEditor({title: "", notes: "", workflow: "inbox", labels: [], urls: []});
 }
-function renderEditor(item) {
+function renderEditor(item, reveal = true) {
   const root = node("div", null, "detail");
   const back = button("← Back to list", showList, true);
   back.classList.add("back");
@@ -211,7 +275,7 @@ function renderEditor(item) {
   }
   $("detail").className = "";
   $("detail").replaceChildren(root);
-  showDetail();
+  if (reveal) showDetail();
 }
 function values() {
   return {
@@ -222,12 +286,16 @@ function values() {
 }
 async function save(nextState) {
   if (state.busy) return;
+  if (state.review?.pending.has(state.item?.id)) {
+    notice("Confirm the pending review save before editing this item.", true); return;
+  }
   const draft = values();
   if (!draft.title.trim() || draft.urls.some(url => !validLink(url))) {
     notice("Enter a title and use HTTP(S) links.", true);
     return;
   }
   const item = state.item;
+  state.savingItem = item?.id || null;
   notice("Saving…");
   setBusy(true);
   try {
@@ -240,6 +308,7 @@ async function save(nextState) {
       saved = await request("/api/items", state.capturePayload);
     }
     const changedAfterUncertainCapture = !item && ["title", "notes", "workflow", "labels", "urls"].some(key => JSON.stringify(draft[key]) !== JSON.stringify(saved[key]));
+    confirmItem(saved);
     state.capturePayload = null;
     state.requestId = null;
     state.item = {...saved, deliveries: item?.deliveries || []};
@@ -254,7 +323,7 @@ async function save(nextState) {
     }
     await loadItems();
   } catch (error) { notice(`Save failed; your draft remains here. ${error.message}`, true); }
-  finally { setBusy(false); }
+  finally { state.savingItem = null; setBusy(false); }
 }
 function exactPreview(delivery) {
   return Object.fromEntries(["item_id", "revision", "repository", "title", "body", "labels", "operation_id"].map(key => [key, delivery[key]]));
@@ -435,6 +504,11 @@ function renderReview() {
 
 async function sendReview(session, operation) {
   if (!operation || operation.active) return;
+  if (state.savingItem === operation.id) {
+    session.pending.delete(operation.id);
+    reviewMessage(session, "Wait for the editor save to finish before reviewing this item.", true);
+    return;
+  }
   if (!(state.config?.capabilities || []).includes("edit-receipts-v1")) {
     session.pending.delete(operation.id);
     reviewMessage(session, "Update the Mac inbox service to support confirmed review saves.", true);
@@ -447,10 +521,9 @@ async function sendReview(session, operation) {
       request_id: operation.request_id, revision: operation.revision, changes: operation.changes,
     });
     session.confirm(operation, saved);
-    const current = state.confirmedItems.get(saved.id);
-    if (!current || saved.revision >= current.revision) state.confirmedItems.set(saved.id, saved);
-    ++state.listVersion;
-    if (state.item?.id === saved.id && !state.dirty && saved.revision >= state.item.revision) {
+    confirmItem(saved);
+    if (state.item?.id === saved.id && !state.dirty && !$("preview-dialog").open
+        && !$("detail").contains(document.activeElement)) {
       state.item = {...state.item, ...saved};
       renderEditor(state.item);
     }
@@ -502,8 +575,9 @@ async function initialize() {
   let timer;
   $("search").oninput = () => { clearTimeout(timer); timer = setTimeout(loadItems, 180); };
   window.addEventListener("beforeunload", event => { if (state.dirty || state.review?.pending.size) { event.preventDefault(); event.returnValue = ""; } });
-  try { await refreshConfig(); await loadItems(); }
-  catch (error) { connection(false); notice(error.message, true); }
-  setInterval(() => refreshConfig().catch(() => connection(false)), 20000);
+  document.addEventListener("visibilitychange", refreshLifecycle);
+  window.addEventListener("pageshow", refreshLifecycle);
+  state.refreshReady = true;
+  await refreshVisible();
 }
 initialize();

@@ -6,9 +6,9 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             InboxListView(model: model)
-                .task { model.start(); await model.synchronize() }
-                .onChange(of: phase) { _, phase in
-                    if phase == .active { Task { await model.synchronize() } }
+                .task(id: phase) {
+                    model.start()
+                    if phase == .active { await model.runForegroundRefresh() }
                 }
         }
     }

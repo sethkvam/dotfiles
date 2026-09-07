@@ -5,8 +5,10 @@ import SwiftUI
     var body: some Scene {
         WindowGroup {
             WatchInboxView(model: model)
-                .task { model.start() }
-                .onChange(of: phase) { _, value in if value == .active { Task { await model.synchronize() } } }
+                .task(id: phase) {
+                    model.start()
+                    if phase == .active { await model.runForegroundRefresh() }
+                }
         }
     }
 }

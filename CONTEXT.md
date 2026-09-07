@@ -72,7 +72,7 @@ A reviewed candidate occurrence explicitly excluded from capture and future revi
 A candidate explicitly selected for capture but not yet confirmed as durably saved.
 
 **Device queued action**:
-An approved native-app capture or edit stored on the iPhone or watch with a stable
+An approved native-app capture or edit stored on the iPhone, watch, or Mac client with a stable
 request UUID, awaiting a confirmed Mac transaction. A device queued action is not
 yet a captured item or a committed edit.
 

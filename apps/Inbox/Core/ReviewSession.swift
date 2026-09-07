@@ -3,7 +3,7 @@ import Observation
 
 /// Client-local navigation over canonical items. Only persisted Mac receipts
 /// complete a mutation; queued/uncertain actions keep their original identity.
-@MainActor @Observable public final class ReviewSession {
+@MainActor @Observable public final class ReviewSession: Identifiable {
     public enum Outcome: String, CaseIterable, Sendable { case explore, implement, archive }
     public enum Result: Equatable, Sendable { case saved, skipped }
     public struct Undo: Equatable, Sendable {

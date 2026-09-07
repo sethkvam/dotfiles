@@ -114,21 +114,24 @@ flowchart TD
     _scripts_test_imessage_inbox -->|fixtures only| inboxPython
     repository --> _scripts_test_imessage_inbox
 
-    %% source[apps_Inbox_project]: apps/Inbox/Inbox.xcodeproj/project.pbxproj, apps/Inbox/generate-project.py
-    apps_Inbox_project["Native Inbox iPhone and watch sources"]
-    %% source[apps_Inbox_tests]: apps/Inbox/Tests/**, apps/Inbox/UITests/**
-    apps_Inbox_tests["Swift delivery and native UI checks"]
+    %% source[apps_Inbox_project]: apps/Inbox/Inbox.xcodeproj/project.pbxproj, apps/Inbox/generate-project.py, apps/Inbox/Core/**, apps/Inbox/UI/**, apps/Inbox/macOS/**, apps/Inbox/scripts/build.sh
+    apps_Inbox_project["Shared Inbox and native platform sources"]
+    %% source[apps_Inbox_tests]: apps/Inbox/Tests/**, apps/Inbox/UITests/**, apps/Inbox/WatchUITests/**, apps/Inbox/scripts/check.sh, _scripts/test-imessage-todo-native-integration.py
+    apps_Inbox_tests["Swift delivery, HTTP and native UI checks"]
     apps_Inbox_xcode["Xcode build and simulator tools"]
     apps_Inbox_phone["iPhone app - signed-device check pending"]
     apps_Inbox_watch["Watch companion - paired-device check pending"]
+    apps_Inbox_mac["Native Mac client - live connection check pending"]
     repository --> apps_Inbox_project
     apps_Inbox_project -->|manual build and signing| apps_Inbox_xcode
     apps_Inbox_tests -->|synthetic verification| apps_Inbox_xcode
     apps_Inbox_xcode -->|install| apps_Inbox_phone
     apps_Inbox_xcode -->|install| apps_Inbox_watch
+    apps_Inbox_xcode -->|local build| apps_Inbox_mac
     apps_Inbox_watch -->|queued actions via WatchConnectivity| apps_Inbox_phone
     apps_Inbox_phone -->|receipts and recent items| apps_Inbox_watch
     apps_Inbox_phone -->|owner authenticated HTTPS| inboxServe
+    apps_Inbox_mac -->|owner authenticated HTTPS| inboxServe
 
     repository --> tracked
 

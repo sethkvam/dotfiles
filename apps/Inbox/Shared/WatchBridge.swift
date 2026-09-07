@@ -1,4 +1,5 @@
 import Foundation
+#if os(iOS) || os(watchOS)
 import WatchConnectivity
 
 /// Delegate callbacks hop to the main actor; only immutable Data crosses the boundary.
@@ -78,3 +79,12 @@ final class WatchBridge: NSObject, WCSessionDelegate, @unchecked Sendable {
         catch { model.notice = "Inbox updated. Watch will refresh when connected." }
     }
 }
+#else
+/// macOS talks to the host directly; the phone owns the watch relay.
+@MainActor final class WatchBridge {
+    init(model: InboxModel) {}
+    func sendReceipt(id: UUID, item: InboxItem) {}
+    func sendRejection(id: UUID, problem: String) {}
+    func sendSnapshot() {}
+}
+#endif

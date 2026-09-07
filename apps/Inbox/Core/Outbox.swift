@@ -45,13 +45,16 @@ import Darwin
         if let id = action.itemID, state.pending.contains(where: { $0.itemID == id }) { throw DeliveryError.busyItem }
         try update { $0.pending.append(action) }
     }
-    public func confirm(_ action: PendingAction, item: InboxItem) throws {
+    public func confirm(_ action: PendingAction, item: InboxItem, updateCache: Bool = true) throws {
         guard UUID(uuidString: item.id) != nil, item.revision > 0,
               action.itemID == nil || action.itemID == item.id else { throw DeliveryError.invalidReceipt }
         try update {
             $0.receipts[action.id.uuidString] = item
             $0.completedRequests[action.id.uuidString] = action
             $0.pending.removeAll { $0.id == action.id }
+            // Relay acknowledgments can replay an old frozen response. The watch
+            // list is owned by authoritative phone snapshots, not receipt age.
+            guard updateCache else { return }
             if let index = $0.items.firstIndex(where: { $0.id == item.id }) {
                 if $0.items[index].revision <= item.revision { $0.items[index] = item }
             } else { $0.items.insert(item, at: 0) }

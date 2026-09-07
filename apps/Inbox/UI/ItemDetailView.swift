@@ -36,7 +36,10 @@ struct ItemDetailView: View {
                 .sheet(item: $editingItem) { snapshot in ItemEditorView(model: model, item: snapshot) }
             } else { ContentUnavailableView("Item unavailable", systemImage: "tray") }
         }
-        .navigationTitle("Item").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("Item")
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
     }
     private func changeState(_ item: InboxItem, state: String) {
         do { try model.enqueue(PendingAction(itemID: item.id, revision: item.revision, changes: ItemChanges(state: state))) }

@@ -6,7 +6,7 @@ struct InboxListView: View {
     @State private var workflow = ""
     @State private var state = "active"
     @State private var showConnection = false
-    @State private var showReview = false
+    @State private var presentedReview: ReviewSession?
     @State private var review: ReviewSession?
 
     private var items: [InboxItem] {
@@ -24,7 +24,7 @@ struct InboxListView: View {
                         Button("Review 10", systemImage: "rectangle.stack") {
                             Task {
                                 if review == nil { await startReview() }
-                                showReview = true
+                                presentedReview = review
                             }
                         }.disabled(model.storageFailure != nil || model.isSyncing)
                             .accessibilityIdentifier("reviewStart")
@@ -62,19 +62,29 @@ struct InboxListView: View {
             .searchable(text: $search, prompt: "Search titles, notes, and links")
             .refreshable { await model.synchronize() }
             .toolbar {
+                #if os(iOS)
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Connection", systemImage: "network") { showConnection = true }
                 }
+                #else
+                ToolbarItem(placement: .automatic) {
+                    Button("Connection", systemImage: "network") { showConnection = true }
+                }
+                #endif
                 ToolbarItem(placement: .primaryAction) {
                     Button("Capture", systemImage: "plus") { model.captureRequested = true }
                         .accessibilityIdentifier("capture")
                         .disabled(model.storageFailure != nil)
                 }
             }
-            .sheet(isPresented: $model.captureRequested) { ItemEditorView(model: model, item: nil) }
-            .sheet(isPresented: $showConnection) { ConnectionView(model: model) }
-            .sheet(isPresented: $showReview) {
-                if let review { ReviewView(model: model, session: review, restart: startReview) }
+            .sheet(isPresented: $model.captureRequested) {
+                ItemEditorView(model: model, item: nil)
+            }
+            .sheet(isPresented: $showConnection) {
+                ConnectionView(model: model)
+            }
+            .sheet(item: $presentedReview) { session in
+                ReviewView(model: model, session: session, restart: startReview)
             }
             .sensoryFeedback(.success, trigger: model.confirmationCount)
         }
@@ -83,5 +93,6 @@ struct InboxListView: View {
         guard review?.hasPending != true else { return }
         await model.synchronize()
         review = ReviewSession(items: model.state.items)
+        if presentedReview != nil { presentedReview = review }
     }
 }

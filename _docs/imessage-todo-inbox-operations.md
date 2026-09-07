@@ -5,18 +5,34 @@ Messages and backlog fixtures. This document is the operator handoff; the agent 
 not opened live Messages, migrated personal records, changed Tailscale, installed a
 LaunchAgent, published an issue, or activated capture.
 
-## Native iPhone and Apple Watch clients
+## Native iPhone, Apple Watch, and Mac clients
 
 The SwiftUI clients and runnable Xcode project are under
-[`apps/Inbox`](../apps/Inbox/README.md). The iPhone uses the same private HTTPS
+[`apps/Inbox`](../apps/Inbox/README.md). iPhone and native Mac use the same private HTTPS
 origin and authentication below; the watch relays through its paired iPhone.
 Native edits require this checkout's `edit-receipts-v1` backend capability.
 Signing, private-network setup, and physical paired-device acceptance remain
 operator steps. Device queues are subordinate to this Mac-owned inbox.
 
+Build the native Mac app with `bash apps/Inbox/scripts/build.sh mac`. Configure its
+Connection with the existing HTTPS origin. Its sandboxed cache/outbox is separate
+from the host's canonical SQLite database; it uses the same host interface as the
+phone. No database migration or new service is needed for this integration.
+
+Phone/Mac scenes refresh on activation and every five seconds after a completed
+refresh while active. The watch requests refresh through the phone on that
+foreground cadence. Browser tabs refresh while visible, retaining focused or dirty
+editors and active review/publication drafts. A read failure retains the last list;
+device writes stay queued for acknowledgment. Timings exclude network latency and
+suspended background devices.
+
+The watch's visible list comes from dated phone snapshots. A replayed receipt
+acknowledges the original transaction without replacing that list. Open the phone
+and watch to obtain a current snapshot after receipt delivery.
+
 ## Review 10 and saved links
 
-Choose **Review 10** in the browser or iPhone app to review up to ten oldest active
+Choose **Review 10** in the browser, iPhone, or Mac app to review up to ten oldest active
 `inbox` items. The session keeps its original items and order even when list filters
 or saved workflows change. Explore and Implement classify; Archive dismisses; Skip
 leaves the saved item unchanged. Implement does not launch work or publish anything.

@@ -11,6 +11,10 @@ import Observation
     var confirmationCount = 0
     @ObservationIgnored private var outbox: Outbox?
     @ObservationIgnored var bridge: WatchBridge?
+    @ObservationIgnored private var synchronizer: InboxSynchronizer?
+    @ObservationIgnored private lazy var foreground = ForegroundRefresh { [weak self] in
+        await self?.synchronize()
+    }
     private var isDemo: Bool {
         #if DEBUG
         ProcessInfo.processInfo.arguments.contains("--demo") || ProcessInfo.processInfo.arguments.contains("--review-demo")
@@ -36,6 +40,20 @@ import Observation
             #endif
             let box = try Outbox(file: location)
             outbox = box; state = box.state
+            synchronizer = InboxSynchronizer(outbox: box, event: { [weak self] event in
+                guard let self else { return }
+                switch event {
+                case .syncing(let value): self.isSyncing = value
+                case .changed: self.state = box.state
+                case .notice(let message): self.notice = message
+                case .confirmed(let id, let item):
+                    self.confirmationCount += 1
+                    self.notice = "Saved to inbox"
+                    self.bridge?.sendReceipt(id: id, item: item)
+                case .rejected(let id, let problem): self.bridge?.sendRejection(id: id, problem: problem)
+                case .finished: self.bridge?.sendSnapshot()
+                }
+            })
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--demo"), state.items.isEmpty {
                 try box.update { $0.items = [InboxItem(id: "00000000-0000-4000-8000-000000000001", title: "Plan a quiet weekend", notes: "Synthetic demo item. Choose a walk and bring a book.", workflow: "explore", labels: ["personal"], urls: ["https://example.com"], state: "active", revision: 1, updated_at: "2026-09-07T00:00:00Z")] }
@@ -83,44 +101,21 @@ import Observation
     func retry() async {
         await synchronize()
     }
+    /// Attach from an active scene task. Cancellation detaches that scene;
+    /// multiple windows share one foreground loop.
+    func runForegroundRefresh() async {
+        guard storageFailure == nil, !isDemo else { return }
+        start()
+        await foreground.run()
+    }
     func synchronize() async {
-        guard !isSyncing, let outbox else { return }
-        isSyncing = true
-        defer { isSyncing = false; state = outbox.state }
+        guard !Task.isCancelled, outbox != nil else { return }
         guard !isDemo else { notice = "Demo · actions stay on this device"; return }
         #if os(watchOS)
         bridge?.sendPending()
         notice = state.pending.isEmpty ? "Requested an update from iPhone" : "Waiting for iPhone and Mac"
         #else
-        guard !state.origin.isEmpty else { notice = "Set the Mac inbox address in Connection"; return }
-        do {
-            let client = try InboxClient(origin: state.origin)
-            // Verify the selected origin before attempting any queued mutation. A typo
-            // remains editable until this read succeeds and locks the destination.
-            let items = try await client.items()
-            try outbox.update { $0.items = items; $0.lastRefresh = Date() }
-            state = outbox.state
-            while let action = outbox.state.pending.first(where: { $0.problem == nil }) {
-                do {
-                    let item = try await client.deliver(action)
-                    try outbox.confirm(action, item: item)
-                    confirmationCount += 1; notice = "Saved to inbox"
-                    state = outbox.state
-                    bridge?.sendReceipt(id: action.id, item: item)
-                } catch let error as DeliveryError {
-                    switch error {
-                    case .rejected(400), .rejected(404), .rejected(409):
-                        try outbox.reject(action, problem: error.localizedDescription)
-                        bridge?.sendRejection(id: action.id, problem: error.localizedDescription)
-                    default: throw error
-                    }
-                }
-            }
-            state = outbox.state
-            if state.pending.isEmpty && notice != "Saved to inbox" { notice = "Up to date" }
-            if !state.pending.isEmpty { notice = "Queued actions need attention" }
-            bridge?.sendSnapshot()
-        } catch { notice = "Unable to reach inbox. Queued actions are retained. \(error.localizedDescription)" }
+        await synchronizer?.synchronize()
         #endif
     }
     func receiveAction(_ action: PendingAction) {
@@ -128,7 +123,10 @@ import Observation
         do {
             try outbox.enqueue(action)
             state = outbox.state
-            if let item = state.receipts[action.id.uuidString] { bridge?.sendReceipt(id: action.id, item: item) }
+            if let item = state.receipts[action.id.uuidString] {
+                bridge?.sendReceipt(id: action.id, item: item)
+                Task { await synchronize() }
+            }
             else if let problem = state.rejections[action.id.uuidString] { bridge?.sendRejection(id: action.id, problem: problem) }
             else { Task { await synchronize() } }
         } catch { notice = error.localizedDescription }
@@ -136,7 +134,11 @@ import Observation
     func receiveReceipt(id: UUID, item: InboxItem) {
         guard let outbox, let action = state.pending.first(where: { $0.id == id }) else { return }
         do {
-            try outbox.confirm(action, item: item); state = outbox.state
+            // A replay is proof of the original commit, not current list truth.
+            // Only authoritative phone snapshots replace the watch's list.
+            try outbox.confirm(action, item: item, updateCache: false)
+            synchronizer?.invalidateRead()
+            state = outbox.state
             notice = "Saved to inbox"; confirmationCount += 1
         } catch { notice = error.localizedDescription }
     }
@@ -150,10 +152,9 @@ import Observation
         do {
             try outbox.update { next in
                 guard (date ?? .distantPast) >= (next.lastRefresh ?? .distantPast) else { return }
-                next.items = items.map { incoming in
-                    if let cached = next.items.first(where: { $0.id == incoming.id }), cached.revision > incoming.revision { return cached }
-                    return incoming
-                }
+                // A newer authoritative relay snapshot can reflect an operator
+                // restore with lower item revisions.
+                next.items = items
                 next.lastRefresh = date
             }
             state = outbox.state

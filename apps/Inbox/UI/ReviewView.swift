@@ -56,12 +56,17 @@ struct ReviewView: View {
                 }
             }
             .navigationTitle("Review 10")
+            #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close review") { dismiss() } } }
             .onChange(of: model.state.receipts) { _, _ in session.reconcile(model.state) }
             .onChange(of: model.state.rejections) { _, _ in session.reconcile(model.state) }
             .onAppear { session.reconcile(model.state) }
         }
+        #if os(macOS)
+        .frame(minWidth: 640, minHeight: 560)
+        #endif
     }
 
     private func submit(_ action: PendingAction?) {

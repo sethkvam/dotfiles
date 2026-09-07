@@ -27,14 +27,25 @@ struct ItemEditorView: View {
                 Section("Details") {
                     TextField("Labels, separated by commas", text: $labels, axis: .vertical)
                     TextField("Links, one per line", text: $urls, axis: .vertical)
-                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                        .autocorrectionDisabled()
                 }
                 Section {
+                    #if os(iOS)
                     Text("Your action is kept on this device until the Mac confirms it.")
                         .font(.footnote).foregroundStyle(.secondary)
+                    #else
+                    Text("Your action is kept on this Mac until the inbox service confirms it.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    #endif
                     if !error.isEmpty { Text(error).foregroundStyle(.red) }
                 }
             }
+            #if os(macOS)
+            .formStyle(.grouped)
+            #endif
             .navigationTitle(item == nil ? "Capture" : "Edit item")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -49,6 +60,9 @@ struct ItemEditorView: View {
                 if let item { title = item.title; notes = item.notes; workflow = item.workflow
                     labels = item.labels.joined(separator: ", "); urls = item.urls.joined(separator: "\n") }
             }
+            #if os(macOS)
+            .frame(minWidth: 560, minHeight: 500)
+            #endif
         }
     }
     private func save() {

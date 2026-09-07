@@ -1,25 +1,25 @@
-# Inbox for iPhone and Apple Watch
+# Inbox for iPhone, Apple Watch, and Mac
 
-Native SwiftUI clients for the existing Mac-owned SQLite inbox. The iPhone uses
-its configured private HTTPS origin over Tailscale. The watch relays through the
+Native SwiftUI clients for the existing Mac-owned SQLite inbox. iPhone and Mac use
+the configured private HTTPS origin over Tailscale. The watch relays through the
 paired iPhone with WatchConnectivity. The Mac remains the only authoritative
 inbox; device files contain caches, queued actions, and delivery receipts.
 
 ## Open and run
 
 1. Open `Inbox.xcodeproj` in Xcode 26.6 or a compatible newer Xcode. The deployment
-   targets are iOS 17 and watchOS 10; no third-party Swift packages are required.
-2. Select the **Inbox** scheme for iPhone or **InboxWatch** for Apple Watch. Choose
-   an installed simulator and Run. A fresh simulator starts with an empty cache.
+   targets are iOS 17, watchOS 10, and macOS 14; no third-party Swift packages are required.
+2. Select **Inbox** for iPhone, **InboxWatch** for Apple Watch, or **InboxMac** for Mac.
+   Choose an installed simulator or My Mac and Run. A fresh installation starts with an empty cache.
 3. For physical devices, select your signing team on both app targets. If you
    change bundle IDs, keep the phone ID, watch ID, and the watch's
    `WKCompanionAppBundleIdentifier` aligned. Pair the watch with that iPhone.
 4. Follow the existing [Mac setup](../../_docs/imessage-todo-inbox-operations.md).
    Install this checkout's updated `app.py` and `inbox.py` together, then restart
    the service through your existing operator-managed launch process.
-5. On iPhone, open **Connection** and enter exactly the Mac app's HTTPS origin,
+5. On iPhone or Mac, open **Connection** and enter exactly the host service's HTTPS origin,
    e.g. `https://YOUR-MAC.YOUR-TAILNET.ts.net` (include a configured port if used;
-   omit any trailing slash or path). Connect Tailscale on the iPhone. The service
+   omit any trailing slash or path). Connect Tailscale on the client device. The service
    retains its owner, Host, Origin, CSRF, and loopback checks.
 6. Open the phone and watch apps. The watch shows up to ten active items from the
    phone's last successful refresh. It can capture a title/workflow using system
@@ -31,9 +31,35 @@ run `python3 apps/Inbox/generate-project.py` from the repository root. The gener
 uses only Python's standard library and overwrites project/scheme files. Preserve
 any intentional local project changes before regenerating.
 
+Build any platform without changing global Xcode selection:
+
+```bash
+INBOX_BUILD_ROOT=/tmp/inbox-apple-build bash apps/Inbox/scripts/build.sh all
+open /tmp/inbox-apple-build/mac/Build/Products/Debug/InboxMac.app --args --demo
+```
+
+`build.sh` accepts `ios`, `watch`, `mac`, or `all`. Simulator builds disable signing;
+Mac builds use local ad-hoc signing with sandbox/outgoing-network entitlements.
+The `--demo` argument selects a separate synthetic cache and disables transport.
+Quit the demo and launch without that argument to configure a normal connection.
+The Mac app supports Command-N for capture and one application window.
+
+The source layout separates real consumers:
+
+| Directory | Owns |
+| --- | --- |
+| `Core/` | Models, HTTP client, durable outbox, serialized synchronization, foreground lifecycle, and review state; tested by Swift Package Manager. |
+| `Shared/` | Observable app model, reusable small views, Shortcuts, and phone/watch relay. |
+| `UI/` | Phone/Mac list, editor, connection, detail, and Review 10 views. |
+| `iPhone/`, `Watch/`, `macOS/` | Platform entry points; the watch keeps its compact interface. |
+| `scripts/` | Explicit builds and synthetic automated checks. |
+
+See the [adopt/adapt/retain decisions](../../_docs/imessage-todo-scaffold-integration.md)
+and [verification record](SCAFFOLD-VERIFICATION.md).
+
 ## Everyday behavior
 
-- iPhone capture includes title, notes, workflow (`inbox`, `explore`, `implement`),
+- iPhone and Mac capture include title, notes, workflow (`inbox`, `explore`, `implement`),
   comma-separated labels, and one HTTP(S) link per line.
 - Search covers cached titles, notes, and links. Workflow/state filters include
   active, done, archived, and promoted items. Pull to refresh reads the Mac.
@@ -46,9 +72,14 @@ any intentional local project changes before regenerating.
 - Watch actions remain on the watch until the Mac receipt returns, even after the
   iPhone has accepted the action. Duplicate foreground/background transfers reuse
   the same UUID. Opening the apps or tapping Retry/Refresh resumes delivery.
+- Phone and Mac refresh on activation and every five seconds after the preceding
+  refresh completes while active. The watch requests updates through its iPhone
+  relay on the same foreground cadence. Hidden browser pages and inactive Apple
+  scenes stop automatic refresh. Pending actions retain their UUID after cancellation.
 - Background delivery is best effort. The phone must reach the Mac via Tailscale;
   the Mac must be awake, logged in, and running the service. Opening both apps is
-  the most direct way to refresh. There is no background polling service.
+  the most direct way to refresh. There is no background polling service or promise
+  of five-second delivery when the phone or watch is suspended.
 - Rejected/conflicting edits remain visible with their original content in Queued.
   Refresh and review the latest item, copy any text to keep, discard the rejected
   action, and create a new edit. A discarded rejection remains a tombstone so an
@@ -66,7 +97,7 @@ any intentional local project changes before regenerating.
 
 ## Review 10
 
-On iPhone, **Review 10** selects up to ten oldest active inbox items after attempting
+On iPhone and Mac, **Review 10** selects up to ten oldest active inbox items after attempting
 a refresh. Filters do not change the session. Explore, Implement and Archive use
 the existing outbox; the screen advances only when the Mac receipt is persisted.
 Skip changes no saved data. Previous/Next keep the fixed order, and the finite end
@@ -88,6 +119,19 @@ Device state is a private, atomically replaced JSON file under Application Suppo
 captures stay device-local. Keep the apps installed until queues are resolved;
 removing an app removes its unsent queue. There is no CloudKit replication,
 analytics, shared app-group container, credential storage, or custom TLS trust.
+
+The Mac app is sandboxed with outgoing network access and a separate bundle ID
+(`com.sethkvam.inbox.mac`). Its Application Support directory is inside its app
+container. This is a client cache and outbox; the authoritative inbox remains owned
+by the existing Python host. The Mac app never opens that database directly.
+
+After an operator restores a server backup, a fresh authoritative read may contain
+lower item revisions. Refresh accepts that list; receipts still acknowledge their
+original transaction. Reconcile all device queues and the preserved host database
+before resuming writers, following the operations runbook. Existing open editors
+and review sessions retain their original revisions; relaunch the app to start a
+new review from the restored baseline after reconciliation. This is not automatic
+restore detection. The backend's restore hold protects publication, not all edits.
 
 The HTTP client uses ephemeral URL sessions, no URL cache or cookie store, normal
 system TLS verification, and rejects redirects. It never supplies a Tailscale
@@ -111,6 +155,20 @@ requirements still apply. The client checks `edit-receipts-v1` capability before
 sending an edit, and keeps edits queued against older servers.
 
 ## Synthetic verification
+
+From the repository root, use the explicitly installed locked app runtime:
+
+```bash
+IMESSAGE_TODO_APP_PYTHON=/path/to/inbox-app-venv/bin/python \
+  bash apps/Inbox/scripts/check.sh
+```
+
+This runs Swift checks, inbox/HTTP tests, and the actual Swift HTTP client against
+temporary FastAPI/SQLite with a server/device restart. A test-only loopback adapter
+provides synthetic proxy identity; these checks do not prove HTTPS or live Tailscale.
+The optional native HTTP suite is skipped by ordinary `swift test` and run twice
+with an actual fixture by this script. No runtime dependencies are installed by it.
+Browser and device UI checks remain separate (see the verification record).
 
 Debug builds accept `--demo` as a launch argument. It uses a separate
 `Inbox/demo-state.json`, seeds a synthetic item, and disables networking and
