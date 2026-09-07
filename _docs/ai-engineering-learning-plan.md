@@ -8,6 +8,8 @@ Source inspiration: [@divaagurlxw on X](https://x.com/divaagurlxw/status/2086501
 
 ## Learning Method
 
+For a short guided session, use the [existing teaching workflow](visual-planning-and-teaching.md#learn-one-thing-teach--the-existing-plan). It pairs this curriculum with `teach` and records demonstrated learning.
+
 For every module:
 
 1. Learn the underlying concepts and tradeoffs.

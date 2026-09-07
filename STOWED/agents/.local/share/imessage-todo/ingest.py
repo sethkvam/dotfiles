@@ -1085,13 +1085,10 @@ class LinkPreviewClient:
             urllib.request.ProxyHandler({}), _RejectPreviewRedirects()
         )
 
-    def render(self, value: str) -> str:
+    def fetch_public(self, value: str) -> tuple[str, str] | None:
         post_url = canonical_x_post_url(value)
         if post_url is None:
-            return (
-                "Link preview not fetched\n\n"
-                "Only public x.com and twitter.com post URLs are previewed."
-            )
+            return None
         query = urllib.parse.urlencode(
             {
                 "url": post_url,
@@ -1146,12 +1143,23 @@ class LinkPreviewClient:
             json.JSONDecodeError,
             ValueError,
         ):
+            return None
+        return post_url, sanitize_link_preview(body)
+
+    def render(self, value: str) -> str:
+        if canonical_x_post_url(value) is None:
+            return (
+                "Link preview not fetched\n\n"
+                "Only public x.com and twitter.com post URLs are previewed."
+            )
+        post = self.fetch_public(value)
+        if post is None:
             return (
                 "X post preview unavailable\n\n"
                 "The post may be private, deleted, or temporarily unavailable.\n\n"
-                f"{post_url}"
+                f"{canonical_x_post_url(value)}"
             )
-        return f"X post\n\n{sanitize_link_preview(body)}\n\n{post_url}"
+        return f"X post\n\n{post[1]}\n\n{post[0]}"
 
 
 def _require_executable(name: str) -> str:

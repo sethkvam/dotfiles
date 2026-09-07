@@ -29,6 +29,9 @@ flowchart TD
         %% source[imessageTodoImporter]: STOWED/agents/.local/bin/imessage-todo, STOWED/agents/.local/share/imessage-todo/**, _scripts/test-imessage-todo-ingest.py
         imessageTodoImporter["Selective iMessage todo importer"]
 
+        %% source[todoShortlistSource]: STOWED/agents/.local/bin/todo-shortlist, STOWED/agents/.local/share/imessage-todo/shortlist.py, _scripts/test-todo-shortlist.py
+        todoShortlistSource["GitHub-first public-link shortlist"]
+
         %% source[issueWorkbenchTui]: STOWED/agents/.local/bin/issue-workbench-tui, STOWED/agents/.local/share/issue-workbench-tui/**, _scripts/test-issue-workbench-tui.py
         issueWorkbenchTui["Review-first issue workbench TUI"]
 
@@ -86,6 +89,8 @@ flowchart TD
         linearTodoAccess["Team-scoped Linear API key and personal team"]
         %% source[xPostPreviewAccess]: STOWED/agents/.local/share/imessage-todo/ingest.py, _docs/imessage-todo-ingestion.md
         xPostPreviewAccess["Public X oEmbed endpoint"]
+        %% source[todoShortlistModel]: STOWED/agents/.local/share/imessage-todo/shortlist.py
+        todoShortlistModel["OpenAI API key and Responses endpoint"]
         engineeringIssueAccess["GitHub CLI auth and dotfiles engineering tracker"]
     end
 
@@ -105,6 +110,8 @@ flowchart TD
         codexLimitWatchRuntime["Codex app server and Python watcher"]
         xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
         imessageTodoRuntime["Python, SQLite, fzf, and selected issue client"]
+        %% source[todoShortlistRuntime]: STOWED/agents/.local/share/imessage-todo/shortlist.py
+        todoShortlistRuntime["Manual Python shortlist and GitHub reads"]
         issueWorkbenchRuntime["Python curses, GitHub CLI, Git, and interactive Codex"]
         issueWorkbenchWebRuntime["Loopback Python, SQLite, Git, and GitHub CLI"]
     end
@@ -117,6 +124,7 @@ flowchart TD
     aiCreditsPackage -->|input| gnuStow
     codexLimitWatchPackage -->|input| gnuStow
     xBookmarksPackage -->|input| gnuStow
+    todoShortlistSource -->|input| gnuStow
     imessageTodoImporter -->|input| gnuStow
     issueWorkbenchTui -->|input| gnuStow
     issueWorkbenchWeb -->|input| gnuStow
@@ -153,6 +161,8 @@ flowchart TD
         %% source[linearTodoInbox]: STOWED/agents/.local/share/imessage-todo/ingest.py, _docs/imessage-todo-ingestion.md
         linearTodoInbox["Personal Linear todo issues"]
         xBookmarkReceipts["Local bookmark ID receipts"]
+        %% source[todoShortlistReceipts]: STOWED/agents/.local/share/imessage-todo/shortlist.py
+        todoShortlistReceipts["Local issue ID and assessment date receipts"]
         imessageTodoReceipts["Local hashed decisions and issue receipts"]
         %% source[issueWorkbenchHandoff]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py, docs/agents/issue-workbench-tui.md
         issueWorkbenchHandoff["Isolated issue worktree and draft-PR handoff"]
@@ -187,6 +197,11 @@ flowchart TD
     localTools -->|xurl and GitHub CLI| xBookmarksRuntime
     xBookmarksRuntime -->|creates only with apply| todoInbox
     xBookmarksRuntime -->|records returned issue URLs| xBookmarkReceipts
+    homeLinks -->|manual shortlist command| todoShortlistRuntime
+    githubTodoAccess -->|open issues read only| todoShortlistRuntime
+    xPostPreviewAccess -->|public text only| todoShortlistRuntime
+    todoShortlistRuntime -->|tool-free assessment; live proof pending| todoShortlistModel
+    todoShortlistRuntime -->|successful assessments only| todoShortlistReceipts
     messagesHistory -->|read only after local approval| imessageTodoRuntime
     homeLinks -->|manual review command| imessageTodoRuntime
     githubTodoAccess -->|authenticated issue access| imessageTodoRuntime
@@ -227,6 +242,7 @@ flowchart TD
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and links the tracked LaunchAgent, which runs the probe every minute; macOS activation and the optional private ntfy topic remain explicit per-host actions. |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations, may fetch a recognized public X Post preview from X oEmbed, and creates issues in either the configured private GitHub repository or one Linear team only after explicit confirmation; live Messages and destination access remain operator checks. |
+| Todo shortlist | `STOWED/agents/.local/bin/todo-shortlist`, `STOWED/agents/.local/share/imessage-todo/shortlist.py`, `_scripts/test-todo-shortlist.py` | Manual read-only review of open todo issues. Only fetched public X text goes to a tool-free model API request; local receipts store issue IDs and dates. Live model quality remains unverified. |
 | Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
 | Issue workbench web review | `STOWED/agents/.local/bin/issue-workbench-web`, `STOWED/agents/.local/share/issue-workbench-web/**`, `_scripts/test-issue-workbench-web.py` | Stow exposes a loopback-only reviewer backed by disposable private SQLite state. An opt-in confirmed handoff creates only an isolated worktree and prompt packet for a separate operator-controlled Codex task. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |

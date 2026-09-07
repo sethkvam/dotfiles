@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+readonly todo_shortlist_source="${TODO_SHORTLIST_LIBEXEC:-$HOME/.local/share/imessage-todo/shortlist.py}"
+exec python3 -B "$todo_shortlist_source" "$@"

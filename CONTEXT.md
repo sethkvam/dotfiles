@@ -78,3 +78,38 @@ _Avoid_: Submitted item
 
 **Already captured**:
 A candidate whose exact source or URL is already represented by a durable todo issue and is therefore excluded from creation unless explicitly overridden.
+
+## Todo prioritization
+
+**Todo issue**:
+An existing item in the personal todo backlog, already captured for later review.
+_Avoid_: Candidate message, link candidate
+
+**Public source content**:
+Publicly retrievable material at a saved link, distinct from the owner's private
+notes about that link.
+
+**Suggested shortlist**:
+A proposed subset of todo issues relevant to the owner's current focus and a
+useful near-term action; inclusion is not a commitment to implement.
+
+**First step**:
+A concrete useful action toward an idea that can fit within a two-hour session,
+even when completing the idea requires more work.
+
+**Unassessed issue**:
+A todo issue for which the available public evidence has not supported an
+assessment; it is not necessarily irrelevant or low value.
+
+**Assessment batch**:
+Up to 20 previously unassessed eligible todo issues considered together, ordered
+newest first.
+
+**Assessment receipt**:
+A record that a todo issue received a completed assessment, identified by the
+issue and assessment date; it does not record an implementation commitment.
+_Avoid_: Capture receipt, completed task
+
+**Reassessment**:
+An explicitly requested new assessment of a todo issue, regardless of its prior
+assessment receipt.
