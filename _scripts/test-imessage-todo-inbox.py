@@ -48,6 +48,38 @@ class InboxTests(unittest.TestCase):
     def add(self, title='Synthetic task', **kwargs):
         return self.inbox.add(title, request_id=str(uuid.uuid4()), **kwargs)
 
+    def test_edit_receipt_survives_response_loss_restart_and_later_edits(self):
+        item = self.add()
+        request_id = str(uuid.uuid4())
+        changes = {'state': 'done'}
+        committed = self.inbox.edit(item['id'], item['revision'], changes, request_id=request_id)
+        later = self.inbox.edit(item['id'], committed['revision'], {'title': 'Later edit'})
+        restarted = Inbox(self.inbox.path)
+        self.assertEqual(restarted.edit(item['id'], item['revision'], changes, request_id=request_id), committed)
+        self.assertEqual(restarted.get(item['id']), later)
+        with self.assertRaises(Conflict):
+            restarted.edit(item['id'], item['revision'], {'state': 'archived'}, request_id=request_id)
+
+    def test_edit_receipt_is_atomic_and_preserved_by_backup_restore(self):
+        item = self.add()
+        request_id = str(uuid.uuid4())
+        with self.assertRaises(InboxError):
+            self.inbox.edit(item['id'], item['revision'], {'title': ''}, request_id=request_id)
+        committed = self.inbox.edit(item['id'], item['revision'], {'state': 'done'}, request_id=request_id)
+        backup = self.inbox.backup(self.root / 'backups')
+        self.inbox.restore(backup)
+        self.assertEqual(self.inbox.edit(item['id'], item['revision'], {'state': 'done'}, request_id=request_id), committed)
+
+    def test_concurrent_native_edit_retries_increment_revision_once(self):
+        item = self.add()
+        request_id = str(uuid.uuid4())
+        def retry(_):
+            return self.inbox.edit(item['id'], item['revision'], {'state': 'done'}, request_id=request_id)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=4) as workers:
+            results = list(workers.map(retry, range(8)))
+        self.assertTrue(all(result == results[0] for result in results))
+        self.assertEqual(self.inbox.get(item['id'])['revision'], item['revision'] + 1)
+
     def test_missing_reads_never_create(self):
         self.assertEqual(self.inbox.list_items(), [])
         self.assertEqual(self.inbox.receipts(), [])

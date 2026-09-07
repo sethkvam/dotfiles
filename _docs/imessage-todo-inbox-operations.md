@@ -5,6 +5,15 @@ Messages and backlog fixtures. This document is the operator handoff; the agent 
 not opened live Messages, migrated personal records, changed Tailscale, installed a
 LaunchAgent, published an issue, or activated capture.
 
+## Native iPhone and Apple Watch clients
+
+The SwiftUI clients and runnable Xcode project are under
+[`apps/Inbox`](../apps/Inbox/README.md). The iPhone uses the same private HTTPS
+origin and authentication below; the watch relays through its paired iPhone.
+Native edits require this checkout's `edit-receipts-v1` backend capability.
+Signing, private-network setup, and physical paired-device acceptance remain
+operator steps. Device queues are subordinate to this Mac-owned inbox.
+
 ## Launch and local pilot
 
 Use Python 3.11+ and the existing `fzf` for Messages review. The SQLite CLI requires

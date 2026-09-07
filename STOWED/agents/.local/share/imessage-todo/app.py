@@ -53,6 +53,7 @@ class Changes(Model):
 
 
 class Edit(Model):
+    request_id: StrictStr | None = None
     revision: StrictInt = Field(gt=0)
     changes: Changes
 
@@ -145,7 +146,7 @@ def create_app(store: Inbox, config: dict, publisher=None):
 
     @api.get("/api/config")
     def app_config():
-        return dict(csrf_token=csrf, repositories=config["repositories"] if config["promotion_enabled"] else [], last_backup=store.last_backup())
+        return dict(csrf_token=csrf, capabilities=["edit-receipts-v1"], repositories=config["repositories"] if config["promotion_enabled"] else [], last_backup=store.last_backup())
 
     @api.get("/api/items")
     def items(q: str = "", state: str = "active", workflow: str = ""):
@@ -166,7 +167,7 @@ def create_app(store: Inbox, config: dict, publisher=None):
         changes = payload.changes.model_dump(exclude_unset=True)
         if not changes or any(v is None for v in changes.values()):
             raise InboxError("Choose valid changes")
-        return store.edit(item_id, payload.revision, changes)
+        return store.edit(item_id, payload.revision, changes, request_id=payload.request_id)
 
     def require_promotion():
         if not config["promotion_enabled"]:
