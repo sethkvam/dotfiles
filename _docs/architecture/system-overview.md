@@ -75,6 +75,16 @@ flowchart TD
         _scripts_brewfile_helpers["Brewfile install and atomic export"]
     end
 
+    %% source[_scripts_plannotator_install_sh]: _scripts/plannotator-install.sh
+    _scripts_plannotator_install_sh["Manual Plannotator runtime restore"]
+    %% source[STOWED_agents_plannotator]: STOWED/agents/.local/bin/plannotator, STOWED/agents/.codex/skills/plannotator*/**, STOWED/agents/.local/share/plannotator/**
+    STOWED_agents_plannotator["Plannotator skills and launcher"]
+    plannotatorTargets["Local Codex skills and pinned runtime"]
+    repository --> _scripts_plannotator_install_sh
+    repository --> STOWED_agents_plannotator
+    _scripts_plannotator_install_sh -->|checksum and provenance| plannotatorTargets
+    STOWED_agents_plannotator -->|GNU Stow| plannotatorTargets
+
     repository --> tracked
 
     subgraph runtimeInputs["Runtime inputs not managed by this repository"]
