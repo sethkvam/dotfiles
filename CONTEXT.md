@@ -69,20 +69,22 @@ _Avoid_: Unselected, skipped
 A reviewed candidate occurrence explicitly excluded from capture and future review. A newly received occurrence of the same link is a new candidate.
 
 **Approved candidate**:
-A candidate explicitly selected for issue creation but not yet confirmed as captured.
+A candidate explicitly selected for capture but not yet confirmed as durably saved.
 
 **Captured item**:
-An approved candidate for which the configured issue destination returned a
-durable issue URL.
+An approved task saved with a stable UUID by a committed local SQLite transaction.
+Legacy GitHub/Linear captures retain their durable external issue receipts.
 _Avoid_: Submitted item
 
 **Already captured**:
-A candidate whose exact source or URL is already represented by a durable todo issue and is therefore excluded from creation unless explicitly overridden.
+A candidate whose exact source receipt suppresses recapture. Exact URL matches are
+reviewable duplicate warnings and require explicit override to create another item.
 
 ## Todo prioritization
 
-**Todo issue**:
-An existing item in the personal todo backlog, already captured for later review.
+**Todo item**:
+An existing approved item in the personal backlog, owned by SQLite after local cutover.
+A legacy todo issue is a GitHub or Linear representation retained during transition.
 _Avoid_: Candidate message, link candidate
 
 **Public source content**:
@@ -90,7 +92,7 @@ Publicly retrievable material at a saved link, distinct from the owner's private
 notes about that link.
 
 **Suggested shortlist**:
-A proposed subset of todo issues relevant to the owner's current focus and a
+A proposed subset of todo items relevant to the owner's current focus and a
 useful near-term action; inclusion is not a commitment to implement.
 
 **First step**:
@@ -102,14 +104,31 @@ A todo issue for which the available public evidence has not supported an
 assessment; it is not necessarily irrelevant or low value.
 
 **Assessment batch**:
-Up to 20 previously unassessed eligible todo issues considered together, ordered
+Up to 20 previously unassessed eligible todo items considered together, ordered
 newest first.
 
 **Assessment receipt**:
-A record that a todo issue received a completed assessment, identified by the
-issue and assessment date; it does not record an implementation commitment.
+A record that a todo item received a completed assessment, identified by the
+local UUID (or legacy issue number) and assessment date; it does not record an implementation commitment.
 _Avoid_: Capture receipt, completed task
 
 **Reassessment**:
 An explicitly requested new assessment of a todo issue, regardless of its prior
 assessment receipt.
+
+
+**Promotion draft**:
+The exact repository, title, body, labels, operation ID, and approved item revision
+reviewed before GitHub publication; later item edits never rewrite this snapshot.
+
+**Delivery receipt**:
+A validated external issue URL committed with a successful delivery state. Capture
+and publication have separate receipts and separate approval boundaries.
+
+**Promoted item**:
+A local item whose GitHub publication succeeded. GitHub owns engineering execution;
+the local item retains its receipt without synchronizing remote completion.
+
+**Publication hold**:
+A restore safety state that blocks new promotion operations until the operator
+reconciles preserved post-backup history. Ambiguous deliveries remain quarantined.

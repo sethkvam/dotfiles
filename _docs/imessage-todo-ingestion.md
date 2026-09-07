@@ -1,5 +1,19 @@
 # iMessage Todo Ingestion
 
+Local SQLite mode is implemented: `imessage-todo review --local` saves explicitly
+approved content and all confirmed occurrence decisions in one local transaction.
+The UUID is the capture receipt. This mode uses local receipt reconciliation and
+works without a remote issue scan. The same selected self-conversation picker,
+Create/Dismiss/Pending choices, exact-URL override, and final confirmation remain.
+Canceled/dry reviews create no inbox records. Pending/dismissed content remains in
+Messages; approved title/notes/URLs are retained in private `inbox.sqlite3`.
+GitHub promotion requires separate exact-draft approval in the app.
+
+See [setup, migration, recovery, and cutover](imessage-todo-inbox-operations.md).
+The sections below document the retained **legacy GitHub/Linear mode**, its
+metadata-only `state.sqlite3`, and its separate external capture receipt semantics.
+Run that legacy mode only as an intentionally separate workflow after local cutover.
+
 `imessage-todo` is a manual, local review tool for turning explicitly chosen
 Messages conversations into issues in either private
 [`sethkvam/todo`](https://github.com/sethkvam/todo) or one configured Linear

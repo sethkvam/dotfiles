@@ -110,3 +110,25 @@ the implementation task, so these remain unverified.
 The [design record](todo-shortlist-design.md) explains the agreed scope. The CLI
 and model request use ordinary Python code; no new skill or agent framework is
 involved.
+
+
+## SQLite inbox mode
+
+`todo-shortlist --local list` reads approved active local items without a model call.
+`todo-shortlist --local assess --dry-run` checks the next public-preview batch.
+Explicit `assess` retains the existing model budget and batch limits. Local receipts
+are UUID/date pairs in `assessed-local.json`, separate from legacy `assessments.json`.
+Only canonical public X URLs, fetched public text, and ephemeral request IDs enter
+the model payload. Local UUIDs, private URL query parameters, titles, notes and labels
+remain local. Missing/unsupported links stay unassessed.
+
+Translate old dates only after reviewing an explicit JSON issue-number-to-canonical-URL
+map and the imported local `external_url` associations:
+
+```bash
+todo-shortlist --local --translate-legacy --legacy-map /PRIVATE/PATH/map.json list
+```
+
+Translation includes mappings for done/archived/promoted items, preserves the old file,
+and merges into local receipts under the assessment lock. Ordinary assessment and list
+remain active-only. See [migration/cutover](imessage-todo-inbox-operations.md).

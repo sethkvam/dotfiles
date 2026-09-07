@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-readonly imessage_todo_libexec="${IMESSAGE_TODO_LIBEXEC:-$HOME/.local/share/imessage-todo/ingest.py}"
-
+imessage_todo_adjacent="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../share/imessage-todo" && pwd)/ingest.py"
+readonly imessage_todo_libexec="${IMESSAGE_TODO_LIBEXEC:-$imessage_todo_adjacent}"
 if [[ ! -f "$imessage_todo_libexec" ]]; then
   printf 'imessage-todo: ERROR: importer is missing at %s\n' "$imessage_todo_libexec" >&2
   exit 2
 fi
-
-exec python3 "$imessage_todo_libexec" "$@"
+exec python3 -B "$imessage_todo_libexec" "$@"

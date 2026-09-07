@@ -1,6 +1,11 @@
 # SQLite inbox and small app
 
-Status: Planning. SQLite and a small app for Mac and iPhone over the existing Tailscale network are the selected direction. The remaining release details below are proposed; implementation and migration have not started.
+Status: Implemented in `codex/sqlite-inbox-app`; all locally achievable acceptance checks passed.
+All four milestones have runnable code and synthetic tests. Personal migration,
+Tailscale/LaunchAgent activation, GitHub publication, and live Mac/iPhone acceptance
+remain operator steps. See [operations](imessage-todo-inbox-operations.md) and
+[shared contracts](imessage-todo-inbox-contract.md). The design below remains the
+reference specification; the implementation notes at the end record refinements.
 
 Date: 2026-09-06
 
@@ -41,27 +46,27 @@ Use Python 3.11+ and its existing `sqlite3` support. Use FastAPI/Uvicorn for the
 
 Keep source beside the existing importer under `STOWED/agents/.local/share/imessage-todo/` for the initial release. Add a focused inbox module, a web entry point, and static assets. Extract existing destination clients only where the importer and promotion code actually share them. Keep the existing issue workbench independently usable.
 
-Proposed flow:
+flow:
 
 ```mermaid
 flowchart TD
     %% source[messages_review]: STOWED/agents/.local/share/imessage-todo/ingest.py
     messages_review["Existing Messages picker"] -->|confirmed content| inbox_module
-    %% source[inbox_module]: proposed STOWED/agents/.local/share/imessage-todo/inbox.py
-    inbox_module["Proposed Inbox module"] -->|atomic writes| inbox_database
-    inbox_database["Proposed private inbox.sqlite3"]
-    inbox_browser["Proposed Mac and iPhone browser UI"] -->|private HTTPS| tailscale_serve
-    %% source[tailscale_serve]: proposed Tailscale Serve configuration for the existing tailnet
-    tailscale_serve["Proposed Tailscale Serve route"] -->|authenticated proxy| inbox_http
-    %% source[inbox_http]: proposed STOWED/agents/.local/share/imessage-todo/app.py
-    inbox_http["Proposed loopback app"] -->|read and edit approved items| inbox_module
-    %% source[local_capture]: proposed imessage-todo add command
-    local_capture["Proposed local capture command"] -->|explicit capture| inbox_module
-    %% source[shortlist_reader]: STOWED/agents/.local/share/imessage-todo/shortlist.py; proposed local reader
-    shortlist_reader["Proposed local shortlist reader"] -->|read| inbox_module
+    %% source[inbox_module]: STOWED/agents/.local/share/imessage-todo/inbox.py
+    inbox_module["Inbox module"] -->|atomic writes| inbox_database
+    inbox_database["private inbox.sqlite3"]
+    inbox_browser["Mac and iPhone browser UI"] -->|private HTTPS| tailscale_serve
+    %% source[tailscale_serve]: operator-managed Tailscale Serve configuration for the existing tailnet
+    tailscale_serve["Tailscale Serve route"] -->|authenticated proxy| inbox_http
+    %% source[inbox_http]: STOWED/agents/.local/share/imessage-todo/app.py
+    inbox_http["loopback app"] -->|read and edit approved items| inbox_module
+    %% source[local_capture]: imessage-todo add command
+    local_capture["local capture command"] -->|explicit capture| inbox_module
+    %% source[shortlist_reader]: STOWED/agents/.local/share/imessage-todo/shortlist.py; local reader
+    shortlist_reader["local shortlist reader"] -->|read| inbox_module
     inbox_module -->|confirmed promotion| github_delivery
-    %% source[github_delivery]: existing GitHubClient in ingest.py; proposed durable promotion wrapper
-    github_delivery["Proposed GitHub promotion"] -->|issue receipt| inbox_module
+    %% source[github_delivery]: existing GitHubClient in ingest.py; durable promotion wrapper
+    github_delivery["GitHub promotion"] -->|issue receipt| inbox_module
 ```
 
 The Inbox module is shared by the importer, CLI, app, and shortlist. Its interface owns batch capture and source deduplication, item reads and revision-checked edits, promotion preparation and receipts, and backup. Callers never coordinate separate SQL writes to make one capture succeed.
@@ -157,3 +162,42 @@ Update `CONTEXT.md`, the affected workflow documents, capture instructions, and 
 - [FastAPI application and static/template support](https://fastapi.tiangolo.com/advanced/templates/)
 - [Tailscale Serve access and identity headers](https://tailscale.com/docs/features/tailscale-serve)
 - [Serve persistence and restart behavior](https://tailscale.com/docs/reference/tailscale-cli/serve)
+
+
+## Implementation and material refinements
+
+- Inbox schema version 1 is separate from the legacy metadata-only state DB. Explicit
+  SQL owns items, source receipts, frozen deliveries, imports, and metadata; all local
+  mutations share a bounded lock and transactions, with a separate publisher lock.
+- The CLI adds `add`, `capture`, `list`, `backup`, `restore`, `export`, `migrate`, app
+  setup/config/login, `cutover`, and `recovery-release`. `capture` requires a matching
+  operator-created host activation record; `add` remains available for a local pilot.
+- FastAPI/Uvicorn and transitive dependencies are hash-locked. The browser uses a fixed
+  owner HTTPS origin, strict request models, CSRF and identity checks, no persistent
+  storage, and an in-memory editor. Delivery records are discoverable after reload.
+- Restore adds a publication hold and quarantines pending deliveries in the staged DB
+  before replacement. This review-driven addition closes a duplicate-publication risk
+  when a backup predates a remote create. Backup receipts are committed after fsync.
+- Migration accepts native fully paginated `gh` GraphQL exports and explicitly selected
+  URLs; it imports every known source/dismissal receipt, including receipt-only records.
+  Selected content retains source links for the local shortlist. Ambiguous closure and
+  label/workflow mappings are reported for operator review. GitHub identities normalize
+  repository case. Later local edits survive reruns; receipt association drift conflicts.
+- The X-bookmark importer and legacy GitHub/Linear commands remain separate legacy
+  workflows. The cutover runbook explicitly stops their use as canonical personal intake;
+  no second publisher or bidirectional synchronization was added.
+- Local shortlist assessment dates use separate UUID receipts. Public model requests
+  use ephemeral IDs and canonical public X URLs; private notes and query strings stay local.
+
+Live acceptance is a release boundary, not missing repository implementation. Follow
+all operator checks in the runbook before treating this as the daily capture workflow.
+
+
+## Acceptance status
+
+All four milestones are implemented and synthetically verified. The repository
+aggregate, real loopback/foreground restart tests, and desktop/mobile browser fixture
+flows pass; independent Astra review has no outstanding material findings. See the
+[validation record](imessage-todo-inbox-validation.md) for commands, counts, timing,
+review fixes and the precise live-verification boundary. Operator setup and cutover
+remain pending; this implementation does not activate itself.
