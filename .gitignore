@@ -52,3 +52,14 @@ STOWED/ai-credits/.local/share/ai-credits/swiftbar/*
 .ssh/*.pub
 .secrets
 node_modules/
+
+# Approved-content local inbox source; runtime databases stay outside this repo.
+!STOWED/agents/.local/share/imessage-todo/*.py
+!STOWED/agents/.local/share/imessage-todo/schema.sql
+!STOWED/agents/.local/share/imessage-todo/requirements.in
+!STOWED/agents/.local/share/imessage-todo/requirements.lock
+!STOWED/agents/.local/share/imessage-todo/static/
+!STOWED/agents/.local/share/imessage-todo/static/*
+
+# Local synthetic browser evidence.
+/output/playwright/

@@ -11,34 +11,34 @@ Describe the intended behavior directly, using positive, concrete wording.
 
 ## Durable todo capture
 
-Treat these exact phrases as explicit authorization to create an issue in the
-private `sethkvam/todo` repository:
+These exact phrases authorize a local approved-item capture:
 
-- `add todo: ...` creates an issue labeled `inbox`.
-- `add explore: ...` creates an issue labeled `explore`.
-- `add implement: ...` creates an issue labeled `implement`.
+- `add todo: ...` uses workflow `inbox`.
+- `add explore: ...` uses workflow `explore`.
+- `add implement: ...` uses workflow `implement`.
 
-Create the issue immediately without asking a follow-up question. Prefer the
-connected GitHub issue tool; use `gh issue create --repo sethkvam/todo` only as
-a fallback. Do not block capture on duplicate searching.
+On the owning inbox host, run `imessage-todo capture --json-stdin` immediately.
+Supply JSON with `request_id` (a UUID reused for retries), `title`, `notes`,
+`workflow`, `labels`, and `urls`. Use an action-oriented title; notes contain
+compact `Why`, `Next step`, and `Source` sections with thread/repository context
+and capture date. Keep credentials and unnecessary private details out.
 
-Use an action-oriented title and a compact body with these sections:
+The command requires the operator's host-matching local cutover record. Success
+means a committed local transaction and returned item UUID; reply with that UUID
+and workflow. Missing activation, an unavailable owning host, or an uncertain
+result means `NOT CAPTURED`: preserve the full draft and request UUID for retry.
+Never create another canonical inbox or silently fall back to GitHub. Do not run
+`cutover` or `recovery-release` to bypass a failed capture gate.
 
-- `Why`: why the item matters, inferred from the current thread.
-- `Next step`: the smallest useful next action.
-- `Source`: the thread title, link, or identifier when available; the relevant
-  repository, branch, or path; and the capture date.
+Due dates remain notes plus the supplemental `reminder` label; Apple Reminders
+is a separate manual notification layer. GitHub publication is a distinct action
+requiring the exact destination/draft preview and explicit confirmation. Local
+capture authorization does not authorize disclosure or a GitHub issue write.
 
-Keep credentials, customer data, confidential artifacts, and unnecessary
-private details out of the issue. If the user supplies a due date or explicitly
-asks for a reminder, also apply `reminder` and add
-`Due: YYYY-MM-DD HH:mm TZ` to the body. Apple Reminders is a separate manual
-notification layer on personal Apple devices; GitHub remains canonical.
-
-A capture succeeds only after the issue write returns a URL. Reply with that
-URL and the applied label. If both creation paths fail, say `NOT CAPTURED` and
-return the complete issue title, body, and labels so the user can retry. Never
-imply that a failed write succeeded.
+For setup, legacy workflow transition, remote-host limits, migration or recovery,
+read `_docs/imessage-todo-inbox-operations.md` in the dotfiles checkout. Install
+these instructions at the operator's deliberate cutover; the legacy GitHub and
+Linear commands remain explicitly separate workflows.
 
 ## GitHub CLI diagnostics in managed worktrees
 

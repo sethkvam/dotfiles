@@ -30,7 +30,7 @@ flowchart TD
         imessageTodoImporter["Selective iMessage todo importer"]
 
         %% source[todoShortlistSource]: STOWED/agents/.local/bin/todo-shortlist, STOWED/agents/.local/share/imessage-todo/shortlist.py, _scripts/test-todo-shortlist.py
-        todoShortlistSource["GitHub-first public-link shortlist"]
+        todoShortlistSource["Local or GitHub public-link shortlist"]
 
         %% source[issueWorkbenchTui]: STOWED/agents/.local/bin/issue-workbench-tui, STOWED/agents/.local/share/issue-workbench-tui/**, _scripts/test-issue-workbench-tui.py
         issueWorkbenchTui["Review-first issue workbench TUI"]
@@ -85,6 +85,35 @@ flowchart TD
     _scripts_plannotator_install_sh -->|checksum and provenance| plannotatorTargets
     STOWED_agents_plannotator -->|GNU Stow| plannotatorTargets
 
+    %% source[STOWED_agents_imessage_inbox]: STOWED/agents/.local/share/imessage-todo/inbox.py, STOWED/agents/.local/share/imessage-todo/schema.sql, STOWED/agents/.local/share/imessage-todo/promotion.py, STOWED/agents/.local/share/imessage-todo/migration.py
+    STOWED_agents_imessage_inbox["Approved-item inbox source and schema"]
+    %% source[STOWED_agents_imessage_app]: STOWED/agents/.local/share/imessage-todo/app.py, STOWED/agents/.local/share/imessage-todo/static/**, STOWED/agents/.local/share/imessage-todo/requirements.lock
+    STOWED_agents_imessage_app["Inbox app and locked web runtime"]
+    %% source[STOWED_agents_imessage_cli]: STOWED/agents/.local/share/imessage-todo/inbox_cli.py
+    STOWED_agents_imessage_cli["Manual setup, login, and cutover commands"]
+    %% source[_scripts_test_imessage_inbox]: _scripts/test-imessage-todo-inbox.py, _scripts/test-imessage-todo-app.py, _scripts/test-imessage-todo-migration.py, _scripts/test-imessage-todo-promotion.py, _scripts/test-imessage-todo-local-review.py, _scripts/test-imessage-todo-cli.py, _scripts/check.py, _scripts/test-imessage-todo-browser.js
+    _scripts_test_imessage_inbox["Synthetic inbox acceptance checks"]
+    inboxPython["Python SQLite CLI and FastAPI loopback service"]
+    inboxOwnedState["Private authoritative inbox and backups"]
+    inboxLogin["User LaunchAgent - manual activation"]
+    inboxServe["Private Tailscale HTTPS - operator configuration"]
+    inboxDevices["Mac and iPhone browsers - live checks pending"]
+    repository --> STOWED_agents_imessage_inbox
+    repository --> STOWED_agents_imessage_app
+    repository --> STOWED_agents_imessage_cli
+    STOWED_agents_imessage_inbox -->|shared operations| inboxPython
+    STOWED_agents_imessage_app -->|explicit dependency setup| inboxPython
+    STOWED_agents_imessage_cli -->|generates and installs| inboxLogin
+    inboxLogin -->|starts at login| inboxPython
+    inboxPython -->|atomic local receipts| inboxOwnedState
+    inboxDevices -->|owner authenticated HTTPS| inboxServe
+    inboxServe -->|loopback proxy| inboxPython
+    imessageTodoRuntime -->|confirmed local mode| inboxOwnedState
+    inboxOwnedState -->|local mode read| todoShortlistRuntime
+    inboxPython -->|separately confirmed publication| engineeringIssueAccess
+    _scripts_test_imessage_inbox -->|fixtures only| inboxPython
+    repository --> _scripts_test_imessage_inbox
+
     repository --> tracked
 
     subgraph runtimeInputs["Runtime inputs not managed by this repository"]
@@ -121,7 +150,7 @@ flowchart TD
         xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
         imessageTodoRuntime["Python, SQLite, fzf, and selected issue client"]
         %% source[todoShortlistRuntime]: STOWED/agents/.local/share/imessage-todo/shortlist.py
-        todoShortlistRuntime["Manual Python shortlist and GitHub reads"]
+        todoShortlistRuntime["Manual Python shortlist with local or GitHub reads"]
         issueWorkbenchRuntime["Python curses, GitHub CLI, Git, and interactive Codex"]
         issueWorkbenchWebRuntime["Loopback Python, SQLite, Git, and GitHub CLI"]
     end
@@ -172,7 +201,7 @@ flowchart TD
         linearTodoInbox["Personal Linear todo issues"]
         xBookmarkReceipts["Local bookmark ID receipts"]
         %% source[todoShortlistReceipts]: STOWED/agents/.local/share/imessage-todo/shortlist.py
-        todoShortlistReceipts["Local issue ID and assessment date receipts"]
+        todoShortlistReceipts["Local UUID or legacy issue assessment receipts"]
         imessageTodoReceipts["Local hashed decisions and issue receipts"]
         %% source[issueWorkbenchHandoff]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py, docs/agents/issue-workbench-tui.md
         issueWorkbenchHandoff["Isolated issue worktree and draft-PR handoff"]
@@ -252,7 +281,8 @@ flowchart TD
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and links the tracked LaunchAgent, which runs the probe every minute; macOS activation and the optional private ntfy topic remain explicit per-host actions. |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations, may fetch a recognized public X Post preview from X oEmbed, and creates issues in either the configured private GitHub repository or one Linear team only after explicit confirmation; live Messages and destination access remain operator checks. |
-| Todo shortlist | `STOWED/agents/.local/bin/todo-shortlist`, `STOWED/agents/.local/share/imessage-todo/shortlist.py`, `_scripts/test-todo-shortlist.py` | Manual read-only review of open todo issues. Only fetched public X text goes to a tool-free model API request; local receipts store issue IDs and dates. Live model quality remains unverified. |
+| SQLite approved inbox | `STOWED/agents/.local/share/imessage-todo/{inbox,inbox_cli,app,promotion,migration}.py`, `schema.sql`, `requirements.lock`, `_scripts/test-imessage-todo-*.py` | Owns approved content and local receipts; exact-draft publication is separate. Manual setup generates login startup; Tailscale configuration, personal migration, and live devices remain operator checks. |
+| Todo shortlist | `STOWED/agents/.local/bin/todo-shortlist`, `STOWED/agents/.local/share/imessage-todo/shortlist.py`, `_scripts/test-todo-shortlist.py` | Manual read-only review of active local items or legacy open todo issues. Only fetched canonical public X text goes to a tool-free model API request; local receipts store UUIDs or legacy issue IDs and dates. Live model quality remains unverified. |
 | Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
 | Issue workbench web review | `STOWED/agents/.local/bin/issue-workbench-web`, `STOWED/agents/.local/share/issue-workbench-web/**`, `_scripts/test-issue-workbench-web.py` | Stow exposes a loopback-only reviewer backed by disposable private SQLite state. An opt-in confirmed handoff creates only an isolated worktree and prompt packet for a separate operator-controlled Codex task. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |

@@ -15,6 +15,7 @@ import urllib.error
 import urllib.request
 import uuid
 import webbrowser
+import re
 
 import ingest
 
@@ -115,6 +116,128 @@ def load_receipts(path: Path) -> dict[str, str]:
         return data
     except (ValueError, OSError, TypeError) as exc:
         raise Error("Invalid assessment receipts; preserve the file and repair it before assessing.") from exc
+
+
+UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", re.I)
+
+
+def load_local_receipts(path: Path) -> dict[str, str]:
+    """Load UUID-keyed local receipts from a separate file."""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text())
+        if not isinstance(data, dict):
+            raise ValueError
+        for key, value in data.items():
+            if not isinstance(key, str) or not UUID_RE.fullmatch(key) or not isinstance(value, str):
+                raise ValueError
+            dt.datetime.fromisoformat(value)
+        return data
+    except (ValueError, OSError, TypeError) as exc:
+        raise Error("Invalid local assessment receipts; preserve the file and repair it before assessing.") from exc
+
+
+def read_local_items(inbox_path: Path | None = None, state: str = "active") -> list[dict]:
+    """Read the approved inbox through its read-only public interface.
+
+    Importing the inbox lazily keeps the legacy shortlist usable before the
+    SQLite migration is installed.  The inbox owns path/default handling and
+    never gets initialized by this reader.
+    """
+    try:
+        from inbox import Inbox, default_path
+        inbox = Inbox(inbox_path) if inbox_path is not None else Inbox(default_path())
+        with inbox.read():
+            return inbox.list_items(state=state)
+    except (ImportError, OSError, AttributeError, TypeError, ValueError) as exc:
+        raise Error("Local inbox could not be read; no assessment was attempted.") from exc
+
+
+def local_source_links(item: dict) -> list[str]:
+    """Return canonical public X links; discard private query parameters."""
+    urls = item.get("urls", [])
+    if not isinstance(urls, list):
+        return []
+    return list(dict.fromkeys(canonical for url in urls if isinstance(url, str)
+                              and (canonical := ingest.canonical_x_post_url(url)) is not None))
+
+
+def collect_local(items: list[dict], receipts: dict[str, str], fetch,
+                  reassess: set[str]):
+    """Build a public-only batch keyed by stable inbox UUIDs.
+
+    Titles, notes, labels, workflow, and dates stay local.  Only a public
+    preview fetched from an explicit HTTP(S) URL is returned for model input.
+    """
+    public, members, states = [], {}, {}
+    by_url = {}
+    attempts = selected = 0
+    for item in items:
+        ident = item.get("id")
+        if not isinstance(ident, str) or not ident:
+            continue
+        links = local_source_links(item)
+        if len(links) != 1:
+            states[ident] = "unassessed: no single supported public URL"
+            continue
+        if reassess and ident not in reassess:
+            states[ident] = "outside explicit reassessment"
+            continue
+        if not reassess and ident in receipts:
+            states[ident] = "previously assessed"
+            continue
+        if selected >= 20 or attempts >= 40:
+            states[ident] = "unassessed: outside this batch"
+            continue
+        url = links[0]
+        if url not in by_url:
+            attempts += 1
+            post = fetch(url)
+            if post is None:
+                states[ident] = "unassessed: public preview unavailable"
+                continue
+            canonical, body = post
+            if canonical != url or not isinstance(body, str) or not body.strip():
+                raise Error("Public preview contract failed.")
+            payload_id = uuid.uuid4().hex
+            by_url[url] = payload_id
+            public.append({"id": payload_id, "url": url, "text": safe(body, 2000)})
+            members[payload_id] = []
+        members[by_url[url]].append(ident)
+        states[ident] = "ready for assessment"
+        selected += 1
+    return public, members, states
+
+
+def translate_legacy_receipts(legacy: dict[str, str], mapping_path: Path,
+                              items: list[dict]) -> dict[str, str]:
+    """Translate old numeric receipts only through an explicit URL mapping.
+
+    The mapping is operator-supplied JSON of ``legacy key -> external_url``.
+    An inbox item must carry that exact external_url; titles and URLs in notes
+    are never used to guess a match.
+    """
+    try:
+        mapping = json.loads(mapping_path.read_text())
+        if not isinstance(mapping, dict):
+            raise ValueError
+        by_external = {item.get("external_url"): item.get("id") for item in items
+                       if isinstance(item.get("external_url"), str)
+                       and item.get("external_url")}
+        translated = {}
+        for key, stamp in legacy.items():
+            external = mapping.get(key)
+            target = by_external.get(external)
+            if external is None or target is None:
+                raise ValueError
+            if not isinstance(stamp, str):
+                raise ValueError
+            dt.datetime.fromisoformat(stamp)
+            translated[target] = stamp
+        return translated
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise Error("Legacy receipts require an explicit confirmed external_url mapping.") from exc
 
 
 def collect(issues: list[dict], receipts: dict, fetch, reassess: set[int]):
@@ -260,6 +383,12 @@ def print_all(issues, receipts, states=None):
 def browse(issues, receipts, states):
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         return
+    if issues and "id" in issues[0]:
+        for item in issues:
+            ident = item.get("id", "")
+            status = states.get(ident) or ("assessed" if ident in receipts else "unassessed")
+            print(f"{ident} [{status}] {safe(item.get('title', ''), 100)}")
+        return
     numbers = {x["number"] for x in issues}
     while True:
         try:
@@ -277,48 +406,91 @@ def browse(issues, receipts, states):
 
 
 def run(args, key, reader=read_issues, fetch=None, evaluator=assess):
-    path = args.state_dir / "assessments.json"
+    local = bool(getattr(args, "local", False))
+    path = args.state_dir / ("assessed-local.json" if local else "assessments.json")
+    translating = local and bool(getattr(args, "translate_legacy", False))
     if args.command == "assess" and not args.dry_run and not key:
         raise Error("OPENAI_API_KEY is missing. Set it locally; do not paste it into chat. Use list or assess --dry-run without a key.")
-    lock = ingest.advisory_lock(args.state_dir / "assessment.lock") if args.command == "assess" and not args.dry_run else contextlib.nullcontext()
+    lock = (ingest.advisory_lock(args.state_dir / "assessment.lock")
+            if ((args.command == "assess" and not getattr(args, "dry_run", False))
+                or (translating and not getattr(args, "dry_run", False)))
+            else contextlib.nullcontext())
     with lock:
-        receipts = load_receipts(path)
-        issues = reader()
+        receipts = load_local_receipts(path) if local else load_receipts(path)
+        if local:
+            issues = read_local_items(getattr(args, "inbox", None), state="all" if translating else "active")
+            if translating:
+                mapping = getattr(args, "legacy_map", None)
+                if mapping is None:
+                    raise Error("--translate-legacy requires --legacy-map PATH.")
+                legacy = load_receipts(args.state_dir / "assessments.json")
+                translated = translate_legacy_receipts(legacy, mapping, issues)
+                translated.update(receipts)
+                if not getattr(args, "dry_run", False):
+                    ingest.write_json_atomic(path, translated)
+                receipts = translated
+                issues = [item for item in issues if item.get("state") == "active"]
+        else:
+            issues = reader()
         if args.command == "list":
-            print_all(issues, receipts)
+            if local:
+                for item in issues:
+                    ident = item.get("id", "")
+                    status = "assessed" if ident in receipts else "unassessed"
+                    print(f"{ident} [{status}] {safe(item.get('title', ''), 100)}")
+            else:
+                print_all(issues, receipts)
             return 0
         targets = set(args.reassess)
-        if targets - {x["number"] for x in issues}:
-            raise Error("A reassessment target is not in the open todo backlog.")
-        public, members, states = collect(issues, receipts,
+        if local:
+            known = {x.get("id") for x in issues}
+            if targets - known:
+                raise Error("A reassessment target is not in the local inbox.")
+        else:
+            try:
+                targets = {int(target) for target in targets}
+            except (TypeError, ValueError) as exc:
+                raise Error("GitHub reassessment IDs must be positive issue numbers.") from exc
+            if targets - {x["number"] for x in issues}:
+                raise Error("A reassessment target is not in the open todo backlog.")
+        public, members, states = (collect_local if local else collect)(issues, receipts,
             fetch or ingest.LinkPreviewClient().fetch_public, targets)
         print(f"{len(issues)} open issues; {sum(map(len, members.values()))} in this batch; {len(public)} public posts.")
         if args.dry_run or not public:
             print("No model call or assessment receipts written.")
-            print_all(issues, receipts, states)
+            if local:
+                for item in issues:
+                    ident = item.get("id", "")
+                    print(f"{ident} [{states.get(ident) or ('assessed' if ident in receipts else 'unassessed')}] {safe(item.get('title', ''), 100)}")
+            else:
+                print_all(issues, receipts, states)
             return 0
         try:
             rows = evaluator(public, key)
             rows = validate_results({"items": rows}, public)
             stamp = dt.datetime.now(dt.timezone.utc).isoformat()
             for row in rows:
-                for number in members[row["id"]]:
-                    receipts[str(number)] = stamp
-                    states[number] = ("recommended: " if row["recommend"] else "not shortlisted: ") + safe(row["reason"], 160)
+                for ident in members[row["id"]]:
+                    receipts[str(ident)] = stamp
+                    states[ident] = ("recommended: " if row["recommend"] else "not shortlisted: ") + safe(row["reason"], 160)
             ingest.write_json_atomic(path, receipts)
         except (Error, ingest.IngestionError) as exc:
             print(str(exc), file=sys.stderr)
-            browse(issues, load_receipts(path), states)
+            browse(issues, load_local_receipts(path) if local else load_receipts(path), states)
             return 1
         posts = {x["id"]: x for x in public}
         suggestions = [r for r in rows if r["recommend"]][:5]
         print(f"\n{len(suggestions)} suggestions — estimates, not commitments.")
         for row in suggestions:
-            print(f"\n{', '.join('#'+str(n) for n in members[row['id']])} · {row['topic']} · {row['minutes']} min")
+            prefix = "" if local else "#"
+            print(f"\n{', '.join(prefix+str(n) for n in members[row['id']])} · {row['topic']} · {row['minutes']} min")
             print(f"Why: {safe(row['reason'])}\nFirst step: {safe(row['first_step'])}")
             print(f"Evidence: {safe(row['evidence'])}\n{posts[row['id']]['url']}")
-            for number in members[row['id']]:
-                print(f"https://github.com/{REPO}/issues/{number}")
+            for ident in members[row['id']]:
+                if local:
+                    print(ident)
+                else:
+                    print(f"https://github.com/{REPO}/issues/{ident}")
         print("\nOther issues remain available via all or todo-shortlist list.")
         browse(issues, receipts, states)
         return 0
@@ -328,12 +500,24 @@ def main():
     key = os.environ.pop("OPENAI_API_KEY", "")
     parser = argparse.ArgumentParser(prog="todo-shortlist", description="Public-X shortlist of open sethkvam/todo issues; no GitHub writes.")
     parser.add_argument("--state-dir", type=Path, default=Path.home()/".local/state/todo-shortlist")
+    parser.add_argument("--local", action="store_true", help="read approved inbox items by stable UUID")
+    parser.add_argument("--inbox", type=Path, help="inbox SQLite path")
+    parser.add_argument("--translate-legacy", action="store_true", help="translate receipts using an explicit URL map")
+    parser.add_argument("--legacy-map", type=Path)
     subs = parser.add_subparsers(dest="command", required=True)
-    subs.add_parser("list", help="show all open issues without model use")
+    listing = subs.add_parser("list", help="show all open issues without model use")
+    listing.add_argument("--local", action="store_true", default=argparse.SUPPRESS, help="read approved inbox items by stable UUID")
+    listing.add_argument("--inbox", type=Path, default=argparse.SUPPRESS, help="inbox SQLite path")
+    listing.add_argument("--translate-legacy", action="store_true", default=argparse.SUPPRESS, help="translate receipts using an explicit URL map")
+    listing.add_argument("--legacy-map", type=Path, default=argparse.SUPPRESS)
     command = subs.add_parser("assess", help="assess next batch; at most $0.10 at documented token rates")
+    command.add_argument("--local", action="store_true", default=argparse.SUPPRESS, help="read approved inbox items by stable UUID")
+    command.add_argument("--inbox", type=Path, default=argparse.SUPPRESS, help="inbox SQLite path")
+    command.add_argument("--translate-legacy", action="store_true", default=argparse.SUPPRESS, help="translate receipts using an explicit URL map")
+    command.add_argument("--legacy-map", type=Path, default=argparse.SUPPRESS)
     command.add_argument("--ask-key", action="store_true", help="read API key with hidden terminal input; never save it")
     command.add_argument("--dry-run", action="store_true", help="fetch public previews; no model call or state writes")
-    command.add_argument("--reassess", type=int, action="append", default=[], metavar="ISSUE_NUMBER")
+    command.add_argument("--reassess", action="append", default=[], metavar="ID")
     args = parser.parse_args()
     try:
         if args.command == "assess" and args.ask_key and not args.dry_run:

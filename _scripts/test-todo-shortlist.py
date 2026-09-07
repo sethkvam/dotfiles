@@ -40,6 +40,70 @@ class Response(io.BytesIO):
 
 
 class ShortlistTests(unittest.TestCase):
+    def test_local_collection_keys_by_uuid_and_excludes_private_fields(self):
+        items = [{'id': '8f1d6e50-0b7b-4c4d-b7d2-0d6d7a2e9b10',
+                  'title': 'PRIVATE TITLE', 'notes': 'PRIVATE NOTE', 'labels': ['secret'],
+                  'workflow': 'inbox', 'state': 'active',
+                  'urls': ['https://x.com/example/status/77']}]
+        public, members, states = app.collect_local(items, {}, fetch, set())
+        self.assertNotEqual(public[0]['id'], items[0]['id'])
+        self.assertNotIn(items[0]['id'], json.dumps(app.make_request(public)))
+        self.assertEqual(members[public[0]['id']], [items[0]['id']])
+        self.assertEqual(states[items[0]['id']], 'ready for assessment')
+        wire = json.dumps(app.make_request(public))
+        self.assertNotIn('PRIVATE', wire)
+        self.assertNotIn('secret', wire)
+
+    def test_local_run_persists_uuid_receipt_and_skips_second_assessment(self):
+        item = {'id': '8f1d6e50-0b7b-4c4d-b7d2-0d6d7a2e9b10', 'title': 'PRIVATE',
+                'notes': 'PRIVATE NOTE', 'urls': ['https://x.com/example/status/77?private=SECRET'],
+                'workflow': 'inbox', 'state': 'active', 'labels': []}
+        with tempfile.TemporaryDirectory() as tmp:
+            args = SimpleNamespace(command='assess', state_dir=Path(tmp), dry_run=False,
+                                   reassess=[], local=True, inbox=None,
+                                   translate_legacy=False, legacy_map=None)
+            evaluator = mock.Mock(side_effect=lambda public, key: results(public))
+            with mock.patch.object(app, 'read_local_items', return_value=[item]), contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(app.run(args, 'key', fetch=fetch, evaluator=evaluator), 0)
+                self.assertEqual(app.run(args, 'key', fetch=fetch, evaluator=evaluator), 0)
+            receipt_path = Path(tmp) / 'assessed-local.json'
+            self.assertEqual(set(json.loads(receipt_path.read_text())), {item['id']})
+            self.assertEqual(evaluator.call_count, 1)
+            self.assertNotIn('SECRET', json.dumps(evaluator.call_args.args[0]))
+
+    def test_local_receipts_and_legacy_translation_require_exact_external_url_mapping(self):
+        items = [{'id': 'uuid-1', 'state': 'archived', 'external_url': 'https://github.com/sethkvam/todo/issues/3'}]
+        with tempfile.TemporaryDirectory() as tmp:
+            mapping = Path(tmp) / 'mapping.json'
+            mapping.write_text(json.dumps({'3': items[0]['external_url']}))
+            translated = app.translate_legacy_receipts({'3': '2026-09-06T00:00:00+00:00'}, mapping, items)
+            self.assertEqual(translated, {'uuid-1': '2026-09-06T00:00:00+00:00'})
+            mapping.write_text(json.dumps({'3': 'https://github.com/sethkvam/todo/issues/999'}))
+            with self.assertRaises(app.Error):
+                app.translate_legacy_receipts({'3': '2026-09-06T00:00:00+00:00'}, mapping, items)
+
+    def test_local_translation_reads_all_states_and_locks_list_write(self):
+        item = {'id': '8f1d6e50-0b7b-4c4d-b7d2-0d6d7a2e9b10', 'state': 'done',
+                'external_url': 'https://github.com/sethkvam/todo/issues/3', 'title': 'closed'}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'assessments.json').write_text(json.dumps({'3': '2026-09-06T00:00:00+00:00'}))
+            mapping = root / 'mapping.json'
+            mapping.write_text(json.dumps({'3': item['external_url']}))
+            args = SimpleNamespace(command='list', state_dir=root, local=True, inbox=None,
+                                   translate_legacy=True, legacy_map=mapping)
+            lock = mock.MagicMock()
+            lock.__enter__.return_value = None
+            lock.__exit__.return_value = False
+            with mock.patch.object(app, 'read_local_items', return_value=[item]) as read, \
+                 mock.patch.object(app.ingest, 'advisory_lock', return_value=lock) as advisory, \
+                 contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(app.run(args, '', evaluator=mock.Mock()), 0)
+            read.assert_called_once_with(None, state='all')
+            advisory.assert_called_once()
+            self.assertEqual(json.loads((root / 'assessed-local.json').read_text()),
+                             {item['id']: '2026-09-06T00:00:00+00:00'})
+
     def test_public_packet_excludes_private_issue_context_and_credentials(self):
         public, members, states = app.collect([issue(1)], {}, fetch, set())
         public[0]['private_note'] = 'PRIVATE EXTRA'

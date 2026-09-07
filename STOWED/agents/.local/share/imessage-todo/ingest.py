@@ -2176,7 +2176,10 @@ def finalize_selection(
     *,
     input_fn: Callable[[str], str] = input,
     dry_run: bool = False,
+    local: bool = False,
 ) -> bool:
+    if local:
+        print("LOCAL INBOX: Create saves approved content on this Mac. GitHub publication requires separate confirmation.")
     heading = "Dry-run summary" if dry_run else "Review summary"
     print(f"\n{heading}")
     print(
@@ -2241,7 +2244,7 @@ def finalize_selection(
             )
         if candidate.existing_url_issue:
             answer = input_fn(
-                "    Exact URL already exists. Type OVERRIDE to create another issue: "
+                "    Exact URL already exists. Type OVERRIDE to create another item: "
             ).strip()
             if answer != "OVERRIDE":
                 print("    Not staged: URL override was not confirmed.")
@@ -2365,6 +2368,8 @@ def run_review(
         raise IngestionError("--since must be on or before --until")
     with advisory_lock(paths.lock):
         config = load_config(paths.config)
+        if getattr(args, "local", False):
+            return run_local_review(args, paths, config, fzf=fzf, input_fn=input_fn)
         destination = destination_from_args(args, config.destination)
         state = StateStore(paths.state)
         snapshot = state.snapshot()
@@ -2497,6 +2502,74 @@ def run_review(
         return 1 if failures else 0
 
 
+def local_source_receipts(candidate: Candidate) -> list[dict]:
+    return [dict(source_key="messages:" + occurrence, occurrence_hash=occurrence,
+                 source_hash=source, candidate_hash=candidate.candidate_hash,
+                 source_marker=marker)
+            for occurrence, source, marker in zip(candidate.occurrence_hashes,
+                candidate.source_hashes, candidate.source_markers, strict=True)]
+
+
+def run_local_review(args, paths, config, *, fzf=None, input_fn=input):
+    """Called under the existing importer lock; no remote client or legacy write."""
+    import inbox
+    store = inbox.Inbox(inbox.default_path())
+    try:
+        records = store.receipts()
+        snapshot = StateSnapshot({r["occurrence_hash"]: DecisionRecord(
+            r["occurrence_hash"], r["candidate_hash"] or "", r["source_hash"] or "",
+            Decision(r["decision"]), "inbox", (), r["legacy_url"], None)
+            for r in records if r["occurrence_hash"]})
+        existing = ExistingIssues(
+            {r["source_marker"]: r["item_id"] or r["legacy_url"] or "legacy receipt"
+             for r in records if r["source_marker"] and r["decision"] == "captured"},
+            {url: item["id"] for item in store.list_items(state="all") for url in item["urls"]})
+        messages, stats = MessagesDatabase(paths.messages_db).messages(
+            config.chat_ids, config.initial_review_start)
+        since, until = getattr(args, "since", None), getattr(args, "until", None)
+        occurrences = [c for c in occurrence_candidates(messages)
+                       if (since is None or c.sent_at.astimezone().date() >= since)
+                       and (until is None or c.sent_at.astimezone().date() <= until)]
+        candidates, unavailable = prepare_candidates(occurrences, snapshot, existing)
+        print("Local inbox review; duplicate reconciliation uses local receipts.")
+        print_discovery(stats, len(candidates))
+        if unavailable:
+            print(f"Unresolved approved occurrences unavailable: {unavailable}.")
+        reviewable = [c for c in candidates if c.creatable]
+        if not reviewable:
+            print("No reviewable candidates remain.")
+            return 0
+        selection = review_picker(reviewable, fzf or FzfClient(),
+                                  create_all=getattr(args, "create_all", False))
+        if not selection.creates and not selection.dismissals:
+            print("No changes staged.")
+            return 0
+        if not finalize_selection(selection, input_fn=input_fn, dry_run=args.dry_run, local=True):
+            print("Review canceled; no inbox changes made.")
+            return 0
+        if args.dry_run:
+            print("Dry run complete; no inbox changes made.")
+            return 0
+        captures = []
+        for c in selection.creates:
+            if c.existing_url_issue and c.candidate_id not in selection.url_overrides:
+                continue
+            labels = selection.supplemental_labels.get(c.candidate_id, ())
+            draft = issue_for(c, selection.labels[c.candidate_id], labels)
+            captures.append(dict(title=draft.title, notes=c.text,
+                urls=[c.url] if c.url else [u for u, _, _ in extract_urls(c.text)],
+                workflow=selection.labels[c.candidate_id], labels=list(labels),
+                source_date=iso_z(c.sent_at), sources=local_source_receipts(c)))
+        dismissed = [r for c in selection.dismissals for r in local_source_receipts(c)]
+        saved = store.capture_batch(captures, dismissed)
+        for item in saved:
+            print(f"Captured locally: {item['id']}")
+        print(f"Saved: {len(saved)} item receipt(s), {len(dismissed)} dismissal receipt(s).")
+        return 0
+    except inbox.InboxError as exc:
+        raise IngestionError(f"NOT CAPTURED: local batch was not saved: {exc}") from exc
+
+
 def _doctor_line(name: str, passed: bool, detail: str) -> tuple[str, bool, str]:
     return name, passed, detail
 
@@ -2592,7 +2665,8 @@ def review_date(value: str) -> dt.date:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="imessage-todo",
-        description="Review selected Messages locally before creating todo issues.",
+        description="Review selected Messages locally before saving approved tasks.",
+        epilog="Local inbox commands: add, capture, list, backup, restore, export, migrate, app, app-setup, app-config, app-login, cutover, recovery-release. Run imessage-todo COMMAND --help for details.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
     setup = subparsers.add_parser(
@@ -2609,6 +2683,7 @@ def build_parser() -> argparse.ArgumentParser:
         "review", help="stage Create, Dismiss, or Pending decisions locally"
     )
     review_destination = review.add_mutually_exclusive_group()
+    review_destination.add_argument("--local", action="store_true", help="save confirmed content atomically to the local SQLite inbox")
     review_destination.add_argument(
         "--repo", default=None, help="override the configured GitHub repository"
     )
@@ -2679,6 +2754,9 @@ def run_preview_helper(
 
 def main(argv: Sequence[str] | None = None) -> int:
     effective_argv = list(sys.argv[1:] if argv is None else argv)
+    if effective_argv[:1] and effective_argv[0] in {"add", "capture", "cutover", "recovery-release", "list", "backup", "restore", "export", "app", "app-setup", "app-config", "app-login", "migrate"}:
+        import inbox_cli
+        return inbox_cli.main(effective_argv)
     if effective_argv[:1] == ["__preview"]:
         if len(effective_argv) != 3:
             print("Link preview unavailable.")
