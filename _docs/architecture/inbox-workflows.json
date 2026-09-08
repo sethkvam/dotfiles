@@ -1,0 +1,1330 @@
+{
+  "schemaVersion": 1,
+  "title": "Inbox workflow atlas",
+  "subtitle": "One inbox. Every route into it.",
+  "sourceCommit": "31620813839d810a79edd4559af2fd8030dd929d",
+  "updated": "2026-09-07",
+  "scope": "Inbox app and its directly connected host tools. Components are grouped by ownership; source files are listed on each card.",
+  "evidence": "Source-derived at commit 3162081. Describes implemented paths, not proof of a live installation. See apps/Inbox/SCAFFOLD-VERIFICATION.md for bounded test evidence.",
+  "lanes": [
+    {
+      "id": "clients",
+      "name": "01 / Entry points"
+    },
+    {
+      "id": "device",
+      "name": "02 / Device logic"
+    },
+    {
+      "id": "host",
+      "name": "03 / Owning Mac + delivery"
+    },
+    {
+      "id": "tools",
+      "name": "04 / Operations + builds"
+    }
+  ],
+  "components": [
+    {
+      "id": "native",
+      "lane": "clients",
+      "name": "iPhone + Mac UI",
+      "kind": "SwiftUI targets",
+      "summary": "Shared list, capture, editor, details, connection and Review 10 screens. Platform entry points own scene lifecycle.",
+      "sources": [
+        "apps/Inbox/iPhone/InboxApp.swift",
+        "apps/Inbox/macOS/InboxMacApp.swift",
+        "apps/Inbox/UI/InboxListView.swift",
+        "apps/Inbox/UI/ItemEditorView.swift",
+        "apps/Inbox/UI/ItemDetailView.swift",
+        "apps/Inbox/UI/ItemLinksView.swift",
+        "apps/Inbox/UI/ConnectionView.swift",
+        "apps/Inbox/UI/ReviewView.swift"
+      ]
+    },
+    {
+      "id": "watch",
+      "lane": "clients",
+      "name": "Watch UI",
+      "kind": "watchOS target",
+      "summary": "Compact recent-item list, capture and completion. Its own device queue survives waiting for the phone.",
+      "sources": [
+        "apps/Inbox/Watch/WatchInboxApp.swift",
+        "apps/Inbox/Watch/WatchInboxView.swift",
+        "apps/Inbox/Watch/WatchCaptureView.swift",
+        "apps/Inbox/Watch/WatchItemView.swift"
+      ]
+    },
+    {
+      "id": "web",
+      "lane": "clients",
+      "name": "Browser app",
+      "kind": "Vanilla JavaScript",
+      "summary": "Same-origin web UI with direct HTTP writes, guarded foreground refresh, Review 10 and separately confirmed publication.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/static/index.html",
+        "STOWED/agents/.local/share/imessage-todo/static/app.js",
+        "STOWED/agents/.local/share/imessage-todo/static/style.css",
+        "STOWED/agents/.local/share/imessage-todo/static/review.js"
+      ]
+    },
+    {
+      "id": "intent",
+      "lane": "clients",
+      "name": "Capture shortcut",
+      "kind": "App Intents",
+      "summary": "Opens the native capture form through InboxModel. Saving remains an explicit in-app action.",
+      "sources": [
+        "apps/Inbox/Shared/OpenCaptureIntent.swift",
+        "apps/Inbox/Shared/InboxShortcuts.swift"
+      ]
+    },
+    {
+      "id": "cli",
+      "lane": "clients",
+      "name": "Inbox CLI",
+      "kind": "Python entry point",
+      "summary": "Local capture, operator setup, login service configuration, export, backup and restore commands.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/inbox_cli.py",
+        "STOWED/agents/.local/share/imessage-todo/app_config.py",
+        "STOWED/agents/.local/bin/imessage-todo"
+      ]
+    },
+    {
+      "id": "ingest",
+      "lane": "clients",
+      "name": "Messages review",
+      "kind": "Python + fzf",
+      "summary": "Reads selected Messages candidates for a local review. Only confirmed captures and dismissal receipts reach the inbox.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/ingest.py"
+      ]
+    },
+    {
+      "id": "model",
+      "lane": "device",
+      "name": "InboxModel",
+      "kind": "Shared Swift",
+      "summary": "Observable state and UI events. Owns a device Outbox, starts synchronization and routes watch actions and receipts.",
+      "sources": [
+        "apps/Inbox/Shared/InboxModel.swift",
+        "apps/Inbox/Shared/PendingView.swift",
+        "apps/Inbox/Shared/SyncStatusView.swift",
+        "apps/Inbox/Shared/ItemRow.swift"
+      ]
+    },
+    {
+      "id": "review",
+      "lane": "device",
+      "name": "ReviewSession",
+      "kind": "InboxCore",
+      "summary": "Fixed set of up to ten oldest inbox items; classification, skip, navigation and revision-aware undo.",
+      "sources": [
+        "apps/Inbox/Core/ReviewSession.swift"
+      ]
+    },
+    {
+      "id": "outbox",
+      "lane": "device",
+      "name": "Outbox + device state",
+      "kind": "InboxCore \u00b7 local JSON",
+      "summary": "Atomic device-state.json writes retain items, pending UUIDs, committed receipts and rejection tombstones. Separate instance on each device.",
+      "sources": [
+        "apps/Inbox/Core/Outbox.swift",
+        "apps/Inbox/Core/LocalState.swift",
+        "apps/Inbox/Core/PendingAction.swift",
+        "apps/Inbox/Core/ItemChanges.swift",
+        "apps/Inbox/Core/InboxItem.swift"
+      ]
+    },
+    {
+      "id": "sync",
+      "lane": "device",
+      "name": "Synchronizer + refresh",
+      "kind": "InboxCore",
+      "summary": "Serializes a read, pending deliveries and a final authoritative read. Active scenes share a loop with five seconds between completed refreshes.",
+      "sources": [
+        "apps/Inbox/Core/InboxSynchronizer.swift",
+        "apps/Inbox/Core/ForegroundRefresh.swift"
+      ]
+    },
+    {
+      "id": "http",
+      "lane": "device",
+      "name": "InboxClient",
+      "kind": "InboxCore \u00b7 URLSession",
+      "summary": "Ephemeral HTTPS transport, config/CSRF negotiation, item reads and idempotent action delivery. Redirects are rejected.",
+      "sources": [
+        "apps/Inbox/Core/InboxClient.swift",
+        "apps/Inbox/Core/ServerConfig.swift",
+        "apps/Inbox/Core/ItemList.swift",
+        "apps/Inbox/Core/DeliveryError.swift"
+      ]
+    },
+    {
+      "id": "relay",
+      "lane": "device",
+      "name": "WatchBridge",
+      "kind": "WatchConnectivity",
+      "summary": "JSON WatchPacket envelopes relay actions, receipts, rejections and recent-item snapshots through the paired phone.",
+      "sources": [
+        "apps/Inbox/Shared/WatchBridge.swift",
+        "apps/Inbox/Shared/WatchPacket.swift"
+      ]
+    },
+    {
+      "id": "serve",
+      "lane": "host",
+      "name": "Private HTTPS proxy",
+      "kind": "Tailscale Serve",
+      "summary": "Operator-configured entry point. Terminates HTTPS and supplies authenticated owner identity to the loopback service.",
+      "sources": [
+        "_docs/imessage-todo-inbox-operations.md",
+        "STOWED/agents/.local/share/imessage-todo/app_config.py"
+      ]
+    },
+    {
+      "id": "api",
+      "lane": "host",
+      "name": "API + request boundary",
+      "kind": "FastAPI",
+      "summary": "Checks loopback peer, Host, owner, Origin and CSRF before handling routes. Serves browser assets and returns item/delivery JSON.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/app.py",
+        "STOWED/agents/.local/share/imessage-todo/app_config.py",
+        "STOWED/agents/.local/share/imessage-todo/requirements.lock"
+      ]
+    },
+    {
+      "id": "store",
+      "lane": "host",
+      "name": "Inbox storage API",
+      "kind": "Python domain layer",
+      "summary": "Validates content and revisions, deduplicates capture identities, commits edit receipts, and owns backup/export/restore operations.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/inbox.py"
+      ]
+    },
+    {
+      "id": "sqlite",
+      "lane": "host",
+      "name": "Authoritative inbox",
+      "kind": "SQLite \u00b7 owner Mac",
+      "summary": "Items, source receipts, delivery records and metadata. Device caches are downstream of this database.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/schema.sql",
+        "STOWED/agents/.local/share/imessage-todo/inbox.py"
+      ]
+    },
+    {
+      "id": "publisher",
+      "lane": "host",
+      "name": "Publisher",
+      "kind": "Python delivery layer",
+      "summary": "Freezes an exact preview, records a delivery operation, reconciles uncertain sends and records the external issue receipt.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/promotion.py"
+      ]
+    },
+    {
+      "id": "github",
+      "lane": "host",
+      "name": "GitHub Issues",
+      "kind": "External service \u00b7 gh",
+      "summary": "Receives explicitly confirmed issue drafts in an allowed repository. Operation markers support retry reconciliation.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/promotion.py",
+        "STOWED/agents/.local/share/imessage-todo/ingest.py"
+      ]
+    },
+    {
+      "id": "migration",
+      "lane": "tools",
+      "name": "Legacy migration",
+      "kind": "Operator command",
+      "summary": "Reads explicit GitHub exports and legacy receipts. Dry-run report comes first; apply backs up and imports selected content.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/migration.py"
+      ]
+    },
+    {
+      "id": "backup",
+      "lane": "tools",
+      "name": "Backup + export files",
+      "kind": "Private local artifacts",
+      "summary": "Verified SQLite backups and JSON exports retain authoritative state. Restore preserves the replaced database and sets a publication hold.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/inbox.py",
+        "STOWED/agents/.local/share/imessage-todo/inbox_cli.py"
+      ]
+    },
+    {
+      "id": "shortlist",
+      "lane": "tools",
+      "name": "Public-link shortlist",
+      "kind": "Optional Python workflow",
+      "summary": "Reads local inbox items; sends only supported public X previews and random batch IDs for assessment. Local item metadata stays local.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/shortlist.py",
+        "STOWED/agents/.local/bin/todo-shortlist"
+      ]
+    },
+    {
+      "id": "assessment",
+      "lane": "tools",
+      "name": "Public previews + model",
+      "kind": "External services",
+      "summary": "Public X preview endpoint and OpenAI Responses assessment. Optional shortlist path; never part of ordinary capture or sync.",
+      "sources": [
+        "STOWED/agents/.local/share/imessage-todo/shortlist.py"
+      ]
+    },
+    {
+      "id": "build",
+      "lane": "tools",
+      "name": "Project + Apple builds",
+      "kind": "Python \u00b7 Xcode \u00b7 shell",
+      "summary": "Generator enumerates Swift sources into the Xcode project; build.sh selects iPhone, watch and Mac schemes. InboxCore is also an SPM library.",
+      "sources": [
+        "apps/Inbox/generate-project.py",
+        "apps/Inbox/Package.swift",
+        "apps/Inbox/Inbox.xcodeproj/project.pbxproj",
+        "apps/Inbox/scripts/build.sh"
+      ]
+    },
+    {
+      "id": "checks",
+      "lane": "tools",
+      "name": "Automated checks",
+      "kind": "Swift \u00b7 Python \u00b7 browser",
+      "summary": "Core tests, temporary SQLite/HTTP fixtures and separate browser/native UI checks. These do not establish physical-device or live-tailnet behavior.",
+      "sources": [
+        "apps/Inbox/scripts/check.sh",
+        "apps/Inbox/Tests/InboxSynchronizerTests.swift",
+        "apps/Inbox/Tests/NativeHTTPIntegrationTests.swift",
+        "apps/Inbox/UITests/InboxUITests.swift",
+        "apps/Inbox/WatchUITests/InboxWatchUITests.swift",
+        "_scripts/test-imessage-todo-native-integration.py",
+        "_scripts/test-imessage-todo-refresh-browser.js",
+        "apps/Inbox/SCAFFOLD-VERIFICATION.md"
+      ]
+    }
+  ],
+  "flows": [
+    {
+      "id": "native-capture",
+      "category": "Everyday",
+      "title": "Capture on iPhone or Mac",
+      "summary": "Follow a new thought from the editor to an authoritative Mac receipt.",
+      "outcome": "The item is committed on the owning Mac and its receipt is durable on the client.",
+      "note": "Native clients first read the inbox to verify the destination, then fetch a fresh CSRF token before each write.",
+      "steps": [
+        {
+          "from": "native",
+          "to": "model",
+          "title": "Save the draft",
+          "payload": "PendingAction { id: UUID, changes: { title, notes, workflow, labels, urls } }",
+          "detail": "The editor validates the draft and asks InboxModel to enqueue it."
+        },
+        {
+          "from": "model",
+          "to": "outbox",
+          "title": "Save on this device",
+          "payload": "pending.append(action) \u2192 atomic device-state.json",
+          "detail": "Only a successful file write produces Queued on this device."
+        },
+        {
+          "from": "outbox",
+          "to": "sync",
+          "title": "Start serialized delivery",
+          "payload": "PendingAction with the same request UUID",
+          "detail": "InboxModel starts synchronize(); the synchronizer reads the outbox and verifies the destination with GET /api/items?state=all."
+        },
+        {
+          "from": "sync",
+          "to": "http",
+          "title": "Prepare the capture",
+          "payload": "GET /api/config, then POST /api/items { request_id, title, notes, workflow, labels, urls }",
+          "detail": "The client fetches the process CSRF token; it never persists the token."
+        },
+        {
+          "from": "http",
+          "to": "serve",
+          "title": "Send the HTTPS request",
+          "payload": "POST /api/items + JSON capture + Origin + X-CSRF-Token",
+          "detail": "Requests use the configured private origin. Native transport uses system TLS; browser requests use the current origin."
+        },
+        {
+          "from": "serve",
+          "to": "api",
+          "title": "Authenticate the request",
+          "payload": "Loopback HTTP + Host + Tailscale-User-Login; writes also require Origin and X-CSRF-Token",
+          "detail": "The proxy supplies identity. Boundary checks the configured owner before any content is served."
+        },
+        {
+          "from": "api",
+          "to": "store",
+          "title": "Call the domain operation",
+          "payload": "Validated capture fields, or item_id + revision + changes + request_id",
+          "detail": "FastAPI validates request shape; Inbox validates domain content and optimistic revisions."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Commit the item and receipt",
+          "payload": "SQLite transaction: item + source identity / edit receipt",
+          "detail": "Capture uses the manual request UUID for deduplication. A receipted edit stores its payload digest and frozen response atomically."
+        },
+        {
+          "from": "sqlite",
+          "to": "store",
+          "title": "Return committed state",
+          "payload": "InboxItem { id, revision, title, notes, workflow, labels, urls, state, \u2026 }",
+          "detail": "No success response is created before the transaction commits."
+        },
+        {
+          "from": "store",
+          "to": "api",
+          "title": "Serialize the receipt",
+          "payload": "HTTP 200 \u00b7 committed item JSON",
+          "detail": "Validation or revision failures produce an error instead."
+        },
+        {
+          "from": "api",
+          "to": "http",
+          "title": "Return through the same HTTPS route",
+          "payload": "InboxItem JSON via Tailscale Serve",
+          "detail": "URLSession decodes the item response. The proxy is part of this return route."
+        },
+        {
+          "from": "http",
+          "to": "sync",
+          "title": "Deliver the decoded receipt",
+          "payload": "InboxItem + original PendingAction UUID",
+          "detail": "The synchronizer retains a known receipt even if cancellation arrives with the response."
+        },
+        {
+          "from": "sync",
+          "to": "outbox",
+          "title": "Persist confirmation",
+          "payload": "receipts[request_id] + completedRequests; remove pending action",
+          "detail": "Outbox.confirm atomically writes the receipt before reporting success. A final GET refreshes current truth after delivery."
+        },
+        {
+          "from": "outbox",
+          "to": "model",
+          "title": "Expose confirmed state",
+          "payload": "LocalState + confirmed(request_id, item) event",
+          "detail": "The model can now show Saved to inbox; queued-on-device alone was not a host receipt."
+        },
+        {
+          "from": "model",
+          "to": "native",
+          "title": "Render the saved item",
+          "payload": "Updated items, notice and confirmation count",
+          "detail": "Shared phone/Mac views observe the model."
+        }
+      ]
+    },
+    {
+      "id": "native-edit",
+      "category": "Everyday",
+      "title": "Edit, complete or archive",
+      "summary": "Use an item's original revision to protect newer changes.",
+      "outcome": "A matching revision is saved; a conflict remains visible for recovery.",
+      "note": "Promoted items retain backend state restrictions. Rejected actions preserve their content until reviewed and discarded.",
+      "steps": [
+        {
+          "from": "native",
+          "to": "model",
+          "title": "Submit an item change",
+          "payload": "PendingAction { id, itemID, revision, changes: { state: \"done\" } }",
+          "detail": "Edit, complete, archive and reopen use this same path with different changes."
+        },
+        {
+          "from": "model",
+          "to": "outbox",
+          "title": "Queue one edit per item",
+          "payload": "itemID + expected revision + request UUID",
+          "detail": "Outbox refuses a second pending edit for the same item."
+        },
+        {
+          "from": "outbox",
+          "to": "sync",
+          "title": "Resume delivery",
+          "payload": "PendingAction",
+          "detail": "The same UUID survives retries, process restart and cancellation."
+        },
+        {
+          "from": "sync",
+          "to": "http",
+          "title": "Check capability and send",
+          "payload": "GET /api/config \u2192 edit-receipts-v1; POST /api/items/{id}/edit",
+          "detail": "Older servers keep edits queued until they advertise edit receipts."
+        },
+        {
+          "from": "http",
+          "to": "serve",
+          "title": "Send the HTTPS request",
+          "payload": "{ request_id, revision, changes }",
+          "detail": "Requests use the configured private origin. Native transport uses system TLS; browser requests use the current origin."
+        },
+        {
+          "from": "serve",
+          "to": "api",
+          "title": "Authenticate the request",
+          "payload": "Loopback HTTP + Host + Tailscale-User-Login; writes also require Origin and X-CSRF-Token",
+          "detail": "The proxy supplies identity. Boundary checks the configured owner before any content is served."
+        },
+        {
+          "from": "api",
+          "to": "store",
+          "title": "Call the domain operation",
+          "payload": "Validated capture fields, or item_id + revision + changes + request_id",
+          "detail": "FastAPI validates request shape; Inbox validates domain content and optimistic revisions."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Commit the item and receipt",
+          "payload": "SQLite transaction: item + source identity / edit receipt",
+          "detail": "Capture uses the manual request UUID for deduplication. A receipted edit stores its payload digest and frozen response atomically."
+        },
+        {
+          "from": "sqlite",
+          "to": "api",
+          "title": "Return success or conflict",
+          "payload": "Committed item, or HTTP 409 when the expected revision is stale",
+          "detail": "The return passes through Inbox storage. A repeated UUID with the same payload returns the original receipt."
+        },
+        {
+          "from": "api",
+          "to": "sync",
+          "title": "Interpret the HTTP result",
+          "payload": "Via proxy + InboxClient: InboxItem or DeliveryError",
+          "detail": "400, 404 and 409 become visible rejections; uncertain transport failures retain the pending action."
+        },
+        {
+          "from": "sync",
+          "to": "outbox",
+          "title": "Persist receipt or rejection",
+          "payload": "confirm(action, item) / reject(action, problem)",
+          "detail": "A rejection tombstone prevents replayed watch transfers from resurrecting a discarded action."
+        },
+        {
+          "from": "outbox",
+          "to": "model",
+          "title": "Refresh observable state",
+          "payload": "LocalState + confirmation/rejection event",
+          "detail": "A successful delivery is followed by another authoritative read."
+        },
+        {
+          "from": "model",
+          "to": "native",
+          "title": "Show the outcome",
+          "payload": "Saved to inbox / Queued actions need attention",
+          "detail": "For a conflict, reload the saved item and create a new edit after reviewing the rejected draft."
+        }
+      ]
+    },
+    {
+      "id": "review-ten",
+      "category": "Everyday",
+      "title": "Review ten inbox items",
+      "summary": "Trace a native Review 10 classification and its receipt.",
+      "outcome": "The session advances only after the Mac confirmation is persisted.",
+      "note": "Skip writes nothing. Closing the sheet retains the session; relaunch resets review navigation and undo, while queued actions survive.",
+      "steps": [
+        {
+          "from": "native",
+          "to": "model",
+          "title": "Refresh before starting",
+          "payload": "synchronize()",
+          "detail": "The UI attempts a refresh before selecting the review set."
+        },
+        {
+          "from": "model",
+          "to": "review",
+          "title": "Freeze the review session",
+          "payload": "Up to 10 oldest active workflow=inbox items with captured_at and revision",
+          "detail": "Session membership and order stay fixed even when filters or live lists change."
+        },
+        {
+          "from": "review",
+          "to": "model",
+          "title": "Choose Explore, Implement or Archive",
+          "payload": "PendingAction with item revision and one workflow/state change",
+          "detail": "Implement changes classification only; it does not launch an implementation task."
+        },
+        {
+          "from": "model",
+          "to": "outbox",
+          "title": "Persist the review action",
+          "payload": "request_id + expected revision + changed field",
+          "detail": "The same durable queue used by normal edits owns delivery."
+        },
+        {
+          "from": "outbox",
+          "to": "sync",
+          "title": "Deliver through the native edit path",
+          "payload": "Outbox \u2192 InboxClient \u2192 HTTPS proxy \u2192 API \u2192 Inbox \u2192 SQLite",
+          "detail": "The Edit, complete or archive workflow expands every transport and storage hop."
+        },
+        {
+          "from": "sync",
+          "to": "outbox",
+          "title": "Persist the Mac receipt",
+          "payload": "Committed InboxItem + request_id",
+          "detail": "Confirmation remains pending until Outbox.confirm writes successfully."
+        },
+        {
+          "from": "model",
+          "to": "review",
+          "title": "Advance after confirmation",
+          "payload": "Persisted receipt from model.state.receipts",
+          "detail": "ReviewSession records the result and the field/revision needed for undo."
+        },
+        {
+          "from": "review",
+          "to": "native",
+          "title": "Show the next item or completion",
+          "payload": "Fixed next index, saved count, skipped count",
+          "detail": "Undo submits a new edit against the revision returned by the previous save."
+        }
+      ]
+    },
+    {
+      "id": "native-refresh",
+      "category": "Everyday",
+      "title": "Refresh and retry offline work",
+      "summary": "See how foreground refresh and the durable queue cooperate.",
+      "outcome": "Clients converge on a fresh authoritative list while preserving uncertain actions.",
+      "note": "Refresh waits five seconds after the previous operation finishes. Inactive scenes stop the loop; background delivery has no five-second promise.",
+      "steps": [
+        {
+          "from": "native",
+          "to": "model",
+          "title": "Activate a scene",
+          "payload": "runForegroundRefresh() attached to active scene lifecycle",
+          "detail": "Both iPhone and Mac attach; departing scenes detach."
+        },
+        {
+          "from": "model",
+          "to": "sync",
+          "title": "Run one foreground loop",
+          "payload": "ForegroundRefresh.run \u2192 synchronize()",
+          "detail": "Multiple active scenes share one worker; reads and deliveries are serialized."
+        },
+        {
+          "from": "sync",
+          "to": "http",
+          "title": "Read authoritative items",
+          "payload": "GET /api/items?state=all",
+          "detail": "A successful first read locks the destination before pending actions can be sent."
+        },
+        {
+          "from": "http",
+          "to": "serve",
+          "title": "Reach the configured origin",
+          "payload": "HTTPS GET",
+          "detail": "An unreachable Mac leaves the existing cache and queue available."
+        },
+        {
+          "from": "serve",
+          "to": "api",
+          "title": "Authorize the read",
+          "payload": "Authenticated owner identity + expected Host",
+          "detail": "Read requests pass the same owner boundary."
+        },
+        {
+          "from": "api",
+          "to": "store",
+          "title": "Read the current inbox",
+          "payload": "list_items(state=\"all\")",
+          "detail": "A list read never initializes or creates the database."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Load committed rows",
+          "payload": "Read-only SELECT of authoritative items",
+          "detail": "Item revisions describe items; they are not global snapshot versions."
+        },
+        {
+          "from": "api",
+          "to": "sync",
+          "title": "Return through proxy and client",
+          "payload": "ItemList { items: [InboxItem] }",
+          "detail": "The synchronizer guards against a stale outstanding read overwriting a newly accepted relay receipt."
+        },
+        {
+          "from": "sync",
+          "to": "outbox",
+          "title": "Replace the cache, then drain pending",
+          "payload": "items + lastRefresh; queued UUIDs delivered in order",
+          "detail": "Successful deliveries persist receipts. After delivery another GET replaces frozen receipt data with the latest list."
+        },
+        {
+          "from": "outbox",
+          "to": "model",
+          "title": "Notify observers",
+          "payload": "Updated LocalState",
+          "detail": "Lower item revisions from a restored server may be authoritative; restore reconciliation stays an operator responsibility."
+        },
+        {
+          "from": "model",
+          "to": "native",
+          "title": "Render cached and current state",
+          "payload": "items, lastRefresh, notice, pending actions",
+          "detail": "The UI reports failures without deleting unsent content."
+        }
+      ]
+    },
+    {
+      "id": "watch-capture",
+      "category": "Everyday",
+      "title": "Capture from Apple Watch",
+      "summary": "Follow a watch action through the phone to the Mac and back.",
+      "outcome": "The watch removes its pending action only after persisting a Mac receipt.",
+      "note": "Watch and phone have separate Outbox instances. Physical paired-device/background delivery remains a separate validation requirement.",
+      "steps": [
+        {
+          "from": "watch",
+          "to": "model",
+          "title": "Save a watch draft",
+          "payload": "PendingAction { UUID, title, workflow }",
+          "detail": "The watch uses its own InboxModel and Outbox."
+        },
+        {
+          "from": "model",
+          "to": "outbox",
+          "title": "Write the watch queue",
+          "payload": "Atomic watch device-state.json",
+          "detail": "A phone acknowledgement alone does not complete the action."
+        },
+        {
+          "from": "outbox",
+          "to": "relay",
+          "title": "Send the same action identity",
+          "payload": "WatchPacket { action: PendingAction } encoded under envelope",
+          "detail": "sendPending uses transferUserInfo for durable delivery and sendMessage when reachable."
+        },
+        {
+          "from": "relay",
+          "to": "model",
+          "title": "Receive on the paired iPhone",
+          "payload": "Decoded WatchPacket.action",
+          "detail": "The phone's model deduplicates by UUID and can replay an existing receipt or rejection."
+        },
+        {
+          "from": "model",
+          "to": "outbox",
+          "title": "Persist on the phone",
+          "payload": "The same PendingAction UUID in the phone's queue",
+          "detail": "The watch still retains its own pending copy."
+        },
+        {
+          "from": "outbox",
+          "to": "sync",
+          "title": "Use the phone's native delivery path",
+          "payload": "Phone InboxClient \u2192 HTTPS proxy \u2192 API \u2192 Inbox \u2192 SQLite",
+          "detail": "The native capture workflow expands the network and transaction steps."
+        },
+        {
+          "from": "sync",
+          "to": "outbox",
+          "title": "Persist the phone's Mac receipt",
+          "payload": "request_id + committed item",
+          "detail": "The phone emits a confirmed event only after durable receipt storage."
+        },
+        {
+          "from": "model",
+          "to": "relay",
+          "title": "Relay confirmation and recent items",
+          "payload": "WatchPacket { receiptID, receipt }; separate { items, date } snapshot",
+          "detail": "Receipt summaries omit notes, links and labels. updateApplicationContext sends up to ten active items."
+        },
+        {
+          "from": "relay",
+          "to": "outbox",
+          "title": "Confirm on the watch",
+          "payload": "receiptID + matching pending action; confirm(updateCache: false)",
+          "detail": "Receipt replay proves the original save; authoritative phone snapshots own the watch's displayed list."
+        },
+        {
+          "from": "outbox",
+          "to": "watch",
+          "title": "Show confirmed capture",
+          "payload": "Saved to inbox + persisted receipt",
+          "detail": "The watch can now remove the pending action and report confirmation."
+        }
+      ]
+    },
+    {
+      "id": "browser-capture",
+      "category": "Everyday",
+      "title": "Capture in the browser",
+      "summary": "Follow a direct browser write to the owning Mac.",
+      "outcome": "The browser receives and renders the saved item.",
+      "note": "The browser has no durable offline outbox. Keep the page open for unresolved work; native apps provide the durable device queue.",
+      "steps": [
+        {
+          "from": "web",
+          "to": "serve",
+          "title": "Load config and submit the draft",
+          "payload": "GET /api/config; POST /api/items { request_id, title, notes, workflow, labels, urls }",
+          "detail": "app.js retains the capture payload UUID for a retry within the page session."
+        },
+        {
+          "from": "serve",
+          "to": "api",
+          "title": "Authenticate the request",
+          "payload": "Loopback HTTP + Host + Tailscale-User-Login; writes also require Origin and X-CSRF-Token",
+          "detail": "The proxy supplies identity. Boundary checks the configured owner before any content is served."
+        },
+        {
+          "from": "api",
+          "to": "store",
+          "title": "Call the domain operation",
+          "payload": "Validated capture fields, or item_id + revision + changes + request_id",
+          "detail": "FastAPI validates request shape; Inbox validates domain content and optimistic revisions."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Commit the item and receipt",
+          "payload": "SQLite transaction: item + source identity / edit receipt",
+          "detail": "Capture uses the manual request UUID for deduplication. A receipted edit stores its payload digest and frozen response atomically."
+        },
+        {
+          "from": "sqlite",
+          "to": "api",
+          "title": "Return the committed capture",
+          "payload": "InboxItem JSON via Inbox storage",
+          "detail": "Capture identity deduplicates the request UUID."
+        },
+        {
+          "from": "api",
+          "to": "web",
+          "title": "Render through the HTTPS proxy",
+          "payload": "HTTP 200 saved item; refresh the list",
+          "detail": "Browser state uses ownership/version checks to keep delayed responses from replacing a newer selection."
+        }
+      ]
+    },
+    {
+      "id": "browser-review",
+      "category": "Everyday",
+      "title": "Review in the browser",
+      "summary": "Follow browser Review 10 with its own JavaScript session state.",
+      "outcome": "The browser records classification only after the API confirms it.",
+      "note": "Browser Review state is held in memory; the Swift ReviewSession and durable device Outbox are not used.",
+      "steps": [
+        {
+          "from": "web",
+          "to": "serve",
+          "title": "Request the review set",
+          "payload": "GET /api/items?state=active&workflow=inbox",
+          "detail": "InboxReview in static/review.js fixes the ten oldest items."
+        },
+        {
+          "from": "serve",
+          "to": "api",
+          "title": "Authorize the read",
+          "payload": "Owner identity + Host",
+          "detail": "The response returns through the same proxy."
+        },
+        {
+          "from": "api",
+          "to": "store",
+          "title": "Read active inbox items",
+          "payload": "list_items(state=\"active\", workflow=\"inbox\")",
+          "detail": "The storage API reads SQLite and returns saved items."
+        },
+        {
+          "from": "web",
+          "to": "serve",
+          "title": "Submit classification or undo",
+          "payload": "POST /api/items/{id}/edit { revision, changes, request_id }",
+          "detail": "The pending operation retains its request ID while unresolved."
+        },
+        {
+          "from": "serve",
+          "to": "api",
+          "title": "Verify the write",
+          "payload": "Origin + CSRF + owner identity",
+          "detail": "The API passes the expected revision into Inbox.edit."
+        },
+        {
+          "from": "api",
+          "to": "store",
+          "title": "Apply the expected-revision edit",
+          "payload": "item_id + revision + changes + request_id",
+          "detail": "Conflicts require reloading and reviewing the latest item."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Commit the receipt",
+          "payload": "Atomic edit + frozen response",
+          "detail": "Retrying the same payload and request ID returns the receipt."
+        },
+        {
+          "from": "api",
+          "to": "web",
+          "title": "Confirm before advancing",
+          "payload": "Saved item JSON via private HTTPS",
+          "detail": "The JavaScript session records confirmation; Skip only changes local navigation."
+        }
+      ]
+    },
+    {
+      "id": "shortcut",
+      "category": "Everyday",
+      "title": "Open capture from Shortcuts",
+      "summary": "Follow Capture a thought into the native form.",
+      "outcome": "Inbox opens with the capture sheet ready.",
+      "note": "The shortcut opens the app; it does not save until the person taps Save.",
+      "steps": [
+        {
+          "from": "intent",
+          "to": "model",
+          "title": "Perform the App Intent",
+          "payload": "OpenCaptureIntent.perform \u2192 captureRequested = true",
+          "detail": "The intent requests app foregrounding and updates the main-actor model."
+        },
+        {
+          "from": "model",
+          "to": "native",
+          "title": "Present the capture form",
+          "payload": "Observable captureRequested state",
+          "detail": "InboxListView presents the editor."
+        },
+        {
+          "from": "native",
+          "to": "model",
+          "title": "Save only after user action",
+          "payload": "PendingAction with title, notes, workflow, labels, urls",
+          "detail": "Continue with Capture on iPhone or Mac for the complete persistence path."
+        }
+      ]
+    },
+    {
+      "id": "publish",
+      "category": "Optional",
+      "title": "Publish an approved GitHub issue",
+      "summary": "Explore the browser's separately confirmed publication path.",
+      "outcome": "The inbox records the GitHub URL and marks the item promoted after success.",
+      "note": "Publication must be enabled with an allowed repository. The exact draft and destination require explicit confirmation; native clients expose no publish action.",
+      "steps": [
+        {
+          "from": "web",
+          "to": "serve",
+          "title": "Request the exact draft",
+          "payload": "POST /api/items/{id}/preview { revision, repository }",
+          "detail": "The person chooses a configured destination."
+        },
+        {
+          "from": "serve",
+          "to": "api",
+          "title": "Verify preview access",
+          "payload": "Owner + Origin + CSRF",
+          "detail": "The host rejects the request when promotion is disabled."
+        },
+        {
+          "from": "api",
+          "to": "publisher",
+          "title": "Build an exact preview",
+          "payload": "item_id + revision + repository",
+          "detail": "Publisher reads the item from Inbox and returns title, body, labels and operation_id."
+        },
+        {
+          "from": "publisher",
+          "to": "web",
+          "title": "Present for human confirmation",
+          "payload": "Exact preview returned via API + HTTPS proxy",
+          "detail": "The person reviews both destination and outgoing content."
+        },
+        {
+          "from": "web",
+          "to": "api",
+          "title": "Confirm that exact preview",
+          "payload": "POST /api/promotions { confirmed: true, preview } via proxy",
+          "detail": "The write passes the same request boundary."
+        },
+        {
+          "from": "api",
+          "to": "publisher",
+          "title": "Validate and freeze the operation",
+          "payload": "Exact preview + expected item revision",
+          "detail": "An altered or stale preview is refused."
+        },
+        {
+          "from": "publisher",
+          "to": "sqlite",
+          "title": "Record the delivery intent",
+          "payload": "deliveries row in an Inbox transaction",
+          "detail": "The delivery is durable before network work; the DB transaction ends before GitHub access."
+        },
+        {
+          "from": "publisher",
+          "to": "github",
+          "title": "Create or reconcile the issue",
+          "payload": "gh client: repository, title, body, labels, operation marker",
+          "detail": "Retries search for the operation marker. An uncertain response stays available for reconciliation."
+        },
+        {
+          "from": "github",
+          "to": "publisher",
+          "title": "Return the external receipt",
+          "payload": "Canonical GitHub issue URL",
+          "detail": "The publisher validates the result against the destination repository."
+        },
+        {
+          "from": "publisher",
+          "to": "sqlite",
+          "title": "Commit success",
+          "payload": "Delivery status + external_url + item state=promoted",
+          "detail": "The issue receipt is recorded through Inbox transactions."
+        },
+        {
+          "from": "publisher",
+          "to": "web",
+          "title": "Show saved delivery state",
+          "payload": "Delivery JSON via API + private proxy",
+          "detail": "The browser reloads the item; ambiguous delivery is not shown as success."
+        }
+      ]
+    },
+    {
+      "id": "shortlist",
+      "category": "Optional",
+      "title": "Assess public links",
+      "summary": "See the optional local shortlist's data boundary.",
+      "outcome": "Local assessment receipts connect public recommendations back to inbox item IDs.",
+      "note": "Titles, notes, workflow, labels and dates stay local. Assess can incur model usage; dry-run fetches previews without a model call or receipt write.",
+      "steps": [
+        {
+          "from": "shortlist",
+          "to": "store",
+          "title": "Read local active items",
+          "payload": "todo-shortlist assess --local \u2192 read_local_items()",
+          "detail": "This path uses approved local Inbox UUIDs."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Read saved item links",
+          "payload": "Read-only list of local items",
+          "detail": "No inbox write or GitHub publication occurs."
+        },
+        {
+          "from": "store",
+          "to": "shortlist",
+          "title": "Keep private item context local",
+          "payload": "Item UUIDs + saved URLs + local assessment receipts",
+          "detail": "Only items with one supported public X link enter a bounded assessment batch."
+        },
+        {
+          "from": "shortlist",
+          "to": "assessment",
+          "title": "Fetch supported public previews",
+          "payload": "Canonical public X post URLs",
+          "detail": "Only publicly retrievable preview text is eligible."
+        },
+        {
+          "from": "shortlist",
+          "to": "assessment",
+          "title": "Request an assessment",
+          "payload": "Random batch ID + public URL + public preview text",
+          "detail": "The allowlisted payload excludes local titles, notes, labels, workflow and dates."
+        },
+        {
+          "from": "assessment",
+          "to": "shortlist",
+          "title": "Validate and map the response",
+          "payload": "Structured recommendation + reason",
+          "detail": "The local mapping joins random batch IDs back to inbox UUIDs and writes assessment receipts."
+        }
+      ]
+    },
+    {
+      "id": "cli-capture",
+      "category": "Operations",
+      "title": "Capture from the local CLI",
+      "summary": "Follow an approved JSON capture without HTTP.",
+      "outcome": "The command returns a committed local item UUID.",
+      "note": "capture requires the private host-matching cutover record. Authorization to capture locally is separate from GitHub publication.",
+      "steps": [
+        {
+          "from": "cli",
+          "to": "store",
+          "title": "Validate activation and read stdin",
+          "payload": "imessage-todo capture --json-stdin\n{ request_id, title, notes, workflow, labels, urls }",
+          "detail": "The CLI checks this owning host, inbox path and local activation, then calls Inbox.add."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Commit a manual capture",
+          "payload": "manual:<request_uuid> + validated item fields",
+          "detail": "A stable request UUID makes retry safe."
+        },
+        {
+          "from": "sqlite",
+          "to": "store",
+          "title": "Read back the item",
+          "payload": "Committed item with UUID and revision",
+          "detail": "Source identity deduplicates a repeated capture."
+        },
+        {
+          "from": "store",
+          "to": "cli",
+          "title": "Print the receipt",
+          "payload": "JSON item on stdout",
+          "detail": "Only a committed local transaction counts as captured."
+        }
+      ]
+    },
+    {
+      "id": "messages",
+      "category": "Operations",
+      "title": "Review selected Messages locally",
+      "summary": "Trace explicitly selected Messages into approved local captures.",
+      "outcome": "One atomic batch saves approved items and dismissal receipts.",
+      "note": "Pending/unapproved candidates are not retained as inbox content. This documents the --local path; legacy issue destinations remain separate.",
+      "steps": [
+        {
+          "from": "ingest",
+          "to": "store",
+          "title": "Read existing source receipts",
+          "payload": "run_local_review \u2192 local inbox receipts",
+          "detail": "Configured Messages candidates are staged in the local picker."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Check previous decisions",
+          "payload": "messages:<occurrence_hash> identities",
+          "detail": "Source receipts prevent recapturing already handled occurrences."
+        },
+        {
+          "from": "ingest",
+          "to": "store",
+          "title": "Confirm the chosen batch",
+          "payload": "capture_batch(captures, dismissals)",
+          "detail": "The person finalizes Create, Dismiss and Pending choices before the write."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Commit captures and dismissals together",
+          "payload": "Items + sources + dismissal receipts in one transaction",
+          "detail": "Only approved candidate content becomes an item."
+        },
+        {
+          "from": "store",
+          "to": "ingest",
+          "title": "Report committed item IDs",
+          "payload": "List of saved Inbox items",
+          "detail": "The command reports NOT CAPTURED if the batch fails."
+        }
+      ]
+    },
+    {
+      "id": "migration",
+      "category": "Operations",
+      "title": "Migrate reviewed legacy items",
+      "summary": "Read explicit exports, inspect the plan, then apply a chosen migration.",
+      "outcome": "Selected legacy content and receipt coverage enter the local inbox.",
+      "note": "Migration is operator-run. It reads supplied files; it does not fetch GitHub or query Messages automatically.",
+      "steps": [
+        {
+          "from": "migration",
+          "to": "migration",
+          "title": "Inspect explicit migration inputs",
+          "payload": "Operator runs migration.py with legacy state DB, complete GitHub JSON export and selected URLs",
+          "detail": "migration.py has its own CLI. Dry-run produces a reconciliation report before any apply operation."
+        },
+        {
+          "from": "migration",
+          "to": "backup",
+          "title": "Preserve legacy state before apply",
+          "payload": "Consistent legacy SQLite backup",
+          "detail": "Dry-run is the default. Apply backs up the source first."
+        },
+        {
+          "from": "migration",
+          "to": "store",
+          "title": "Import selected content and receipts",
+          "payload": "Validated selected URLs + legacy occurrence/delivery receipts",
+          "detail": "The migration checks complete pagination evidence and stable source identities."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Commit the migration",
+          "payload": "Items, metadata and duplicate-suppression receipts",
+          "detail": "Receipt coverage is preserved even for legacy content that was not selected."
+        },
+        {
+          "from": "store",
+          "to": "migration",
+          "title": "Return the reconciliation report",
+          "payload": "Content-free counts and conflict/ambiguity report",
+          "detail": "The migration command prints the reconciliation report. The operator reviews it before activating local capture."
+        }
+      ]
+    },
+    {
+      "id": "backup",
+      "category": "Operations",
+      "title": "Back up or restore the inbox",
+      "summary": "Trace database preservation through the local operator CLI.",
+      "outcome": "Backups retain database state; restore preserves the replaced DB and holds publication.",
+      "note": "Restore requires stopped writers and device-queue reconciliation. The publication hold does not block all ordinary edits.",
+      "steps": [
+        {
+          "from": "cli",
+          "to": "store",
+          "title": "Request a backup",
+          "payload": "imessage-todo backup <directory>",
+          "detail": "Inbox owns the consistent backup and retention rules."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Read a consistent database",
+          "payload": "SQLite backup API + integrity validation",
+          "detail": "Receipt metadata and delivery state are included."
+        },
+        {
+          "from": "store",
+          "to": "backup",
+          "title": "Write private backup artifacts",
+          "payload": "Verified SQLite backup; JSON export is a separate command",
+          "detail": "Artifacts remain in private local storage."
+        },
+        {
+          "from": "cli",
+          "to": "store",
+          "title": "Restore an explicitly chosen backup",
+          "payload": "imessage-todo restore <backup> --writers-stopped",
+          "detail": "The operator has stopped writers before starting restore."
+        },
+        {
+          "from": "backup",
+          "to": "store",
+          "title": "Validate the chosen snapshot",
+          "payload": "Verified backup DB + preserved current database",
+          "detail": "Restore refuses unsafe/incompatible inputs."
+        },
+        {
+          "from": "store",
+          "to": "sqlite",
+          "title": "Replace authoritative state",
+          "payload": "Restore transaction / replacement + restore_publication_hold",
+          "detail": "The operator reconciles device queues and preserved state before releasing the publication hold."
+        }
+      ]
+    },
+    {
+      "id": "build",
+      "category": "Development",
+      "title": "Build the Apple apps",
+      "summary": "See which source groups the generator and Xcode consume.",
+      "outcome": "Local iPhone/watch simulator builds and a Mac app bundle are produced.",
+      "note": "These are manual local builds. Physical-device signing and release distribution are separate; there is no todesktop build or user-invitation feature in this app.",
+      "steps": [
+        {
+          "from": "build",
+          "to": "build",
+          "title": "Regenerate after source-file changes",
+          "payload": "python3 apps/Inbox/generate-project.py \u2192 project.pbxproj + shared schemes",
+          "detail": "The standard-library generator enumerates source files. Preserve intentional project edits before regenerating."
+        },
+        {
+          "from": "build",
+          "to": "model",
+          "title": "Compile shared Swift sources",
+          "payload": "Shared/ + Core/ in each applicable target",
+          "detail": "Core is also exposed as the InboxCore Swift Package for tests. Xcode app targets compile their assigned sources directly."
+        },
+        {
+          "from": "build",
+          "to": "native",
+          "title": "Build phone and Mac products",
+          "payload": "bash apps/Inbox/scripts/build.sh ios | mac\nSchemes: Inbox / InboxMac",
+          "detail": "iPhone uses generic iOS Simulator with signing disabled; Mac uses local ad-hoc signing and outgoing-network entitlements."
+        },
+        {
+          "from": "build",
+          "to": "watch",
+          "title": "Build the companion product",
+          "payload": "bash apps/Inbox/scripts/build.sh watch\nScheme: InboxWatch",
+          "detail": "build.sh all runs all three platforms. Outputs live below INBOX_BUILD_ROOT."
+        }
+      ]
+    },
+    {
+      "id": "checks",
+      "category": "Development",
+      "title": "Run the verification suite",
+      "summary": "Follow the existing check script through its synthetic boundaries.",
+      "outcome": "Core and fixture integration checks run; browser and device UI checks remain explicit separate steps.",
+      "note": "Temporary fixtures do not prove live HTTPS, Tailscale, physical device delivery or release signing.",
+      "steps": [
+        {
+          "from": "checks",
+          "to": "outbox",
+          "title": "Run Swift package tests",
+          "payload": "swift test --package-path apps/Inbox",
+          "detail": "Core tests exercise persistence, identity, revision conflicts and receipt handling."
+        },
+        {
+          "from": "checks",
+          "to": "sync",
+          "title": "Exercise refresh and delivery ordering",
+          "payload": "InboxSynchronizerTests + test transport",
+          "detail": "Deterministic scenarios cover cancellation, serialized operations, failed writes and restored revisions."
+        },
+        {
+          "from": "checks",
+          "to": "api",
+          "title": "Start real temporary HTTP fixtures",
+          "payload": "_scripts/test-imessage-todo-native-integration.py",
+          "detail": "The actual Swift HTTP client talks to FastAPI with a test-only loopback adapter."
+        },
+        {
+          "from": "api",
+          "to": "sqlite",
+          "title": "Exercise real temporary storage",
+          "payload": "Synthetic captures/edits + restart + receipt replay",
+          "detail": "The fixture uses temporary SQLite, never the personal inbox."
+        },
+        {
+          "from": "checks",
+          "to": "web",
+          "title": "Run separate browser checks",
+          "payload": "_scripts/test-imessage-todo-refresh-browser.js\n_scripts/test-imessage-todo-review-browser.js",
+          "detail": "Browser tests exercise real rendered UI and delayed-response behavior."
+        },
+        {
+          "from": "checks",
+          "to": "native",
+          "title": "Run separate iPhone UI checks",
+          "payload": "InboxUITests via Xcode simulator",
+          "detail": "Demo fixtures validate navigation, queued capture and Review 10 presentation."
+        },
+        {
+          "from": "checks",
+          "to": "watch",
+          "title": "Run separate watch UI checks",
+          "payload": "InboxWatchUITests via Xcode simulator",
+          "detail": "Paired-device WatchConnectivity delivery remains a physical-device check."
+        }
+      ]
+    }
+  ]
+}

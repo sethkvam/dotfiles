@@ -57,6 +57,11 @@ The source layout separates real consumers:
 See the [adopt/adapt/retain decisions](../../_docs/imessage-todo-scaffold-integration.md)
 and [verification record](SCAFFOLD-VERIFICATION.md).
 
+Explore the [interactive workflow atlas](../../_docs/architecture/inbox-workflows.html)
+for component handoffs, request payloads and source references. Its
+[JSON source and update instructions](../../_docs/architecture/inbox-workflows.md)
+cover native, browser, watch, host and build workflows.
+
 ## Everyday behavior
 
 - iPhone and Mac capture include title, notes, workflow (`inbox`, `explore`, `implement`),
