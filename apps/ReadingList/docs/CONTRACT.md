@@ -1,0 +1,114 @@
+# Native Reading Library implementation contract
+
+Authorized 2026-09-16. Lead owns Core, Runtime, project/configuration, integration,
+ADRs and delivery. Ingestion agent owns Ingestion and Tests/IngestionTests.swift.
+Sync agent owns Sync and Tests/SyncTests.swift. UI agent owns UI and UITests.
+Agents do not commit, generate project files, or delegate further.
+
+Swift 5 language mode; macOS 14 / iOS 17 minimum. Foundation, SQLite3, CloudKit,
+SwiftUI and ServiceManagement. No remote service or task inbox dependency.
+Sources compiled together in Xcode; SPM module is ReadingCore for tests.
+
+## Shared data (Core/Models.swift)
+
+All types Codable/Equatable/Sendable unless noted; public initializers.
+ReadingState: unread, read, dismissed.
+ReadingEvent: id:String, url:String, kind: EventKind (occurrence, decision, undo,
+metadata), occurrenceID:String, occurredAt:Date, clock:Int64, deviceID:String,
+state:ReadingState?, targetEventID:String?, title:String?.
+LibraryItem: id exact URL, url, title:String?, domain:String, occurrenceID:String,
+latestDate:Date, state:ReadingState. displayTitle URL fallback.
+LibraryProjection.items(events:[ReadingEvent]) -> [LibraryItem], newest first.
+OpaqueIdentity.hash(String) -> SHA256 hex.
+
+Occurrence identity comes from an account-keyed HMAC of the outgoing Messages
+GUID. The event ID also incorporates the exact URL, so multiple links in one
+message remain separate. Identities survive a fresh installation under the same
+account. Local receipt fingerprints use a separate random salt and never sync.
+One exact URL is one item; no URL canonicalization. Latest occurrence ordered by date then ID.
+Decisions apply ONLY to their occurrence. Order concurrent decisions by Lamport
+clock, device ID, event ID, lexicographically largest wins. A causally later
+command advances beyond all observed clocks. Undo is an immutable tombstone for
+one exact decision, restoring the previous surviving decision. It never targets
+another device's unseen action. Arrival order is irrelevant. Metadata does not
+create occurrences or change state. Events are immutable and merged by ID;
+conflicting payload under same ID is an error, never silently overwritten.
+
+## Durable store (Core/LibraryStore.swift)
+
+LibraryStore is a synchronous final class with an internal recursive lock;
+methods serialize SQLite transactions. Init(url:URL, accountID:String).
+Read snapshot() throws -> StoreSnapshot.
+transaction<T>(_ body: (inout StoreSnapshot) throws -> T) throws -> T.
+merge(_ events:[ReadingEvent], enqueue:Bool) throws.
+decide(url:String, occurrenceID:String, state:ReadingState,
+ requestID:String = UUID().uuidString) throws -> ReadingEvent.
+undo(eventID:String, requestID:String = UUID().uuidString) throws -> ReadingEvent.
+StoreSnapshot: version:Int=1, accountID:String, deviceID:String, clock:Int64,
+events:[ReadingEvent], pendingEventIDs:Set<String>, cloudToken:Data?,
+local: [String:String]. `local` stores only source IDs, checkpoints, decoder
+receipts, and status, NEVER message bodies. All receipt/event/outbox/checkpoint
+updates must be in the same transaction. StoreSnapshot.insert(event,enqueue)
+throws validates event identity and merges idempotently, advancing clock.
+Store files are account-isolated. Demo account is never promoted to cloud.
+Incoming cloud page and token commit together. Outbox acknowledgment only after
+remote success; successful remote writes can safely replay after interruption.
+
+## Ingestion seam
+
+SourceMessage: local ID/GUID, date, direction, plain text, attributed body,
+optional rich-link payload; raw bodies are transient.
+MessagesSource protocol / SQLiteMessagesSource configured with explicit file URL
+and exact conversation ID; picker returns metadata only, never message bodies.
+CollectorPipeline(source,store) scans selected range, decodes, extracts,
+transactionally records receipts and derived occurrences/pending sync work.
+Pipeline never accesses real Messages in tests. Catch unknown encoding and retry.
+Prefer outbound self-texts as authoritative intent: received mirrors never create
+an occurrence. Never collapse two outbound GUIDs by text/time proximity.
+Full reconciliation of admitted date ranges (initial previous 14 days with fixed
+floor; older month imports extend floor) detects late rows/body changes regardless
+of checkpoint. Pending unknown formats retained/retried. No timestamp-only skip.
+Legacy typedstream parsing uses the pinned, bounded Madrid implementation;
+secure keyed Foundation and LinkPresentation decoding are separate paths.
+
+## Sync seam
+
+SyncCoordinator owns transport round trips, with mockable CloudTransport and real
+CloudKit private custom-zone transport. Account identity MUST be checked before
+and after asynchronous work; callbacks from a previous account cannot commit or
+acknowledge in another store. Sign-out pauses cloud; preserve offline cached data
+for last known account while never uploading it under a new identity. Network
+failure may use cached account; an explicit change must isolate/lock old data.
+No raw source fields in records. Schema: immutable ReadingEvent payload only.
+No last-writer-wins mutable link row. Real cloud path opt-in configured build;
+demo/default local path never initializes CKContainer or requires entitlements.
+Zone recreation and expired change tokens requeue all local events before retry.
+
+## UI / runtime seam (Runtime/LibraryModel.swift)
+
+@MainActor @Observable final class LibraryModel:
+items:[LibraryItem], collectionStatus:String, syncStatus:String,
+errorMessage:String?, undoEventID:String?, undoMessage:String?, isBusy:Bool,
+isDemo:Bool, conversations:[ConversationChoice], selectedConversationID:String?
+ConversationChoice Identifiable: id:String, title:String (metadata only).
+func refresh() async; func decide(_ item:LibraryItem, state:ReadingState) async;
+func undo() async; func clearUndo(); func importPreviousMonth() async;
+func collectNow() async; func loadConversations() async;
+func selectConversation(_ id:String) async; func enableBackground() async;
+func seedDemo() async; func simulateFailure() async.
+func open(_ item:LibraryItem) opens original URL without a decision.
+LibraryRootView(model:LibraryModel) is app root view. UI owns no persistence.
+Lead places LibraryModel in Runtime to avoid ownership collision.
+Mac runtime sends JSON command requests to one bundled helper over a mode-0600
+Unix socket inside mode-0700 Application Support directory. Helper holds flock
+for its lifetime; no UI/sync writer in Mac process. SMAppService agent supports
+window closed operation. Dev/demo can launch same embedded helper directly.
+Phone owns its local store and sync coordinator. UI refresh does not rewrite data.
+
+## Validation
+
+swift test --package-path apps/ReadingList --scratch-path /tmp/reading-tests
+uses pure/synthetic fixtures, no personal Messages, no real cloud.
+Lead generates Xcode project and builds LaterMac / LaterPhone, launches native
+Mac and iPhone simulator, runs XCUI tests/captures. Cloud membership, signing,
+Messages permissions and physical device validation are owner-only gates.

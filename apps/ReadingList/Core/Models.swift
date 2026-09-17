@@ -1,0 +1,99 @@
+import Foundation
+import CryptoKit
+
+public enum ReadingState: String, Codable, CaseIterable, Sendable { case unread, read, dismissed }
+public enum EventKind: String, Codable, Sendable { case occurrence, decision, undo, metadata }
+
+/// The only value permitted across the cloud boundary. Source bookkeeping is separate.
+public struct ReadingEvent: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var url: String
+    public var kind: EventKind
+    public var occurrenceID: String
+    public var occurredAt: Date
+    public var clock: Int64
+    public var deviceID: String
+    public var state: ReadingState?
+    public var targetEventID: String?
+    public var title: String?
+    public init(id: String, url: String, kind: EventKind, occurrenceID: String,
+                occurredAt: Date, clock: Int64 = 0, deviceID: String = "collector",
+                state: ReadingState? = nil, targetEventID: String? = nil, title: String? = nil) {
+        self.id = id; self.url = url; self.kind = kind; self.occurrenceID = occurrenceID
+        self.occurredAt = occurredAt; self.clock = clock; self.deviceID = deviceID
+        self.state = state; self.targetEventID = targetEventID; self.title = title
+    }
+    public func validate() throws {
+        guard let parsed = URL(string: url), ["http", "https"].contains(parsed.scheme?.lowercased() ?? ""),
+              parsed.host != nil, !id.isEmpty, !occurrenceID.isEmpty, !deviceID.isEmpty,
+              clock >= 0, occurredAt.timeIntervalSince1970.isFinite,
+              url.utf8.count <= 16_384, id.count <= 256, occurrenceID.count <= 256,
+              (title?.count ?? 0) <= 4096 else { throw LibraryError.invalidEvent }
+        switch kind {
+        case .decision: guard state != nil, targetEventID == nil else { throw LibraryError.invalidEvent }
+        case .undo: guard targetEventID != nil, state == nil else { throw LibraryError.invalidEvent }
+        case .metadata: guard title != nil, state == nil, targetEventID == nil else { throw LibraryError.invalidEvent }
+        case .occurrence: guard state == nil, targetEventID == nil else { throw LibraryError.invalidEvent }
+        }
+    }
+}
+
+public struct LibraryItem: Codable, Equatable, Sendable, Identifiable {
+    public var id: String { url }
+    public var url: String
+    public var title: String?
+    public var domain: String { URL(string: url)?.host ?? url }
+    public var occurrenceID: String
+    public var latestDate: Date
+    public var state: ReadingState
+    public var displayTitle: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? url }
+    public init(url: String, title: String? = nil, occurrenceID: String, latestDate: Date, state: ReadingState = .unread) {
+        self.url = url; self.title = title; self.occurrenceID = occurrenceID; self.latestDate = latestDate; self.state = state
+    }
+}
+
+public enum LibraryProjection {
+    public static func ordered(_ a: ReadingEvent, _ b: ReadingEvent) -> Bool {
+        if a.clock != b.clock { return a.clock < b.clock }
+        if a.deviceID != b.deviceID { return a.deviceID < b.deviceID }
+        return a.id < b.id
+    }
+    public static func items(events: [ReadingEvent]) -> [LibraryItem] {
+        Dictionary(grouping: events, by: \.url).compactMap { url, records -> LibraryItem? in
+            guard let latest = records.filter({ $0.kind == .occurrence }).max(by: {
+                $0.occurredAt == $1.occurredAt ? $0.occurrenceID < $1.occurrenceID : $0.occurredAt < $1.occurredAt
+            }) else { return nil }
+            let decisions = records.filter { $0.kind == .decision && $0.occurrenceID == latest.occurrenceID }
+            // A cancellation can arrive before its decision. Bind it to URL + occurrence + origin device.
+            let canceled = Set(records.filter { event in
+                event.kind == .undo && event.occurrenceID == latest.occurrenceID && decisions.contains {
+                    $0.id == event.targetEventID && $0.deviceID == event.deviceID
+                }
+            }.compactMap(\.targetEventID))
+            let decision = decisions.filter { !canceled.contains($0.id) }.max(by: ordered)
+            let title = records.filter { $0.title != nil && ($0.kind == .metadata || $0.kind == .occurrence) }.max(by: ordered)?.title
+            return LibraryItem(url: url, title: title, occurrenceID: latest.occurrenceID,
+                               latestDate: latest.occurredAt, state: decision?.state ?? .unread)
+        }.sorted { $0.latestDate == $1.latestDate ? $0.url < $1.url : $0.latestDate > $1.latestDate }
+    }
+}
+public enum OpaqueIdentity {
+    public static func hash(_ value: String) -> String {
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+}
+public enum LibraryError: Error, LocalizedError {
+    case invalidEvent, conflictingEvent, wrongAccount, missingOccurrence, staleAction, missingDecision, unsupportedVersion, storage(String)
+    public var errorDescription: String? {
+        switch self {
+        case .invalidEvent: return "A reading record was invalid. Saved links are unchanged."
+        case .conflictingEvent: return "Conflicting record identity. Sync paused to protect saved links."
+        case .wrongAccount: return "This library belongs to a different account."
+        case .missingOccurrence: return "This self-text is no longer available. Refresh the library."
+        case .staleAction: return "A newer self-text arrived. Review the updated link before deciding."
+        case .missingDecision: return "This action is no longer available to undo."
+        case .unsupportedVersion: return "This library needs a newer app version."
+        case .storage: return "The library could not be saved. Check available disk space and retry."
+        }
+    }
+}

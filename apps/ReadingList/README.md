@@ -1,0 +1,93 @@
+# Later — native self-text reading library
+
+A native SwiftUI Library for Mac and iPhone. Open visits the original website and
+keeps a link unread. Mark read and Dismiss move it to searchable History; Restore
+and immediate Undo recover it. A later self-text resurfaces the exact URL.
+
+**Runnable local build; live Messages and private CloudKit are not yet verified.**
+Use synthetic demo data until you perform the owner setup and live checks.
+
+## Build and launch
+
+The verified local Mac build is installed at
+`~/Applications/LaterMac.app` with ad-hoc signing. Launch its synthetic library:
+`open ~/Applications/LaterMac.app --args --demo`.
+The final phone build is also installed on the iPhone 18 Pro simulator.
+These are local validation installations, with no cloud provisioning.
+
+Xcode 27 was used for verification. Deployment targets are macOS 14 and iOS 17.
+The checked-in project requires no third-party project generator or dependency
+installation. Use full Xcode, not Command Line Tools, in `DEVELOPER_DIR`.
+
+From this repository:
+
+```sh
+apps/ReadingList/scripts/build.sh test
+apps/ReadingList/scripts/build.sh mac
+open /tmp/reading-build/Build/Products/Debug/LaterMac.app --args --demo
+apps/ReadingList/scripts/build.sh phone
+```
+
+For iPhone simulator, open `apps/ReadingList/ReadingList.xcodeproj`, choose
+**LaterPhone** and an installed iPhone simulator. Add `--demo` under Scheme > Run >
+Arguments. Run. To install the command-line build into a booted simulator:
+
+```sh
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun simctl install booted /tmp/reading-phone-build/Build/Products/Debug-iphonesimulator/LaterPhone.app
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun simctl launch booted com.sethkvam.Later.phone --demo
+```
+
+Without `--demo`, Debug opens an empty local library. It never starts CloudKit.
+Mac stores live under `~/Library/Application Support/LaterLocal`, `LaterDemo`,
+or `LaterCloud/accounts`, according to build/mode. Mac source access happens only after the owner's explicit setup actions. Demo
+stores are separate and never promoted to cloud. Normal demo relaunch preserves
+reading decisions. `--ui-testing` uses an isolated disposable store; optional
+`--empty-demo` / `--failure-demo` exercise those screens. A `--root PATH` override
+is intended for isolated local fixtures.
+
+After adding files, run `python3 apps/ReadingList/generate-project.py`. Only the
+listed native directories enter targets; `prototype/` remains reference-only.
+
+## Ownership and data
+
+- `Core/`: exact URL identity, deterministic event projection, SQLite transaction
+  envelope, durable outbox. Mac and iPhone share these rules.
+- `Ingestion/`: read-only selected Messages adapter and native archive decoding.
+  Synthetic fixtures cover compatibility; unknown private formats retry visibly.
+- `Sync/`: real private CloudKit transport and the same fixture-tested coordinator.
+  Immutable derived events prevent delayed actions clearing unseen occurrences.
+- `Collector/` and `Runtime/`: one Mac writer, same-user local socket, background
+  registration, independent collection/sync status, optional title enrichment.
+- `UI/`: native sidebar/list/detail on Mac and list/detail sheet on iPhone.
+
+Each source scan fully reconciles the admitted interval, initially two weeks.
+Import previous month extends its floor one calendar month per action. Outgoing
+GUIDs represent intent; received mirrors never create occurrences. A received-only
+copy waits for its outgoing source. No message bodies are stored or logged.
+
+SQLite WAL/FULL transactions save source receipts, derived data, pending sync and
+checkpoints together. Account files and pending queues remain isolated. Explicit
+sign-out keeps the last library read-only; transient offline access permits local
+decisions. A new account needs a fresh explicit source selection. Metadata never
+changes a reading decision.
+
+The bundled Mac collector keeps running when its window closes. Enable its
+SMAppService background item for login/restart recovery after owner installation.
+Phone sync runs on launch and approximately every minute while foreground;
+collection checks approximately every five awake minutes and after Mac wake.
+These are separate timing promises. There is no push-delivery deadline.
+
+## Validation and operation
+
+- [Evidence and limitations](docs/VALIDATION.md)
+- [Owner signing, permissions, CloudKit and device setup](docs/OWNER-SETUP.md)
+- [Shared contracts](docs/CONTRACT.md)
+- [Occurrence/conflict and recovery ADR](../../docs/adr/0005-occurrence-events-and-single-writer-reading.md)
+- [Selected reference prototype](prototype/README.md)
+
+For a real collector-process smoke test using only a disposable synthetic store:
+`python3 apps/ReadingList/scripts/collector-smoke.py`. It checks socket permissions,
+account binding, single-writer exclusion, crash/restart replay, Undo, and failures.
+
+No membership was purchased, no personal Messages database was inspected, and no
+push, publication, TestFlight submission, or App Store submission occurred.

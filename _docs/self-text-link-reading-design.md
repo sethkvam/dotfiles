@@ -181,9 +181,10 @@ deleted or reset.
   never instantiate CloudKit.
 - Local Debug and demo stores are separate from cloud account stores and never
   automatically promoted. Cloud configuration is explicit after paid signing.
-- Foundation decodes synthetic plain, keyed attributed, legacy typedstream, and
-  rich-link metadata fixtures. Unknown private Messages formats remain visible
-  retries. Live source compatibility requires the owner's first import.
+- Foundation and the pinned bounded Madrid parser decode synthetic plain, keyed
+  attributed, legacy typedstream, and rich-link metadata fixtures. Unknown private
+  Messages formats remain visible retries. Live source compatibility requires
+  the owner's first import.
 
 Builds, native screenshots, test results, remaining signing/device steps, and
 known limits are in `apps/ReadingList/docs/VALIDATION.md` and `OWNER-SETUP.md`.

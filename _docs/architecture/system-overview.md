@@ -284,6 +284,22 @@ flowchart TD
     _docs_setup_md -->|manual initialization| _scripts_local_config_py
     _scripts_local_config_py -->|copy or preserve content| home_local_config
 
+    %% source[apps_ReadingList_generate_project_py]: apps/ReadingList/generate-project.py
+    %% source[apps_ReadingList_scripts_build_sh]: apps/ReadingList/scripts/build.sh
+    %% source[apps_ReadingList_Config_collector_plist]: apps/ReadingList/Config/com.sethkvam.Later.collector.plist
+    %% source[apps_ReadingList_Config_Cloud_entitlements]: apps/ReadingList/Config/Cloud.entitlements
+    %% source[apps_ReadingList_docs_OWNER_SETUP_md]: apps/ReadingList/docs/OWNER-SETUP.md
+    apps_ReadingList_generate_project_py["ReadingList native source + project generator"] -->|manual generation| readingXcode["Xcode native build"]
+    apps_ReadingList_scripts_build_sh["ReadingList build and fixture checks"] -->|local validation| readingXcode
+    apps_ReadingList_Config_collector_plist["Bundled collector LaunchAgent"] -->|owner registers| readingMac["Later Mac app + one collector writer"]
+    readingXcode -->|local installation| readingMac
+    readingXcode -->|simulator or owner device install| readingPhone["Later iPhone app"]
+    apps_ReadingList_Config_Cloud_entitlements["Private CloudKit entitlements"] -->|signed Cloud configuration| readingXcode
+    apps_ReadingList_docs_OWNER_SETUP_md["Reading setup runbook"] -->|owner permission and exact selection; live unverified| readingMessages["Selected Mac self-conversation"]
+    readingMac -->|read-only OS-dependent adapter| readingMessages
+    readingMac -->|derived events; live unverified| readingPrivateCloud["Owner private CloudKit database"]
+    readingPhone -->|derived events; live unverified| readingPrivateCloud
+
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class _docs_setup_md,_scripts_local_config_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,imessageTodoRuntime,issueWorkbenchRuntime,issueWorkbenchHandoff,issueWorkbenchWebRuntime,issueWorkbenchWebHandoff manual;
 ```
@@ -304,6 +320,7 @@ flowchart TD
 | Todo shortlist | `STOWED/agents/.local/bin/todo-shortlist`, `STOWED/agents/.local/share/imessage-todo/shortlist.py`, `_scripts/test-todo-shortlist.py` | Manual read-only review of active local items or legacy open todo issues. Only fetched canonical public X text goes to a tool-free model API request; local receipts store UUIDs or legacy issue IDs and dates. Live model quality remains unverified. |
 | Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
 | Issue workbench web review | `STOWED/agents/.local/bin/issue-workbench-web`, `STOWED/agents/.local/share/issue-workbench-web/**`, `_scripts/test-issue-workbench-web.py` | Stow exposes a loopback-only reviewer backed by disposable private SQLite state. An opt-in confirmed handoff creates only an isolated worktree and prompt packet for a separate operator-controlled Codex task. |
+| Native reading library | `apps/ReadingList/**`, `docs/adr/0005-occurrence-events-and-single-writer-reading.md` | Native Mac/iPhone app and bundled one-writer collector have synthetic/native validation. Debug demo stays local. Signed private cloud, background registration, Messages permission, and physical iPhone proof remain owner checks. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | Setup and local ownership | `_docs/setup.md`, `_scripts/local-config.py`, `_templates/**`, package ignore files | One manual macOS setup path covers runtime restoration, Stow, tracked settings, and untracked local overrides. Initial copies and migration are fixture-tested; a full fresh macOS installation remains unverified. |
 

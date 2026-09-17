@@ -1,0 +1,246 @@
+import SwiftUI
+import Observation
+
+/// Native Library presentation for both LaterMac and LaterPhone.
+/// LibraryModel sends commands to the platform's single store/sync owner.
+struct LibraryRootView: View {
+    @Bindable private var model: LibraryModel
+    @State private var tab: LibraryTab = .unread
+    @State private var query = ""
+    @State private var selectedID: String?
+    @State private var showingSetup = false
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var showingImportConfirmation = false
+
+    init(model: LibraryModel) { _model = Bindable(model) }
+
+    private var filteredItems: [LibraryItem] {
+        let wanted: Set<ReadingState> = tab == .unread ? [.unread] : [.read, .dismissed]
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return model.items.filter { item in
+            wanted.contains(item.state) && (needle.isEmpty ||
+                item.displayTitle.lowercased().contains(needle) ||
+                item.url.lowercased().contains(needle) ||
+                item.domain.lowercased().contains(needle))
+        }
+    }
+
+    public var body: some View {
+        Group {
+#if os(macOS)
+            macLayout
+#else
+            phoneLayout
+#endif
+        }
+        .task { await model.refresh() }
+        .sheet(isPresented: $showingSetup) { setupSheet }
+        .alert("Import previous month?", isPresented: $showingImportConfirmation) {
+            Button("Import") { Task { await model.importPreviousMonth() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text("Older links keep their original dates and decisions.") }
+        .safeAreaInset(edge: .bottom) { undoBar }
+    }
+
+    #if os(macOS)
+    private var macLayout: some View {
+        NavigationSplitView {
+            List(selection: $tab) {
+                Label("Unread", systemImage: "tray.full").tag(LibraryTab.unread)
+                    .accessibilityIdentifier("nav-unread")
+                Label("History", systemImage: "clock.arrow.circlepath").tag(LibraryTab.history)
+                    .accessibilityIdentifier("nav-history")
+            }
+            .navigationTitle("Library")
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 230)
+            .safeAreaInset(edge: .bottom) { sidebarStatus }
+        } content: {
+            itemList
+                .frame(minWidth: 320)
+                .navigationSplitViewColumnWidth(min: 320, ideal: 370, max: 480)
+                .navigationTitle(tab.title)
+                .searchable(text: $query, placement: .sidebar, prompt: "Search title, URL, or domain")
+        } detail: {
+            if let item = selectedItem {
+                detail(item)
+                    .id(item.url + "\u{0}" + item.occurrenceID)
+            } else {
+                ContentUnavailableView("Select a link", systemImage: "book.closed", description: Text("Choose an item to see its details."))
+            }
+        }
+        .navigationSplitViewStyle(.balanced)
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                Menu {
+                    setupActions
+                } label: { Label("Library actions", systemImage: "ellipsis.circle") }
+            }
+        }
+        .task { selectedID = selectedID ?? filteredItems.first?.id }
+        .onChange(of: filteredItems.map(\.id)) { _, ids in
+            if selectedID == nil || !ids.contains(selectedID!) { self.selectedID = ids.first }
+        }
+    }
+
+    #endif
+    private var phoneLayout: some View {
+#if os(iOS)
+        NavigationStack {
+            VStack(spacing: 0) {
+                phoneStatus
+                itemList
+            }
+                .navigationTitle("Library")
+                .searchable(text: $query, prompt: "Search links")
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { tabPicker }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            setupActions
+                        } label: { Image(systemName: "ellipsis.circle") }
+                            .accessibilityLabel("Library actions")
+                    }
+                }
+                .sheet(item: selectedBinding) { item in detail(item).presentationDetents([.medium, .large]) }
+        }
+#else
+        EmptyView()
+#endif
+    }
+
+    private var itemList: some View {
+        Group {
+            if filteredItems.isEmpty {
+                ContentUnavailableView(query.isEmpty ? tab.emptyTitle : "No matching links", systemImage: query.isEmpty ? (tab == .unread ? "tray" : "clock.arrow.circlepath") : "magnifyingglass", description: Text(query.isEmpty ? tab.emptyMessage : "Try a different title, URL, or domain."))
+                    .accessibilityIdentifier("empty-state")
+            } else {
+                List(selection: $selectedID) {
+                    ForEach(filteredItems) { item in
+                        LibraryRow(item: item, tab: tab, isSelected: selectedID == item.id) { select(item) }
+                            .tag(item.id)
+                            .accessibilityIdentifier("library-row-\(item.id)")
+                    }
+                }
+                .listStyle(.plain)
+            }
+        }
+        .refreshable { await model.refresh() }
+    }
+
+    private func detail(_ item: LibraryItem) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(item.displayTitle).font(.largeTitle.bold()).textSelection(.enabled)
+                        Text(item.domain).font(.headline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if item.state != .unread { Button { act(item, .unread) } label: { Label("Restore", systemImage: "arrow.uturn.backward") }.buttonStyle(.bordered).accessibilityIdentifier("restore-button") }
+#if os(iOS)
+                    Button { selectedID = nil } label: { Image(systemName: "xmark.circle.fill").font(.title2) }.buttonStyle(.plain).accessibilityLabel("Close")
+#endif
+                }
+                Text(item.url).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
+                Label(item.latestDate.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar").font(.subheadline).foregroundStyle(.secondary)
+                decisionActions(item)
+                if let error = model.errorMessage { statusCard(title: "Needs attention", message: error, color: .red) }
+                Spacer(minLength: 30)
+            }.padding(28).frame(maxWidth: 760, alignment: .leading)
+        }
+        .navigationTitle("Details")
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+#endif
+    }
+
+    private var selectedItem: LibraryItem? { model.items.first { $0.id == selectedID } }
+    private var selectedBinding: Binding<LibraryItem?> { Binding(get: { selectedItem }, set: { selectedID = $0?.id }) }
+    private func select(_ item: LibraryItem) { selectedID = item.id }
+    private func act(_ item: LibraryItem, _ state: ReadingState) {
+        Task {
+            await model.decide(item, state: state)
+#if os(iOS)
+            if model.errorMessage == nil { selectedID = nil }
+#endif
+        }
+    }
+
+    private var tabPicker: some View { Picker("View", selection: $tab) { ForEach(LibraryTab.allCases) { Text($0.title).tag($0) } }.pickerStyle(.menu).accessibilityIdentifier("tab-picker") }
+    private var phoneStatus: some View {
+#if os(iOS)
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) { Image(systemName: "arrow.triangle.2.circlepath"); Text(model.syncStatus).fontWeight(.medium) }
+            Text(model.collectionStatus).font(.caption).foregroundStyle(.secondary)
+            if model.isDemo { Text("Demo data · no personal Messages or cloud access").font(.caption2).foregroundStyle(.secondary) }
+            if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("error-status") }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 10).background(.thinMaterial)
+#else
+        EmptyView()
+#endif
+    }
+    @ViewBuilder private var setupActions: some View {
+        Button("Set up collection", systemImage: "person.crop.circle.badge.plus") { showingSetup = true }
+#if os(macOS)
+        Button("Import previous month", systemImage: "calendar.badge.plus") { showingImportConfirmation = true }.accessibilityIdentifier("import-previous-month")
+        Button("Collect now", systemImage: "arrow.clockwise") { Task { await model.collectNow() } }.accessibilityIdentifier("collect-now")
+#endif
+    }
+    @ViewBuilder private func decisionActions(_ item: LibraryItem) -> some View {
+        VStack(spacing: 10) {
+            Button { model.open(item) } label: { Label("Open", systemImage: "safari").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.borderedProminent).tint(Color("ReadingAccent")).foregroundStyle(colorScheme == .dark ? Color.black : Color.white).accessibilityIdentifier("open-button").keyboardShortcut("o", modifiers: .command).disabled(model.isBusy)
+            if item.state == .unread {
+                Button { act(item, .read) } label: { Label("Mark read", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.bordered).accessibilityIdentifier("mark-read-button").keyboardShortcut("r", modifiers: [.command, .shift]).disabled(model.isBusy || !model.canMutate)
+                Button { act(item, .dismissed) } label: { Label("Dismiss", systemImage: "minus.circle").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.bordered).accessibilityIdentifier("dismiss-button").keyboardShortcut("d", modifiers: [.command, .shift]).disabled(model.isBusy || !model.canMutate)
+            }
+        }
+    }
+    private var sidebarStatus: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            statusLine
+            if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("error-status") }
+        }.padding(12)
+    }
+    private var statusLine: some View { VStack(alignment: .leading, spacing: 3) { Text(model.collectionStatus).font(.caption).fontWeight(.medium); Text(model.syncStatus).font(.caption2).foregroundStyle(.secondary) }.frame(maxWidth: .infinity, alignment: .leading) }
+    private var undoBar: some View {
+        Group { if model.undoEventID != nil { HStack { Text(model.undoMessage ?? "Action completed").font(.subheadline); Spacer(); Button("Undo") { Task { await model.undo() } }.buttonStyle(.bordered).accessibilityIdentifier("undo-button"); Button { model.clearUndo() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss undo") }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 12).shadow(radius: 6, y: 2) } }
+    }
+    private var setupSheet: some View {
+        NavigationStack { Form {
+            Section {
+#if os(macOS)
+                Text("This Mac collects links only from the conversation you select. Grant the installed collector Full Disk Access in System Settings, then load conversations and choose your self-conversation. Message bodies stay local and are never saved in this library.").foregroundStyle(.secondary)
+#else
+                Text("The owning Mac reads Messages locally. This phone can read and decide on links, but does not access Messages.").foregroundStyle(.secondary)
+#endif
+            }
+#if os(macOS)
+            Section("Conversation") {
+                if model.conversations.isEmpty { Text("Load conversations to choose one.").foregroundStyle(.secondary) }
+                ForEach(model.conversations) { choice in Button { Task { await model.selectConversation(choice.id); showingSetup = false } } label: { HStack { Text(choice.title); Spacer(); if choice.id == model.selectedConversationID { Image(systemName: "checkmark").foregroundStyle(.green) } } }.accessibilityIdentifier("conversation-\(choice.id)") }
+            }
+#endif
+            Section {
+#if os(macOS)
+                Button("Load conversations") { Task { await model.loadConversations() } }.accessibilityIdentifier("load-conversations")
+                Button("Enable background collection") { Task { await model.enableBackground(); showingSetup = false } }.accessibilityIdentifier("enable-background")
+#else
+                Text("Collection setup is completed on the owning Mac.").foregroundStyle(.secondary)
+#endif
+            }
+        }.navigationTitle("Collection setup").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { showingSetup = false } } } }
+    }
+    private func statusCard(title: String, message: String, color: Color) -> some View { Label { VStack(alignment: .leading) { Text(title).fontWeight(.semibold); Text(message).font(.footnote) } } icon: { Image(systemName: "exclamationmark.triangle.fill") }.foregroundStyle(color).padding().frame(maxWidth: .infinity, alignment: .leading).background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)) }
+}
+
+private enum LibraryTab: String, CaseIterable, Identifiable { case unread, history; var id: String { rawValue }; var title: String { rawValue.capitalized }; var emptyTitle: String { self == .unread ? "All caught up" : "No history yet" }; var emptyMessage: String { self == .unread ? "New links from your selected conversation will appear here." : "Read and dismissed links stay here so they can be found again." } }
+
+private struct LibraryRow: View {
+    let item: LibraryItem; let tab: LibraryTab; let isSelected: Bool; let action: () -> Void
+    var body: some View { Button(action: action) { HStack(spacing: 14) { Image(systemName: tab == .unread ? "book.closed" : (item.state == .read ? "checkmark.circle" : "minus.circle")).font(.title3).foregroundStyle(tab == .unread ? Color("ReadingAccent") : Color.secondary).frame(width: 28); VStack(alignment: .leading, spacing: 4) { Text(item.displayTitle).font(.headline).lineLimit(2); Text("\(item.domain) · \(item.latestDate.formatted(date: .abbreviated, time: .shortened))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }.contentShape(Rectangle()).padding(.vertical, 9).frame(minHeight: 64) }.buttonStyle(RowPressStyle(selected: isSelected)).accessibilityLabel("\(item.displayTitle), \(item.domain)") }
+}
+
+private struct RowPressStyle: ButtonStyle {
+    let selected: Bool
+    func makeBody(configuration: Configuration) -> some View { configuration.label.background(RoundedRectangle(cornerRadius: 10).fill(selected ? Color.green.opacity(0.14) : (configuration.isPressed ? Color.primary.opacity(0.08) : .clear))).scaleEffect(configuration.isPressed ? 0.985 : 1).animation(nil, value: configuration.isPressed) }
+}
