@@ -89,6 +89,36 @@ _Avoid_: Submitted item
 A candidate whose exact source receipt suppresses recapture. Exact URL matches are
 reviewable duplicate warnings and require explicit override to create another item.
 
+## Link reading
+
+**Reading source conversation**:
+The self-conversation explicitly selected by the owner for automatic collection of web links into their private reading list.
+
+**Reading link**:
+A web link collected from the reading source conversation for later reading. Collection does not make it an approved task.
+_Avoid_: Captured item, todo item
+
+**Reading list**:
+The owner's collection of reading links, with one entry per exact URL, one unread list for review, and separate read and dismissed states.
+
+**Unread link**:
+A reading link awaiting the owner's decision to read or dismiss it.
+
+**Read link**:
+A reading link the owner has explicitly marked as read. Opening the original website alone does not mark the link as read.
+
+**Dismissed reading link**:
+A reading link the owner has chosen to remove from the unread list without marking it as read.
+
+**Resent reading link**:
+An existing reading link received in a later self-text, returning it to unread at the top of the list. Processing the same original message again does not count as a resend.
+
+**Reading occurrence**:
+A particular self-text containing a reading link. A read or dismiss decision applies to the occurrence the owner saw and does not clear an unseen later occurrence of that link.
+
+**Reading history**:
+Read and dismissed reading links retained for search and recovery. Returning a link from reading history to unread restores it to the reading list without requiring another self-text.
+
 ## Todo prioritization
 
 **Todo item**:
