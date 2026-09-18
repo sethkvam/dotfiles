@@ -1,5 +1,35 @@
 # Native delivery evidence — 2026-09-17
 
+## Follow-up: blank sidebar and missing status (September 18)
+
+The owner's rendered window showed an entirely blank sidebar while native
+accessibility still exposed Unread, History and the saved collection status.
+Thus accessibility existence alone did not establish visual correctness.
+Collection status now occupies a window-wide footer outside the sidebar's
+List. The footer remains available when the sidebar is collapsed, and its
+long messages wrap across the window instead of the narrow navigation column.
+
+A new native test fails against the old layout when the sidebar is hidden.
+The final regression checks status bounds inside the window, plus the existing
+Collect now / confirmed Import flow. Mac test launches explicitly reopen a
+window if macOS restores a closed-window state. Static text clickability is
+not used as a visibility assertion; rendered output is inspected separately.
+Direct native inspection confirmed both Unread/History and the footer render,
+with sidebar shown and hidden, using an empty synthetic library.
+[Synthetic native footer](evidence/mac-status-footer.png).
+Both native targets build; no persistence or ingestion behavior changed.
+The installed owner's window was reopened and visually verified: navigation
+and the full saved status are rendered. The new hidden-sidebar regression
+passes in 9.409s (`/tmp/reading-footer-results.xcresult`). The additional
+collection-command automation did not pass in that run: its native menu item
+could not be found after opening the menu. This is not recorded as a passing
+command-flow run; previous command-flow results above remain historical.
+
+The live import remains unresolved: the owner's saved diagnostic reports no
+messages in the selected range, while the owner confirms recent links exist in
+Messages on this Mac. This UI repair does not establish the source-selection
+cause. No personal Messages database was inspected by the agent.
+
 ## Follow-up: collection appeared to do nothing
 
 Owner reported “Collected” with an empty library after selecting a conversation

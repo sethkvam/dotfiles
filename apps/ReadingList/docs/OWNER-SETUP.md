@@ -4,7 +4,7 @@ This is the operator guide for installing the private reading library. It record
 
 ## If Collect now leaves the library empty
 
-1. Choose **⋯ → Collect now** and read the bottom-left status.
+1. Choose **⋯ → Collect now** and read the status footer across the bottom of the window.
 2. **No messages:** verify the selected conversation matches the exact phone
    number or email you use in Messages. Import previous month only when the
    links are older than the displayed range.

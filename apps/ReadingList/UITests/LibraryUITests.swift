@@ -2,13 +2,28 @@ import XCTest
 
 final class LibraryUITests: XCTestCase {
 #if os(macOS)
+    func testCollectionStatusSurvivesHiddenSidebar() {
+        let app = launch(["--empty-demo", "--failure-demo"])
+        let window = app.windows.firstMatch
+        let show = window.buttons["Show Sidebar"]
+        if show.waitForExistence(timeout: 2) { show.click() }
+        let toggle = window.buttons["Hide Sidebar"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8), app.debugDescription)
+        toggle.click()
+        let status = window.staticTexts["collection-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(status.frame.height, 0)
+        XCTAssertTrue(window.frame.contains(status.frame), "The status must stay inside the visible window")
+        capture(app, "Collection status with hidden sidebar")
+    }
     func testCollectionCommandsShowAnOutcome() {
         let app = launch(["--empty-demo"])
-        let menu = app.menuButtons["ellipsis.circle"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        let window = app.windows.firstMatch
+        let menu = window.menuButtons["ellipsis.circle"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 8), app.debugDescription)
         menu.click()
         app.menuItems["Collect now"].click()
-        let status = app.staticTexts["collection-status"]
+        let status = window.staticTexts["collection-status"]
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertTrue(status.value as? String == "Synthetic library · collection is off")
         menu.click()
@@ -17,13 +32,16 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(confirmation.buttons["Import"].waitForExistence(timeout: 3))
         confirmation.buttons["Import"].click()
         XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(status.isHittable)
+        // Static text can be non-hittable while visibly rendered on macOS.
+        // Check its window bounds; rendered evidence is inspected separately.
+        XCTAssertGreaterThan(status.frame.height, 0)
+        XCTAssertTrue(window.frame.contains(status.frame))
         capture(app, "Collection result stays visible")
     }
     func testLargeConversationPickerStaysBoundedAndSelectable() {
         let app = launch()
         let menu = app.menuButtons["ellipsis.circle"]
-        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        XCTAssertTrue(menu.waitForExistence(timeout: 8), app.debugDescription)
         menu.click()
         app.menuItems["Set up collection"].click()
         app.buttons["load-conversations"].click()
@@ -51,6 +69,14 @@ final class LibraryUITests: XCTestCase {
         app.launchArguments += ["--root", "/tmp/Later-UI-\(UUID().uuidString)"]
 #endif
         app.launch()
+#if os(macOS)
+        app.activate()
+        // macOS can restore the previous test's closed-window state.
+        if !app.windows.firstMatch.waitForExistence(timeout: 8) {
+            app.typeKey("n", modifierFlags: .command)
+        }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+#endif
         return app
     }
     private func firstRow(_ app: XCUIApplication) -> XCUIElement {

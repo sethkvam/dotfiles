@@ -29,6 +29,13 @@ struct LibraryRootView: View {
         Group {
 #if os(macOS)
             macLayout
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    VStack(spacing: 0) {
+                        Divider()
+                        CollectionStatusFooter(collection: model.collectionStatus, sync: model.syncStatus,
+                            activity: model.collectionActivity, error: model.errorMessage)
+                    }
+                }
 #else
             phoneLayout
 #endif
@@ -53,7 +60,6 @@ struct LibraryRootView: View {
             }
             .navigationTitle("Library")
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 230)
-            .safeAreaInset(edge: .bottom) { sidebarStatus }
         } content: {
             itemList
                 .frame(minWidth: 320)
@@ -195,16 +201,6 @@ struct LibraryRootView: View {
             }
         }
     }
-    private var sidebarStatus: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let activity = model.collectionActivity {
-                ProgressView(activity).controlSize(.small).font(.caption)
-            }
-            statusLine
-            if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("error-status") }
-        }.padding(12)
-    }
-    private var statusLine: some View { VStack(alignment: .leading, spacing: 3) { Text(model.collectionStatus).font(.caption).fontWeight(.medium).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).accessibilityIdentifier("collection-status"); Text(model.syncStatus).font(.caption2).foregroundStyle(.secondary) }.frame(maxWidth: .infinity, alignment: .leading) }
     private var undoBar: some View {
         Group { if model.undoEventID != nil { HStack { Text(model.undoMessage ?? "Action completed").font(.subheadline); Spacer(); Button("Undo") { Task { await model.undo() } }.buttonStyle(.bordered).accessibilityIdentifier("undo-button"); Button { model.clearUndo() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss undo") }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 12).shadow(radius: 6, y: 2) } }
     }
@@ -240,6 +236,37 @@ private struct RowPressStyle: ButtonStyle {
 }
 
 #if os(macOS)
+/// Keep status outside NavigationSplitView: sidebar collapse and sidebar List
+/// layout must not hide collection results or errors.
+private struct CollectionStatusFooter: View {
+    let collection: String
+    let sync: String
+    let activity: String?
+    let error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            if let activity {
+                ProgressView(activity).controlSize(.small).font(.callout)
+            }
+            Text(collection).font(.callout).fontWeight(.medium)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled).accessibilityIdentifier("collection-status")
+            Text(sync).font(.caption).foregroundStyle(.secondary)
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.callout).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("error-status")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16).padding(.vertical, 10)
+        .background(.bar)
+    }
+}
+
 /// Keep controls outside the scrolling region so large address books cannot
 /// determine the sheet's height or hide its dismissal and search controls.
 private struct CollectionSetupView: View {
