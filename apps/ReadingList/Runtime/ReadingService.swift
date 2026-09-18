@@ -10,10 +10,15 @@ actor ReadingService {
     private var sync: SyncCoordinator?
     private var canMutate = true
     private var accountStatus: String?
-    private var working = false
     private var enrichmentRunning = false
     private var lastSyncAttempt = Date.distantPast
-    init(options: LaunchOptions) { self.options = options }
+    private let sourceDatabaseURL: URL?
+    private let enrichMetadata: Bool
+    init(options: LaunchOptions, sourceDatabaseURL: URL? = nil, enrichMetadata: Bool = true) {
+        self.options = options
+        self.sourceDatabaseURL = sourceDatabaseURL
+        self.enrichMetadata = enrichMetadata
+    }
 
     private func prepare() async throws {
         if let container = options.cloudContainer {
@@ -65,9 +70,9 @@ actor ReadingService {
                     guard try SQLiteMessagesSource.conversations(databaseURL: messagesURL).contains(where: { $0.id == id }) else { throw LibraryError.invalidEvent }
                 }
                 try store.transaction { $0.local["selectedConversation"] = id }
-                await collect(previousMonth: false)
-            case "collect": await collect(previousMonth: false)
-            case "import": await collect(previousMonth: true)
+                try collect(previousMonth: false)
+            case "collect": try collect(previousMonth: false)
+            case "import": try collect(previousMonth: true)
 #endif
             case "snapshot":
                 if Date().timeIntervalSince(lastSyncAttempt) >= 60 { Task { await self.synchronize() } }
@@ -80,34 +85,40 @@ actor ReadingService {
         } catch {
             var reply = store.flatMap { try? makeReply($0) } ?? ServiceReply()
             // Source adapters may include OS path diagnostics; expose bounded safe descriptions.
-            reply.error = (error as? LibraryError)?.localizedDescription ?? "The operation failed. Saved links are safe. Check collection permissions or retry."
+            reply.error = Self.safeDescription(error)
             return reply
         }
     }
 #if os(macOS)
-    private var messagesURL: URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Messages/chat.db") }
-    private func collect(previousMonth: Bool) async {
-        guard !working, let store, canMutate else { return }
+    private var messagesURL: URL { sourceDatabaseURL ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Messages/chat.db") }
+    private func collect(previousMonth: Bool) throws {
+        guard let store, canMutate else { throw LibraryError.wrongAccount }
         if options.demo {
-            if !options.failure { try? store.transaction { $0.local["collection.status"] = "Synthetic library · collection is off" } }
+            if !options.failure { try store.transaction { $0.local["collection.status"] = "Synthetic library · collection is off" } }
             return
         }
-        guard let id = try? store.snapshot().local["selectedConversation"] else { return }
-        working = true; defer { working = false }
         do {
+            guard let id = try store.snapshot().local["selectedConversation"] else {
+                throw MessagesSourceError.invalidConversation
+            }
             let source = SQLiteMessagesSource(databaseURL: messagesURL, conversationID: id)
             let pipeline = CollectorPipeline(source: source, store: store)
-            let report = try previousMonth ? pipeline.importPreviousMonth() : pipeline.collect()
-            try store.transaction {
-                $0.local["collection.status"] = report.pendingDecodes == 0 ? "Collected \(Date().formatted(date: .omitted, time: .shortened))" : "Collected · \(report.pendingDecodes) messages awaiting decoding"
-                $0.local["collection.lastSuccess"] = String(Date().timeIntervalSince1970)
-            }
+            _ = try previousMonth ? pipeline.importPreviousMonth() : pipeline.collect()
             Task { await self.enrichTitles() }
         } catch {
-            try? store.transaction { $0.local["collection.status"] = "Collection failed · check Messages permission and selected conversation" }
+            let detail = Self.safeDescription(error)
+            try? store.transaction { $0.local["collection.status"] = "Collection failed · " + detail }
+            throw error
         }
     }
 #endif
+    private static func safeDescription(_ error: Error) -> String {
+#if os(macOS)
+        if let error = error as? MessagesSourceError { return error.localizedDescription }
+#endif
+        if let error = error as? LibraryError { return error.localizedDescription }
+        return "The operation failed. Saved links are safe. Check collection permissions or retry."
+    }
     private func makeReply(_ store: LibraryStore) throws -> ServiceReply {
         let snapshot = try store.snapshot()
         let cloudStatus = try? SyncStatus.read(from: store)
@@ -129,7 +140,9 @@ actor ReadingService {
     func tick() async {
         do { try await prepare() } catch { return }
 #if os(macOS)
-        await collect(previousMonth: false)
+        if options.demo || (try? store?.snapshot().local["selectedConversation"]) != nil {
+            try? collect(previousMonth: false)
+        }
 #endif
         await synchronize()
     }
@@ -138,7 +151,7 @@ actor ReadingService {
         if let sync { _ = await sync.run() }
     }
     private func enrichTitles() async {
-        guard !enrichmentRunning, !options.demo, let capturedStore = store, canMutate else { return }
+        guard enrichMetadata, !enrichmentRunning, !options.demo, let capturedStore = store, canMutate else { return }
         enrichmentRunning = true; defer { enrichmentRunning = false }
         let snapshot = try? capturedStore.snapshot()
         let items = LibraryProjection.items(events: snapshot?.events ?? []).filter {

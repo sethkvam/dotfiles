@@ -15,6 +15,7 @@ import UIKit
     var undoEventID: String?
     var undoMessage: String?
     var isBusy = false
+    var collectionActivity: String?
     var isDemo: Bool { options.demo }
     var conversations: [ConversationChoice] = []
     var selectedConversationID: String?
@@ -103,7 +104,10 @@ import UIKit
     func clearUndo() { undoEventID = nil; undoMessage = nil }
     private func perform(_ command: String, conversationID: String? = nil) async {
         guard !isBusy else { return }
-        isBusy = true; defer { isBusy = false }
+        isBusy = true
+        if command == "collect" || command == "selectConversation" { collectionActivity = "Checking selected conversation…" }
+        if command == "import" { collectionActivity = "Importing previous month…" }
+        defer { isBusy = false; collectionActivity = nil }
         do {
             let reply = try await request(ServiceRequest(command: command, conversationID: conversationID))
             apply(reply)

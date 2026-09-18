@@ -2,6 +2,22 @@
 
 This is the operator guide for installing the private reading library. It records the intended account and signing boundaries; it does not claim that an Apple Developer membership, CloudKit container, entitlement, or physical device setup has been completed.
 
+## If Collect now leaves the library empty
+
+1. Choose **⋯ → Collect now** and read the bottom-left status.
+2. **No messages:** verify the selected conversation matches the exact phone
+   number or email you use in Messages. Import previous month only when the
+   links are older than the displayed range.
+3. **Messages, but 0 sent by you:** the scan saw received copies only. Verify
+   the selected self-conversation, then send it one fresh link in Messages.
+4. **Sent messages, but 0 links found / awaiting decoding:** report the counts
+   and status text for adapter diagnosis. You do not need to share message
+   bodies or grant an agent Messages access.
+
+A successful scan reports what it found even when it adds no links. Existing
+links can remain in History; replay does not mark them unread. An explicit
+collection error stays in the status until a successful retry.
+
 ## Keep the two Apple Accounts separate
 
 Use a separate Apple Account for Apple Developer membership, signing certificates, provisioning, and developer administration. Keep the existing personal Apple Account signed in to Messages and iCloud on the Mac and iPhone. The app's private CloudKit data follows the runtime iCloud account on the devices; signing credentials do not grant access to Messages or to that private data.

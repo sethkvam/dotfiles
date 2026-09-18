@@ -3,9 +3,24 @@ import CryptoKit
 
 public struct CollectionReport: Codable, Equatable, Sendable {
     public let scannedMessages: Int
+    public let sentMessages: Int
+    public let foundLinks: Int
     public let newOccurrences: Int
     public let pendingDecodes: Int
     public let floor: Date
+
+    public func status(at date: Date) -> String {
+        let range = "since \(floor.formatted(date: .abbreviated, time: .omitted))"
+        let time = date.formatted(date: .omitted, time: .shortened)
+        if scannedMessages == 0 {
+            return "No messages \(range) · checked \(time). Check the selected conversation or import an earlier month."
+        }
+        let counts = "\(scannedMessages) \(scannedMessages == 1 ? "message" : "messages") · \(sentMessages) sent by you · \(foundLinks) \(foundLinks == 1 ? "link" : "links") found"
+        let added = "\(newOccurrences) new \(newOccurrences == 1 ? "link" : "links")"
+        let retry = pendingDecodes > 0 ? " · \(pendingDecodes) awaiting decoding" : ""
+        let hint = sentMessages == 0 ? ". Check that this is the conversation you send links to." : ""
+        return "\(added) · \(counts) \(range) · checked \(time)\(retry)\(hint)"
+    }
 }
 
 /// Source reads and decoding are transient; one local commit includes receipts,
@@ -81,8 +96,13 @@ public final class CollectorPipeline {
             snapshot.local[prefix + "floor"] = String(min(existingFloor, floor.timeIntervalSince1970))
             snapshot.local[prefix + "checkpoint"] = String(now.timeIntervalSince1970)
             snapshot.local[prefix + "pendingDecodes"] = String(pending)
-            return CollectionReport(scannedMessages: rows.count, newOccurrences: newOccurrences,
+            let report = CollectionReport(scannedMessages: rows.count, sentMessages: decoded.count,
+                foundLinks: decoded.reduce(0) { $0 + $1.1.urls.count }, newOccurrences: newOccurrences,
                 pendingDecodes: pending, floor: Date(timeIntervalSince1970: min(existingFloor, floor.timeIntervalSince1970)))
+            // The visible outcome commits with its receipts, links and scan boundary.
+            snapshot.local["collection.status"] = report.status(at: now)
+            snapshot.local["collection.lastSuccess"] = String(now.timeIntervalSince1970)
+            return report
         }
     }
 

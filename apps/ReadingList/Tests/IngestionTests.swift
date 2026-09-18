@@ -175,7 +175,12 @@ struct IngestionTests {
         #expect(committed.local.keys.filter { $0.contains(".receipt.") }.count == 2)
         #expect(committed.local.keys.contains { $0.hasSuffix(".checkpoint") })
         #expect(try pipeline.collect(now: now).newOccurrences == 0)
-        #expect(try store.snapshot() == committed)
+        let replayed = try store.snapshot()
+        var expectedReplay = committed
+        // Replaying changes only the visible count of newly added links.
+        expectedReplay.local["collection.status"] = replayed.local["collection.status"]
+        #expect(replayed == expectedReplay)
+        #expect(replayed.local["collection.status"]?.contains("0 new links") == true)
         // Store rollback also includes ingestion bookkeeping and pending work.
         #expect(throws: MessagesSourceError.self) {
             try store.transaction { snapshot in
@@ -185,7 +190,7 @@ struct IngestionTests {
                 throw MessagesSourceError.readFailed
             }
         }
-        #expect(try store.snapshot() == committed)
+        #expect(try store.snapshot() == replayed)
     }
 
     @Test("Fresh installations and migrated chat IDs reproduce account-scoped source events and preserve cloud decisions")

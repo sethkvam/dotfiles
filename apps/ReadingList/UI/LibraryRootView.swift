@@ -182,8 +182,8 @@ struct LibraryRootView: View {
     @ViewBuilder private var setupActions: some View {
         Button("Set up collection", systemImage: "person.crop.circle.badge.plus") { showingSetup = true }
 #if os(macOS)
-        Button("Import previous month", systemImage: "calendar.badge.plus") { showingImportConfirmation = true }.accessibilityIdentifier("import-previous-month")
-        Button("Collect now", systemImage: "arrow.clockwise") { Task { await model.collectNow() } }.accessibilityIdentifier("collect-now")
+        Button("Import previous month", systemImage: "calendar.badge.plus") { showingImportConfirmation = true }.accessibilityIdentifier("import-previous-month").disabled(model.isBusy || !model.canMutate)
+        Button("Collect now", systemImage: "arrow.clockwise") { Task { await model.collectNow() } }.accessibilityIdentifier("collect-now").disabled(model.isBusy || !model.canMutate)
 #endif
     }
     @ViewBuilder private func decisionActions(_ item: LibraryItem) -> some View {
@@ -197,11 +197,14 @@ struct LibraryRootView: View {
     }
     private var sidebarStatus: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if let activity = model.collectionActivity {
+                ProgressView(activity).controlSize(.small).font(.caption)
+            }
             statusLine
             if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("error-status") }
         }.padding(12)
     }
-    private var statusLine: some View { VStack(alignment: .leading, spacing: 3) { Text(model.collectionStatus).font(.caption).fontWeight(.medium); Text(model.syncStatus).font(.caption2).foregroundStyle(.secondary) }.frame(maxWidth: .infinity, alignment: .leading) }
+    private var statusLine: some View { VStack(alignment: .leading, spacing: 3) { Text(model.collectionStatus).font(.caption).fontWeight(.medium).fixedSize(horizontal: false, vertical: true).textSelection(.enabled).accessibilityIdentifier("collection-status"); Text(model.syncStatus).font(.caption2).foregroundStyle(.secondary) }.frame(maxWidth: .infinity, alignment: .leading) }
     private var undoBar: some View {
         Group { if model.undoEventID != nil { HStack { Text(model.undoMessage ?? "Action completed").font(.subheadline); Spacer(); Button("Undo") { Task { await model.undo() } }.buttonStyle(.bordered).accessibilityIdentifier("undo-button"); Button { model.clearUndo() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss undo") }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 12).shadow(radius: 6, y: 2) } }
     }

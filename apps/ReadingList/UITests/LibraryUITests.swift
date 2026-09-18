@@ -2,6 +2,24 @@ import XCTest
 
 final class LibraryUITests: XCTestCase {
 #if os(macOS)
+    func testCollectionCommandsShowAnOutcome() {
+        let app = launch(["--empty-demo"])
+        let menu = app.menuButtons["ellipsis.circle"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        menu.click()
+        app.menuItems["Collect now"].click()
+        let status = app.staticTexts["collection-status"]
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(status.value as? String == "Synthetic library · collection is off")
+        menu.click()
+        app.menuItems["Import previous month"].click()
+        let confirmation = app.sheets.firstMatch
+        XCTAssertTrue(confirmation.buttons["Import"].waitForExistence(timeout: 3))
+        confirmation.buttons["Import"].click()
+        XCTAssertTrue(confirmation.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(status.isHittable)
+        capture(app, "Collection result stays visible")
+    }
     func testLargeConversationPickerStaysBoundedAndSelectable() {
         let app = launch()
         let menu = app.menuButtons["ellipsis.circle"]
@@ -110,7 +128,11 @@ final class LibraryUITests: XCTestCase {
     }
     func testFailureStateIsVisible() {
         let app = launch(["--failure-demo"])
+#if os(macOS)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS[c] 'failed'")).firstMatch.waitForExistence(timeout: 8))
+#else
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'failed'")).firstMatch.waitForExistence(timeout: 8))
+#endif
         XCTAssertTrue(firstRow(app).exists, "Collection failure must keep saved links visible")
         capture(app, "Collection failure keeps links")
     }

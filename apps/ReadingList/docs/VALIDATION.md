@@ -1,5 +1,40 @@
 # Native delivery evidence — 2026-09-17
 
+## Follow-up: collection appeared to do nothing
+
+Owner reported “Collected” with an empty library after selecting a conversation
+and importing history. Read-only inspection of **Later's own aggregate
+bookkeeping** found zero source receipts and zero decode retries; no Messages
+source database, message bodies, conversation identifiers or private URLs were
+inspected. This narrows the live issue to source selection/range/outbound rows,
+but does not establish which one. Owner live verification remains pending.
+
+Collection now commits a visible report with its receipts and checkpoint:
+messages scanned, messages sent by the owner, links found, newly saved link
+occurrences, date range, and pending decoding count. Empty scans and
+received-only scans have distinct guidance. Source failures return safe typed
+errors to the caller and remain visible in the persisted collection status
+through polling/relaunch. The Mac shows in-progress feedback and disables
+collection commands while another command is running.
+
+Three new service tests first failed against the old behavior, then passed
+against the fix using temporary synthetic SQLite databases and the actual
+`ReadingService`/adapter/pipeline. Coverage includes empty, received-only,
+link-free, historical, duplicate-replay, restart, missing-selection, schema
+failure and recovery outcomes. The package suite now passes **32 tests**
+(19 Swift Testing, 13 XCTest; test phases 0.084s and 0.128s; build 2.27s).
+Both native targets build. Collector process smoke passes in 0.20s.
+
+Two targeted Mac UI tests pass in **14.777s**: Collect now / confirmed Import
+produce visible outcomes, and collection failure keeps existing links visible.
+These UI tests use demo data; they do not perform real collection. Native
+accessibility and rendered failure state were also inspected in a separate QA
+bundle. [Synthetic native failure display](evidence/mac-collection-feedback.png).
+Local evidence: `/tmp/reading-collection-ui-final.xcresult`,
+`/tmp/reading-collection-tests.log`, `/tmp/reading-collection-mac.log`,
+`/tmp/reading-collection-phone.log`. The installed Mac bundle was updated and
+its ad-hoc signature verified without changing the owner's library or selection.
+
 ## Follow-up: conversation picker overflow
 
 The first owner live attempt exposed an unbounded macOS Form: loading hundreds
