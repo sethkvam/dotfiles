@@ -1,9 +1,37 @@
 import XCTest
 
 final class LibraryUITests: XCTestCase {
+#if os(macOS)
+    func testLargeConversationPickerStaysBoundedAndSelectable() {
+        let app = launch()
+        let menu = app.menuButtons["ellipsis.circle"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 8))
+        menu.click()
+        app.menuItems["Set up collection"].click()
+        app.buttons["load-conversations"].click()
+        let last = app.buttons["conversation-synthetic-self"]
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value == '301 conversations'")).firstMatch.waitForExistence(timeout: 8))
+        let sheet = app.sheets.firstMatch
+        XCTAssertLessThanOrEqual(sheet.frame.height, 640, "Conversation count must not grow the sheet beyond the screen")
+        XCTAssertTrue(app.buttons["Close"].isHittable)
+        let search = app.textFields["conversation-search"]
+        XCTAssertTrue(search.isHittable)
+        search.click(); search.typeText("no matching conversation")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS 'No matching conversations'")).firstMatch.waitForExistence(timeout: 3))
+        search.typeKey("a", modifierFlags: .command); search.typeText("self")
+        XCTAssertTrue(last.isHittable, "Search must expose a conversation beyond the initial viewport")
+        capture(app, "Searchable conversation picker")
+        last.click()
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
+    }
+#endif
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-testing", "--demo"] + extra
+#if os(macOS)
+        // XCTest's long TMPDIR can exceed sockaddr_un's path limit.
+        app.launchArguments += ["--root", "/tmp/Later-UI-\(UUID().uuidString)"]
+#endif
         app.launch()
         return app
     }

@@ -205,30 +205,21 @@ struct LibraryRootView: View {
     private var undoBar: some View {
         Group { if model.undoEventID != nil { HStack { Text(model.undoMessage ?? "Action completed").font(.subheadline); Spacer(); Button("Undo") { Task { await model.undo() } }.buttonStyle(.bordered).accessibilityIdentifier("undo-button"); Button { model.clearUndo() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss undo") }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 12).shadow(radius: 6, y: 2) } }
     }
-    private var setupSheet: some View {
-        NavigationStack { Form {
-            Section {
+    @ViewBuilder private var setupSheet: some View {
 #if os(macOS)
-                Text("This Mac collects links only from the conversation you select. Grant the installed collector Full Disk Access in System Settings, then load conversations and choose your self-conversation. Message bodies stay local and are never saved in this library.").foregroundStyle(.secondary)
+        CollectionSetupView(model: model)
 #else
-                Text("The owning Mac reads Messages locally. This phone can read and decide on links, but does not access Messages.").foregroundStyle(.secondary)
-#endif
+        NavigationStack {
+            Form {
+                Text("The owning Mac reads Messages locally. This phone can read and decide on links, but does not access Messages.")
+                    .foregroundStyle(.secondary)
+                Text("Collection setup is completed on the owning Mac.")
+                    .foregroundStyle(.secondary)
             }
-#if os(macOS)
-            Section("Conversation") {
-                if model.conversations.isEmpty { Text("Load conversations to choose one.").foregroundStyle(.secondary) }
-                ForEach(model.conversations) { choice in Button { Task { await model.selectConversation(choice.id); showingSetup = false } } label: { HStack { Text(choice.title); Spacer(); if choice.id == model.selectedConversationID { Image(systemName: "checkmark").foregroundStyle(.green) } } }.accessibilityIdentifier("conversation-\(choice.id)") }
-            }
+            .navigationTitle("Collection setup")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { showingSetup = false } } }
+        }
 #endif
-            Section {
-#if os(macOS)
-                Button("Load conversations") { Task { await model.loadConversations() } }.accessibilityIdentifier("load-conversations")
-                Button("Enable background collection") { Task { await model.enableBackground(); showingSetup = false } }.accessibilityIdentifier("enable-background")
-#else
-                Text("Collection setup is completed on the owning Mac.").foregroundStyle(.secondary)
-#endif
-            }
-        }.navigationTitle("Collection setup").toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { showingSetup = false } } } }
     }
     private func statusCard(title: String, message: String, color: Color) -> some View { Label { VStack(alignment: .leading) { Text(title).fontWeight(.semibold); Text(message).font(.footnote) } } icon: { Image(systemName: "exclamationmark.triangle.fill") }.foregroundStyle(color).padding().frame(maxWidth: .infinity, alignment: .leading).background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)) }
 }
@@ -244,3 +235,84 @@ private struct RowPressStyle: ButtonStyle {
     let selected: Bool
     func makeBody(configuration: Configuration) -> some View { configuration.label.background(RoundedRectangle(cornerRadius: 10).fill(selected ? Color.green.opacity(0.14) : (configuration.isPressed ? Color.primary.opacity(0.08) : .clear))).scaleEffect(configuration.isPressed ? 0.985 : 1).animation(nil, value: configuration.isPressed) }
 }
+
+#if os(macOS)
+/// Keep controls outside the scrolling region so large address books cannot
+/// determine the sheet's height or hide its dismissal and search controls.
+private struct CollectionSetupView: View {
+    @Bindable var model: LibraryModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var choices: [ConversationChoice] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return model.conversations.filter { term.isEmpty || $0.title.localizedStandardContains(term) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Collection setup").font(.title2.bold())
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            Text("Choose your self-conversation. This Mac reads links only from that conversation. Grant the installed collector Full Disk Access before loading conversations.")
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            TextField("Search by name, phone number, or email", text: $query)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Search conversations")
+                .accessibilityIdentifier("conversation-search")
+            Text(choices.count == 1 ? "1 conversation" : "\(choices.count) conversations")
+                .font(.caption).foregroundStyle(.secondary)
+            if model.conversations.isEmpty {
+                ContentUnavailableView("Choose a conversation", systemImage: "bubble.left.and.bubble.right",
+                    description: Text("Load conversations to find your self-conversation."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if choices.isEmpty {
+                ContentUnavailableView("No matching conversations", systemImage: "magnifyingglass",
+                    description: Text("Try a different name, phone number, or email."))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(choices) { choice in
+                    Button {
+                        Task {
+                            await model.selectConversation(choice.id)
+                            if model.errorMessage == nil { dismiss() }
+                        }
+                    } label: {
+                        HStack {
+                            Text(choice.title).lineLimit(2).multilineTextAlignment(.leading)
+                            Spacer()
+                            if choice.id == model.selectedConversationID {
+                                Image(systemName: "checkmark").accessibilityLabel("Selected")
+                            }
+                        }.frame(maxWidth: .infinity, minHeight: 38).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("conversation-\(choice.id)")
+                    .disabled(model.isBusy || !model.canMutate)
+                }
+                .listStyle(.inset)
+                .accessibilityIdentifier("conversation-list")
+            }
+            if let error = model.errorMessage {
+                Text(error).font(.callout).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Button("Load conversations") { Task { await model.loadConversations() } }
+                    .accessibilityIdentifier("load-conversations")
+                    .disabled(model.isBusy || !model.canMutate)
+                if model.isBusy { ProgressView().controlSize(.small).accessibilityLabel("Loading") }
+                Spacer()
+                Button("Enable background collection") { Task { await model.enableBackground() } }
+                    .accessibilityIdentifier("enable-background")
+                    .disabled(model.isBusy)
+            }
+        }
+        .padding(20)
+        .frame(width: 560, height: 560)
+    }
+}
+#endif

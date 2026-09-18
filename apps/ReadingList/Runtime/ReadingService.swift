@@ -51,7 +51,12 @@ actor ReadingService {
             case "failure": if options.demo { try store.transaction { $0.local["collection.status"] = "Collection failed · demo permission error" } }
 #if os(macOS)
             case "conversations":
-                if options.demo { conversations = [ConversationChoice(id: "synthetic-self", title: "Synthetic self-conversation")] }
+                if options.demo {
+                    // Exercise the real picker with enough synthetic rows to require scrolling.
+                    conversations = (1...300).map {
+                        ConversationChoice(id: "synthetic-\($0)", title: String(format: "Synthetic conversation %03d", $0))
+                    } + [ConversationChoice(id: "synthetic-self", title: "Synthetic self-conversation")]
+                }
                 else { conversations = try SQLiteMessagesSource.conversations(databaseURL: messagesURL).map { ConversationChoice(id: $0.id, title: $0.title) } }
             case "selectConversation":
                 guard let id = request.conversationID else { throw LibraryError.invalidEvent }

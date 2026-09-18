@@ -1,5 +1,31 @@
 # Native delivery evidence — 2026-09-17
 
+## Follow-up: conversation picker overflow
+
+The first owner live attempt exposed an unbounded macOS Form: loading hundreds
+of conversations made the sheet taller than the display, with no scroll area.
+The earlier one-conversation demo did not cover this condition.
+
+Reproduced with 301 synthetic conversations, then replaced the Mac form with a
+560-by-560-point sheet containing a native List. Search, Close, loading state,
+errors and setup actions remain outside the scroll region. A failed selection
+keeps the sheet open. The iPhone setup explanation remains platform-specific.
+
+Direct native checks verify scrolling, empty search, finding the final row by
+search, selection and sheet dismissal. The new targeted Mac XCTest
+`testLargeConversationPickerStaysBoundedAndSelectable` passes in 13.614s with
+zero failures. Its temporary root is explicitly short enough for a Unix socket;
+XCTest's long default temporary path previously prevented its collector from
+connecting. Both native targets build, and the collector smoke passes in 0.13s.
+The initial full Mac UI-suite timeout recorded below is historical; this new
+targeted Mac test ran successfully. The full Mac suite was not rerun.
+
+[Synthetic picker after the fix](evidence/mac-conversation-search.png).
+Local test result: `/tmp/reading-picker-ui-final.xcresult`.
+The reproduction used a separate QA bundle ID and synthetic store. No personal
+Messages database was inspected and the owner's conversation was not selected
+by the agent.
+
 The local Mac and iPhone apps are runnable. The Messages adapter and private
 CloudKit transport are implemented, with synthetic integration tests. **Live
 Messages, provisioned CloudKit, physical-device behavior, and login registration
