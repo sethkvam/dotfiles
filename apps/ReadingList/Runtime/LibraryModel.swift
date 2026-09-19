@@ -9,6 +9,9 @@ import UIKit
 
 @MainActor @Observable final class LibraryModel {
     var items: [LibraryItem] = []
+    var content: ContentReply?
+    var contentURL: String?
+    private var contentSelection = UUID()
     var collectionStatus = "Connecting to library…"
     var syncStatus = "Checking saved state…"
     var errorMessage: String?
@@ -51,6 +54,9 @@ import UIKit
                 process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ReadingCollector")
                 var args = ["--root", options.root.path]
                 if options.demo { args.append("--demo") }
+                if options.publicReaderDemo { args.append("--public-reader-demo") }
+                if options.readerScenario == "unavailable" { args.append("--reader-unavailable") }
+                if options.readerScenario == "refreshFailure" { args.append("--reader-refresh-failure") }
                 if options.empty { args.append("--empty-demo") }
                 if options.failure { args.append("--failure-demo") }
                 if options.cloudFixture { args.append("--cloud-fixture") }
@@ -72,7 +78,8 @@ import UIKit
 #endif
     }
     private func apply(_ reply: ServiceReply) {
-        if accountID != nil && accountID != reply.accountID { clearUndo() }
+        if accountID != nil && accountID != reply.accountID { clearUndo(); clearContent() }
+        if !reply.canMutate { clearContent() }
         accountID = reply.accountID
         items = reply.items; collectionStatus = reply.collectionStatus; syncStatus = reply.syncStatus
         selectedConversationID = reply.selectedConversationID; canMutate = reply.canMutate
@@ -83,6 +90,43 @@ import UIKit
         refreshing = true; defer { refreshing = false }
         do { let reply = try await request(ServiceRequest(command: "snapshot")); apply(reply); errorMessage = reply.error }
         catch { errorMessage = "The collector is unavailable. Retry or reopen Later. Saved links remain on disk." }
+    }
+    func clearContent() {
+        contentSelection = UUID(); contentURL = nil; content = nil
+    }
+    func loadContent(for item: LibraryItem, refresh: Bool = false) async {
+        let selection = UUID()
+        contentSelection = selection
+        if contentURL != item.url { content = nil }
+        contentURL = item.url
+        let capturedAccount = accountID
+        guard let capturedAccount else { return }
+        for attempt in 0..<90 {
+            do {
+                let reply = try await request(ServiceRequest(command: refresh && attempt == 0 ? "refreshContent" : "content", url: item.url))
+                guard !Task.isCancelled, selection == contentSelection, capturedAccount == accountID,
+                      reply.accountID == capturedAccount else { return }
+                guard let value = reply.content, value.url == item.url, value.accountID == capturedAccount else {
+                    content = ContentReply(accountID: capturedAccount, url: item.url, snapshot: content?.snapshot,
+                        fetch: ContentFetch(url: item.url, status: content?.snapshot == nil ? .failure : .stale,
+                            message: reply.error ?? "The collector cannot provide content. Reopen Later and retry."))
+                    return
+                }
+                content = value
+                if reply.content?.fetch?.status != .loading { return }
+                try await Task.sleep(for: .milliseconds(500))
+            } catch {
+                guard selection == contentSelection, !Task.isCancelled else { return }
+                content = ContentReply(accountID: capturedAccount, url: item.url, snapshot: content?.snapshot,
+                    fetch: ContentFetch(url: item.url, status: content?.snapshot == nil ? .failure : .stale,
+                        message: "Content is unavailable. Retry when the collector is connected."))
+                return
+            }
+        }
+        guard selection == contentSelection, capturedAccount == accountID else { return }
+        content = ContentReply(accountID: capturedAccount, url: item.url, snapshot: content?.snapshot,
+            fetch: ContentFetch(url: item.url, status: content?.snapshot == nil ? .failure : .stale,
+                message: "Content is taking too long. Retry shortly or open the original."))
     }
     func decide(_ item: LibraryItem, state: ReadingState) async {
         guard !isBusy else { return }

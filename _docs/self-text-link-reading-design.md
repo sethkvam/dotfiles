@@ -10,7 +10,7 @@ Interview started 2026-09-16 using grill-with-docs. The owner authorized the nat
 - Prioritize keeping up with new links. Start with the past two weeks and make older history available on demand.
 - Previously synced links remain usable on iPhone while the collecting Mac is asleep or unavailable. Reading decisions made while disconnected sync later; newly texted links may wait for the Mac to wake.
 - Synchronize through the owner's private iCloud/CloudKit database. Surrounding iMessage text stays on the Mac.
-- Open the original website for reading. Opening a link leaves it unread until the owner explicitly marks it read. A built-in article reader and offline article storage are outside the initial scope.
+- Read supported content inside Later or open the original website. Viewing and fetching leave a link unread until the owner explicitly marks it read. The owner approved in-app reading and a local content cache on 2026-09-19, superseding the original exclusion (ADR-0006).
 - Keep one entry per exact URL. A genuinely later self-text returns that link to unread and moves it to the top; replaying the same original message never resets the reading decision.
 - Build a custom interface. An existing reading app as the destination was considered and explicitly rejected by the owner.
 - Show page title, domain, and latest self-text date; fall back to the URL when the title is unavailable. Leave accompanying message text in Messages.
@@ -29,7 +29,7 @@ Terms live in `CONTEXT.md`. The distinction between reading collection and appro
 
 ## Design tree
 
-- Reading workflow: open the original website; mark read explicitly; dismiss.
+- Reading workflow: read supported content in-app or open the original website; mark read explicitly; dismiss.
   - Exact-URL grouping and resurfacing on a new self-text: settled.
   - Read/dismiss history is searchable and recoverable: settled.
   - Title, domain, latest self-text date, and URL fallback: settled.
@@ -189,3 +189,11 @@ deleted or reset.
 Builds, native screenshots, test results, remaining signing/device steps, and
 known limits are in `apps/ReadingList/docs/VALIDATION.md` and `OWNER-SETUP.md`.
 This is a runnable local implementation, not a daily-use readiness claim.
+
+## Owner-confirmed collection (2026-09-19)
+
+The owner confirms live Mac collection works after selecting the phone-number
+self-conversation rather than the email conversation. The selected conversation
+and existing library must be preserved. No phone number, source messages or
+personal library export is recorded here. This is owner-reported evidence, not
+an agent inspection of Messages.

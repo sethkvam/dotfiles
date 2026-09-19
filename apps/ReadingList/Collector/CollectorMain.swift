@@ -2,6 +2,8 @@ import Foundation
 import AppKit
 @main struct CollectorMain {
     static func main() async {
+        // WebKit extraction needs AppKit services but the collector never owns a window.
+        NSApplication.shared.setActivationPolicy(.prohibited)
         let options = LaunchOptions()
         let service = ReadingService(options: options)
         do {

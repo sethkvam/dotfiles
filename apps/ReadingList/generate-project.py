@@ -15,7 +15,7 @@ def quote(value):
     if isinstance(value, list): return '( '+', '.join(quote(v) for v in value)+' )'
     return json.dumps(str(value))
 refs = {}
-for directory in ['Core','Ingestion','Sync','Runtime','UI','Mac','Phone','Collector','UITests']:
+for directory in ['Core','Content','Ingestion','Sync','Runtime','UI','Mac','Phone','Collector','UITests']:
     for file in sorted((ROOT/directory).rglob('*')):
         if file.suffix not in ['.swift','.m']: continue
         relative=file.relative_to(ROOT).as_posix()
@@ -47,7 +47,7 @@ def target(name, folders, settings, kind='app', dependencies=None, extra=None):
     return add(name,'PBXNativeTarget',buildConfigurationList=configs(name,settings),buildPhases=phases+(extra or []),buildRules=[],dependencies=dependencies or [],name=name,productName=name,productReference=product,productType={'app':'com.apple.product-type.application','tool':'com.apple.product-type.tool','test':'com.apple.product-type.bundle.ui-testing'}[kind])
 base=dict(CODE_SIGN_STYLE='Automatic',CURRENT_PROJECT_VERSION='1',MARKETING_VERSION='0.1.0',GENERATE_INFOPLIST_FILE='YES',INFOPLIST_KEY_CFBundleDisplayName='Later',PRODUCT_NAME='$(TARGET_NAME)',INFOPLIST_KEY_ReadingCloudContainer='$(READING_CLOUD_CONTAINER)')
 macsettings=dict(SDKROOT='macosx',MACOSX_DEPLOYMENT_TARGET='14.0',ENABLE_HARDENED_RUNTIME='YES',ENABLE_APP_SANDBOX='NO')
-collector=target('ReadingCollector',['Core','Ingestion','Sync','Collector'],base|macsettings|dict(PRODUCT_BUNDLE_IDENTIFIER='com.sethkvam.Later.collector',CREATE_INFOPLIST_SECTION_IN_BINARY='YES',INFOPLIST_FILE='Config/Collector-Info.plist'),kind='tool')
+collector=target('ReadingCollector',['Core','Content','Ingestion','Sync','Collector'],base|macsettings|dict(PRODUCT_BUNDLE_IDENTIFIER='com.sethkvam.Later.collector',CREATE_INFOPLIST_SECTION_IN_BINARY='YES',INFOPLIST_FILE='Config/Collector-Info.plist'),kind='tool')
 # Runtime shared files except the UI model belong to collector.
 collectorphase=objects[ident('ReadingCollectorsources')]
 for path in ['Runtime/ServiceProtocol.swift','Runtime/ReadingService.swift','Runtime/LocalSocket.swift']:
@@ -66,7 +66,7 @@ for path in ['Runtime/ServiceProtocol.swift','Runtime/LibraryModel.swift','Runti
 objects[ident('LaterMacDebug')]['buildSettings']['SWIFT_ACTIVE_COMPILATION_CONDITIONS']='DEBUG MAC_CLIENT'
 for cfg in ['Release','Cloud']: objects[ident('LaterMac'+cfg)]['buildSettings']['SWIFT_ACTIVE_COMPILATION_CONDITIONS']='MAC_CLIENT'
 phonebase=dict(SDKROOT='iphoneos',IPHONEOS_DEPLOYMENT_TARGET='17.0',TARGETED_DEVICE_FAMILY='1',INFOPLIST_KEY_UILaunchScreen_Generation='YES',INFOPLIST_KEY_UISupportedInterfaceOrientations='UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight')
-phone=target('LaterPhone',['Core','Sync','Runtime','UI','Phone'],base|phonebase|dict(PRODUCT_BUNDLE_IDENTIFIER='com.sethkvam.Later.phone'))
+phone=target('LaterPhone',['Core','Content','Sync','Runtime','UI','Phone'],base|phonebase|dict(PRODUCT_BUNDLE_IDENTIFIER='com.sethkvam.Later.phone'))
 phoneTest=target('LaterPhoneUITests',['UITests'],base|phonebase|dict(PRODUCT_BUNDLE_IDENTIFIER='com.sethkvam.Later.phone.tests',TEST_TARGET_NAME='LaterPhone'),kind='test')
 macTest=target('LaterMacUITests',['UITests'],base|macsettings|dict(PRODUCT_BUNDLE_IDENTIFIER='com.sethkvam.Later.tests',TEST_TARGET_NAME='LaterMac',ENABLE_HARDENED_RUNTIME='NO'),kind='test')
 assetref=add('assets','PBXFileReference',lastKnownFileType='folder.assetcatalog',path='Assets.xcassets',sourceTree='<group>')
@@ -74,8 +74,12 @@ for name in ['LaterMac','LaterPhone']:
     objects[ident(name+'resources')]['files'].append(add(name+'assets','PBXBuildFile',fileRef=assetref))
     for cfg in ['Debug','Release','Cloud']:
         objects[ident(name+cfg)]['buildSettings']['ASSETCATALOG_COMPILER_APPICON_NAME']='AppIcon'
+# Ship notices with each installed app alongside compiled reader libraries.
+notices = add('reader-notices','PBXFileReference',lastKnownFileType='text',path='Content/LICENSES.md',sourceTree='<group>')
+for name in ['LaterMac','LaterPhone']:
+    objects[ident(name+'resources')]['files'].append(add(name+'reader-notices','PBXBuildFile',fileRef=notices))
 productgroup=add('products','PBXGroup',children=products,name='Products',sourceTree='<group>')
-main=add('main','PBXGroup',children=list(refs.values())+[agentref,assetref,productgroup],sourceTree='<group>')
+main=add('main','PBXGroup',children=list(refs.values())+[agentref,assetref,notices,productgroup],sourceTree='<group>')
 project=add('project','PBXProject',attributes=dict(BuildIndependentTargetsInParallel='YES',LastUpgradeCheck='2700'),buildConfigurationList=configs('project',{}),compatibilityVersion='Xcode 14.0',developmentRegion='en',hasScannedForEncodings=0,knownRegions=['en','Base'],mainGroup=main,productRefGroup=productgroup,projectDirPath='',projectRoot='',targets=[phone,mac,collector,phoneTest,macTest])
 projectdir=ROOT/'ReadingList.xcodeproj'; projectdir.mkdir(exist_ok=True)
 (projectdir/'project.pbxproj').write_text('// !$*UTF8*$!\n'+quote(dict(archiveVersion=1,classes={},objectVersion=56,objects=objects,rootObject=project))+'\n')
@@ -85,5 +89,7 @@ for name,targetid,testname,testid in [('LaterMac',mac,'LaterMacUITests',macTest)
 <Scheme LastUpgradeVersion="2700" version="1.7"><BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries><BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">{ref(targetid,name,'.app')}</BuildActionEntry></BuildActionEntries></BuildAction>
 <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"><Testables><TestableReference skipped="NO">{ref(testid,testname,'.xctest')}</TestableReference></Testables></TestAction>
 <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.IDEFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" allowLocationSimulation="YES"><BuildableProductRunnable runnableDebuggingMode="0">{ref(targetid,name,'.app')}</BuildableProductRunnable></LaunchAction><ProfileAction buildConfiguration="Release"/><AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/></Scheme>'''
-    schemes=projectdir/'xcshareddata/xcschemes'; schemes.mkdir(parents=True,exist_ok=True); (schemes/(name+'.xcscheme')).write_text(xml)
+    schemes=projectdir/'xcshareddata/xcschemes'; schemes.mkdir(parents=True,exist_ok=True)
+    scheme = schemes/(name+'.xcscheme')
+    if not scheme.exists(): scheme.write_text(xml)  # Preserve owner Run arguments and signing configuration.
 print('Generated LaterMac, LaterPhone, embedded collector, and native UI test targets')

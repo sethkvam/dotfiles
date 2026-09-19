@@ -1,3 +1,40 @@
+# Reader delivery work — 2026-09-19
+
+The owner confirms live Mac collection works after choosing the phone-number
+self-conversation rather than the email conversation. This supersedes the earlier
+unresolved collection note below. No number, Messages database or personal link
+library was inspected for this implementation.
+
+Content-stage evidence:
+
+- Baseline: 32 package tests passed in 3.51s.
+- Integrated package run: 13 XCTest tests and 42 Swift Testing declarations,
+  with three host-WebKit cases intentionally skipped in the sandbox; 5.93s total.
+- Explicit host-WebKit extraction suite: all 14 declarations passed; build 3.34s,
+  tests 0.488s. Synthetic DOM, sanitizer, paragraphs/headings/links/images, short
+  pages, request limits, redirects, cancellation, timeouts and image bounds.
+- Cache/service tests cover populated-envelope preservation, interruption,
+  account isolation, exact query identity, concurrent reading decisions,
+  last-good-copy retention, invalid completions and snapshot payload separation.
+- Mac and iPhone native targets built (10.18s and 4.78s initial integrated runs).
+- Updated architecture Mermaid renders successfully. Owner schemes are preserved.
+
+Public-network evidence is separate from deterministic tests. The actual native
+fetcher retained event description/date/location for the exact supplied query URL,
+and recipe ingredients, instructions, times and inline photo. Final extraction
+smoke: 1.94s. See `../Content/THIRD-PARTY.md` and its opt-in public-smoke script.
+
+The two exact supplied X posts both rendered with official widgets.js/createTweet
+in an isolated native WebKit probe; pixels were inspected (46.76s two-post run).
+The first official embed truncates the longer post behind X's Show more; the
+second displays its quoted-link card. This is live embed evidence, not offline
+native tweet extraction, and it precedes final app-pane verification.
+
+The initial Mac native UI runner timed out enabling automation after 70.988s;
+no test case ran. This is not a passing Mac UI suite. Direct native and simulator
+pane validation continues for final integrated delivery. Historical evidence
+below applies to its dated implementation, not automatically to the new reader.
+
 # Native delivery evidence — 2026-09-17
 
 ## Follow-up: blank sidebar and missing status (September 18)

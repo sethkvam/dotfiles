@@ -112,3 +112,19 @@ uses pure/synthetic fixtures, no personal Messages, no real cloud.
 Lead generates Xcode project and builds LaterMac / LaterPhone, launches native
 Mac and iPhone simulator, runs XCUI tests/captures. Cloud membership, signing,
 Messages permissions and physical device validation are owner-only gates.
+
+## Local content (2026-09-19)
+
+See ADR-0006 and READER-IMPLEMENTATION.md. ContentSnapshot/ContentFetch live in a
+separate account-owned cache database, never the reading event envelope. Saved
+exact URL admission precedes asynchronous retrieval. Ordinary library socket
+replies contain no content; content/refreshContent replies contain one bounded
+ContentReply. Service requests bind to the shown account. UI selection generations
+reject late replies. Viewing and cache updates never invoke decide or insert an
+occurrence. At most two jobs run; failures retain prior usable content. Restart
+recovers abandoned loading rows. Content is not synchronized to CloudKit.
+
+Readability 0.6.0 and DOMPurify 3.4.15 are bundled; WebKit supplies the DOM.
+Article rendering disables scripts/network and permits only bounded inline raster
+images. Remote official X embeds use separate nonpersistent WebViews. Public
+example fixtures are explicitly opt-in and never read the owner's library.

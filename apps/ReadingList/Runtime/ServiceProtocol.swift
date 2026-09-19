@@ -12,6 +12,7 @@ struct ServiceRequest: Codable, Sendable {
     var conversationID: String?
 }
 struct ServiceReply: Codable, Sendable {
+    var content: ContentReply?
     var items: [LibraryItem] = []
     var collectionStatus = "Collection has not been set up"
     var syncStatus = "Saved on this device · iCloud is not configured"
@@ -27,10 +28,14 @@ struct LaunchOptions: Sendable {
     let empty: Bool
     let failure: Bool
     let cloudFixture: Bool
+    let readerScenario: String
+    let publicReaderDemo: Bool
     let root: URL
     let cloudContainer: String?
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         demo = arguments.contains("--demo")
+        readerScenario = arguments.contains("--reader-unavailable") ? "unavailable" : (arguments.contains("--reader-refresh-failure") ? "refreshFailure" : "ready")
+        publicReaderDemo = arguments.contains("--demo") && arguments.contains("--public-reader-demo")
         empty = arguments.contains("--empty-demo")
         failure = arguments.contains("--failure-demo")
         let test = arguments.contains("--ui-testing")

@@ -14,10 +14,16 @@ actor ReadingService {
     private var lastSyncAttempt = Date.distantPast
     private let sourceDatabaseURL: URL?
     private let enrichMetadata: Bool
-    init(options: LaunchOptions, sourceDatabaseURL: URL? = nil, enrichMetadata: Bool = true) {
+    private let contentFetcher: any ContentFetching
+    private var contentCache: ContentCache?
+    private var contentOwner: String?
+    private var contentGeneration = UUID()
+    private var contentJobs: [String: Task<Void, Never>] = [:]
+    init(options: LaunchOptions, sourceDatabaseURL: URL? = nil, enrichMetadata: Bool = true, contentFetcher: any ContentFetching = DefaultContentFetcher()) {
         self.options = options
         self.sourceDatabaseURL = sourceDatabaseURL
         self.enrichMetadata = enrichMetadata
+        self.contentFetcher = contentFetcher
     }
 
     private func prepare() async throws {
@@ -32,8 +38,12 @@ actor ReadingService {
             }
         } else if store == nil {
             store = try LibraryStore(url: options.root.appendingPathComponent("library.sqlite3"), accountID: options.demo ? "demo" : "local")
-            if options.demo && !options.empty { try DemoLibrary.seed(store!) }
+            if options.demo && !options.empty { try options.publicReaderDemo ? DemoLibrary.seedPublicExamples(store!) : DemoLibrary.seed(store!) }
             if options.failure { try store?.transaction { $0.local["collection.status"] = "Collection failed · demo permission error" } }
+        }
+        if let contentOwner, contentOwner != store?.accountID || !canMutate {
+            contentJobs.values.forEach { $0.cancel() }; contentJobs.removeAll()
+            contentGeneration = UUID(); contentCache = nil; self.contentOwner = nil
         }
     }
     func handle(_ request: ServiceRequest) async -> ServiceReply {
@@ -42,6 +52,11 @@ actor ReadingService {
             guard let store else { return ServiceReply(syncStatus: accountStatus ?? "Sign in to iCloud", canMutate: false) }
             if request.command != "snapshot" {
                 guard canMutate, request.expectedAccountID == store.accountID else { throw LibraryError.wrongAccount }
+            }
+            if request.command == "content" || request.command == "refreshContent" {
+                guard let url = request.url, try store.snapshot().events.contains(where: { $0.kind == .occurrence && $0.url == url }) else { throw LibraryError.missingOccurrence }
+                let content = try requestContent(url: url, store: store, refresh: request.command == "refreshContent")
+                return ServiceReply(content: content, canMutate: canMutate, accountID: store.accountID)
             }
             var eventID: String?
             var conversations: [ConversationChoice] = []
@@ -136,6 +151,81 @@ actor ReadingService {
                             collectionStatus: collectionText,
                             syncStatus: syncText, selectedConversationID: snapshot.local["selectedConversation"],
                             canMutate: canMutate, accountID: snapshot.accountID)
+    }
+    private func requestContent(url: String, store: LibraryStore, refresh: Bool) throws -> ContentReply {
+        if contentOwner != store.accountID {
+            contentJobs.values.forEach { $0.cancel() }; contentJobs.removeAll()
+            contentGeneration = UUID()
+            contentCache = try ContentCache(url: store.url.appendingPathExtension("content.sqlite3"), accountID: store.accountID)
+            contentOwner = store.accountID
+        }
+        let cache = contentCache!
+        var value = try cache.read(url: url)
+        let shouldFetch = refresh || (value.snapshot == nil && value.fetch == nil)
+        guard shouldFetch, contentJobs[url] == nil else { return value }
+        if let retryAt = value.fetch?.retryAt, retryAt > Date() { return value }
+        guard contentJobs.count < 2 else {
+            value.fetch = ContentFetch(url: url, status: value.snapshot == nil ? .failure : .stale,
+                retryAt: Date().addingTimeInterval(2), message: "Two downloads are running. Retry shortly.")
+            return value
+        }
+        let attempts = (value.fetch?.attempts ?? 0) + 1
+        value.fetch = ContentFetch(url: url, status: .loading, attempts: attempts)
+        try cache.save(value)
+        let generation = contentGeneration
+        let fetcher = contentFetcher
+        let demo = options.demo && !options.publicReaderDemo
+        let scenario = options.readerScenario
+        contentJobs[url] = Task { [weak self] in
+            let result: Result<ContentSnapshot, Error>
+            do {
+                let snapshot = try await (demo ? Self.demoContent(url: url, scenario: scenario, attempt: attempts) : fetcher.fetch(url: url))
+                result = .success(snapshot)
+            } catch { result = .failure(error) }
+            await self?.finishContent(url: url, generation: generation, cache: cache, result: result)
+        }
+        return value
+    }
+    private func finishContent(url: String, generation: UUID, cache: ContentCache, result: Result<ContentSnapshot, Error>) async {
+        defer { if generation == contentGeneration { contentJobs[url] = nil } }
+        // Recheck identity after network suspension. Failure only updates the captured job's safe status.
+        do { try await prepare() }
+        catch { if generation == contentGeneration { failContent(url: url, cache: cache, message: "Account verification was interrupted. Retry when connected.") }; return }
+        guard generation == contentGeneration, store?.accountID == cache.accountID, canMutate else {
+            return // Reopening this account recovers its interrupted rows; never overwrite a newer generation.
+
+        }
+        do {
+            var value = try cache.read(url: url)
+            let attempts = value.fetch?.attempts ?? 1
+            switch result {
+            case .success(let snapshot):
+                guard snapshot.url == url, snapshot.body.utf8.count <= ContentCache.bodyLimit else { throw LibraryError.invalidEvent }
+                value.snapshot = snapshot
+                value.fetch = ContentFetch(url: url, status: .ready, attempts: attempts)
+                try cache.save(value)
+            case .failure(let error):
+                failContent(url: url, cache: cache,
+                    message: (error as? ContentError)?.localizedDescription ?? "The download failed. Retry or open the original website.",
+                    unavailable: (error as? ContentError)?.isUnavailable == true)
+            }
+        } catch { failContent(url: url, cache: cache, message: "This content could not be saved. Retry or open the original website.") }
+    }
+    private func failContent(url: String, cache: ContentCache, message: String, unavailable: Bool = false) {
+        guard var value = try? cache.read(url: url) else { return }
+        let attempts = value.fetch?.attempts ?? 1
+        value.fetch = ContentFetch(url: url, status: value.snapshot != nil ? .stale : (unavailable ? .unavailable : .failure),
+            attempts: attempts, retryAt: Date().addingTimeInterval(min(300, 30 * Double(attempts))), message: message)
+        try? cache.save(value)
+    }
+    private static func demoContent(url: String, scenario: String, attempt: Int) async throws -> ContentSnapshot {
+        try await Task.sleep(for: .milliseconds(400))
+        if scenario == "unavailable" { throw ContentError.unavailable }
+        if scenario == "refreshFailure" && attempt > 1 { throw ContentError.network }
+        return ContentSnapshot(url: url, title: "A quieter place to read", byline: "Later demo", body:
+            "<h2>A quieter place to read</h2><p>This synthetic article is saved on this device. Opening it leaves your reading decision unchanged.</p><h3>Make room for the useful things</h3>" +
+            String(repeating: "<p>Good tools give a small idea room to grow. Read at your own pace, follow a link when you want more context, and return to your library whenever you are ready.</p>", count: 12) +
+            "<p><a href=\"https://example.com/context\">More context</a></p>", extractorVersion: "synthetic-1")
     }
     func tick() async {
         do { try await prepare() } catch { return }

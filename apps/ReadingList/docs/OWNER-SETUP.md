@@ -2,6 +2,33 @@
 
 This is the operator guide for installing the private reading library. It records the intended account and signing boundaries; it does not claim that an Apple Developer membership, CloudKit container, entitlement, or physical device setup has been completed.
 
+## Read a saved link
+
+1. Select a link. Later prepares a reading copy and keeps it on this device.
+2. Use **Open original** for the full website. X posts show a separate live embed.
+3. Choose **Mark read** or **Dismiss** when ready. Viewing alone leaves it unread.
+4. Use **Refresh** for an updated copy. Failed refreshes keep the previous copy.
+
+Saved article text and successfully cached images work offline. X embeds need a
+connection. Large or unavailable images are omitted. Some
+sites require login or block retrieval; use Open original when Later explains
+that a reading copy is unavailable. Retry failures after the short retry delay.
+A saved copy older than seven days is labeled stale; Refresh updates it.
+
+The owner confirmed collection works after selecting the phone-number
+self-conversation. Keep that selection; updating Later does not require setup
+again. No phone number is recorded in this guide.
+
+## Recover the content cache
+
+Quit Later and stop its collector before making a backup or removing a cache.
+Keep the full library directory, including SQLite WAL/SHM files, for backups.
+Each account's `*.content.sqlite3` database holds disposable reading copies.
+Removing that cache while stopped causes the next selection to fetch again.
+Keep `library.sqlite3`, account databases, and account-selection metadata.
+Caches keep up to 200 copies or 50 MiB, evicting the oldest copies first.
+Interrupted downloads show Retry after restart; reading decisions stay intact.
+
 ## If Collect now leaves the library empty
 
 1. Choose **⋯ → Collect now** and read the status footer across the bottom of the window.
@@ -122,7 +149,7 @@ In the Mac UI, use **Set up collection**, then the explicit **Load conversations
 
 If signing, CloudKit account status, profile expiry, or collector registration is unclear, stay in local debug/demo mode. Do not enter personal Messages paths, create a CloudKit production schema, or claim synchronization until you have run the target-specific live checks and recorded evidence. A failed or ambiguous CloudKit write must remain pending for retry; do not delete local reading history to recover.
 
-The repository currently has no recorded purchase, no confirmed CloudKit deployment, no physical-device result, and no live Messages validation. Those are owner-operated gates for a later setup session.
+The owner confirmed live Mac collection on 2026-09-19 after selecting the phone-number self-conversation. Preserve that selection. CloudKit deployment, paid signing and physical-device verification remain owner steps.
 
 ## Official references
 

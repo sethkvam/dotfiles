@@ -13,6 +13,22 @@ public enum DemoLibrary {
         }
     }
 
+    public static func seedPublicExamples(_ store: LibraryStore) throws {
+        guard store.accountID == "demo", try store.snapshot().events.isEmpty else { return }
+        let urls = [
+            "https://x.com/anshuc/status/2096008086901113339?s=42",
+            "https://x.com/joedevon/status/2095996826596024745?s=42",
+            "https://westseattleblog.com/event/dachshund-walk-on-alki/?instance_id=775218",
+            "https://eatthegains.com/wprm_print/taco-bowls"
+        ]
+        try store.transaction { state in
+            for (index, url) in urls.enumerated() {
+                try state.insert(ReadingEvent(id: "public-example-\(index)", url: url, kind: .occurrence,
+                    occurrenceID: "public-example-\(index)", occurredAt: Date().addingTimeInterval(Double(-index))), enqueue: false)
+            }
+            state.local["collection.status"] = "Public examples · collection is off"
+        }
+    }
     public static func seed(_ store: LibraryStore) throws {
         guard try store.snapshot().events.isEmpty else { return }
         let samples = [

@@ -107,7 +107,7 @@ struct LibraryRootView: View {
                             .accessibilityLabel("Library actions")
                     }
                 }
-                .sheet(item: selectedBinding) { item in detail(item).presentationDetents([.medium, .large]) }
+                .sheet(item: selectedBinding) { item in detail(item).presentationDetents([.large]) }
         }
 #else
         EmptyView()
@@ -133,45 +133,11 @@ struct LibraryRootView: View {
         .refreshable { await model.refresh() }
     }
 
-    private func detail(_ item: LibraryItem) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(item.displayTitle).font(.largeTitle.bold()).textSelection(.enabled)
-                        Text(item.domain).font(.headline).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if item.state != .unread { Button { act(item, .unread) } label: { Label("Restore", systemImage: "arrow.uturn.backward") }.buttonStyle(.bordered).accessibilityIdentifier("restore-button") }
-#if os(iOS)
-                    Button { selectedID = nil } label: { Image(systemName: "xmark.circle.fill").font(.title2) }.buttonStyle(.plain).accessibilityLabel("Close")
-#endif
-                }
-                Text(item.url).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled)
-                Label(item.latestDate.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar").font(.subheadline).foregroundStyle(.secondary)
-                decisionActions(item)
-                if let error = model.errorMessage { statusCard(title: "Needs attention", message: error, color: .red) }
-                Spacer(minLength: 30)
-            }.padding(28).frame(maxWidth: 760, alignment: .leading)
-        }
-        .navigationTitle("Details")
-#if os(iOS)
-        .navigationBarTitleDisplayMode(.inline)
-#endif
-    }
+    private func detail(_ item: LibraryItem) -> some View { ReaderContentPane(model: model, item: item) { selectedID = nil } }
 
     private var selectedItem: LibraryItem? { model.items.first { $0.id == selectedID } }
     private var selectedBinding: Binding<LibraryItem?> { Binding(get: { selectedItem }, set: { selectedID = $0?.id }) }
     private func select(_ item: LibraryItem) { selectedID = item.id }
-    private func act(_ item: LibraryItem, _ state: ReadingState) {
-        Task {
-            await model.decide(item, state: state)
-#if os(iOS)
-            if model.errorMessage == nil { selectedID = nil }
-#endif
-        }
-    }
-
     private var tabPicker: some View { Picker("View", selection: $tab) { ForEach(LibraryTab.allCases) { Text($0.title).tag($0) } }.pickerStyle(.menu).accessibilityIdentifier("tab-picker") }
     private var phoneStatus: some View {
 #if os(iOS)
@@ -191,15 +157,6 @@ struct LibraryRootView: View {
         Button("Import previous month", systemImage: "calendar.badge.plus") { showingImportConfirmation = true }.accessibilityIdentifier("import-previous-month").disabled(model.isBusy || !model.canMutate)
         Button("Collect now", systemImage: "arrow.clockwise") { Task { await model.collectNow() } }.accessibilityIdentifier("collect-now").disabled(model.isBusy || !model.canMutate)
 #endif
-    }
-    @ViewBuilder private func decisionActions(_ item: LibraryItem) -> some View {
-        VStack(spacing: 10) {
-            Button { model.open(item) } label: { Label("Open", systemImage: "safari").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.borderedProminent).tint(Color("ReadingAccent")).foregroundStyle(colorScheme == .dark ? Color.black : Color.white).accessibilityIdentifier("open-button").keyboardShortcut("o", modifiers: .command).disabled(model.isBusy)
-            if item.state == .unread {
-                Button { act(item, .read) } label: { Label("Mark read", systemImage: "checkmark").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.bordered).accessibilityIdentifier("mark-read-button").keyboardShortcut("r", modifiers: [.command, .shift]).disabled(model.isBusy || !model.canMutate)
-                Button { act(item, .dismissed) } label: { Label("Dismiss", systemImage: "minus.circle").frame(maxWidth: .infinity, minHeight: 30) }.buttonStyle(.bordered).accessibilityIdentifier("dismiss-button").keyboardShortcut("d", modifiers: [.command, .shift]).disabled(model.isBusy || !model.canMutate)
-            }
-        }
     }
     private var undoBar: some View {
         Group { if model.undoEventID != nil { HStack { Text(model.undoMessage ?? "Action completed").font(.subheadline); Spacer(); Button("Undo") { Task { await model.undo() } }.buttonStyle(.bordered).accessibilityIdentifier("undo-button"); Button { model.clearUndo() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss undo") }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 12).shadow(radius: 6, y: 2) } }
