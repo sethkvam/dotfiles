@@ -128,3 +128,14 @@ Readability 0.6.0 and DOMPurify 3.4.15 are bundled; WebKit supplies the DOM.
 Article rendering disables scripts/network and permits only bounded inline raster
 images. Remote official X embeds use separate nonpersistent WebViews. Public
 example fixtures are explicitly opt-in and never read the owner's library.
+
+## Manual categories (2026-09-19)
+
+See CATEGORY-CONTRACT.md and ADR-0007. Store envelope version 2 is an atomic
+upgrade of version 1 with every existing value preserved. Legacy event kinds
+retain their original nil schema version and validation. New category event
+kinds require schemaVersion 2 and validated kind-specific fields. All category
+operations enter the same immutable private-cloud outbox, and fetched pages with
+unsupported records retain the prior token. Category bodies/assignments do not
+enter the content cache. Tombstones permanently retire category IDs; assignment
+registers use the existing Lamport/device/event total order and exact URL keys.

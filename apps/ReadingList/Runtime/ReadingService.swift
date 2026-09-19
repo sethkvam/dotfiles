@@ -61,6 +61,15 @@ actor ReadingService {
             var eventID: String?
             var conversations: [ConversationChoice] = []
             switch request.command {
+            case "setCategory":
+                guard let id = request.categoryID, let name = request.categoryName else { throw LibraryError.invalidEvent }
+                _ = try store.setCategory(id: id, name: name, color: request.categoryColor, requestID: request.requestID)
+            case "deleteCategory":
+                guard let id = request.categoryID else { throw LibraryError.invalidEvent }
+                _ = try store.deleteCategory(id: id, requestID: request.requestID)
+            case "assignCategory":
+                guard let id = request.categoryID, let url = request.url, let assigned = request.assigned else { throw LibraryError.invalidEvent }
+                _ = try store.assignCategory(url: url, categoryID: id, assigned: assigned, requestID: request.requestID)
             case "decide":
                 guard let url = request.url, let occurrence = request.occurrenceID, let state = request.state else { throw LibraryError.invalidEvent }
                 eventID = try store.decide(url: url, occurrenceID: occurrence, state: state, requestID: request.requestID).id
@@ -93,7 +102,7 @@ actor ReadingService {
                 if Date().timeIntervalSince(lastSyncAttempt) >= 60 { Task { await self.synchronize() } }
             default: break
             }
-            if request.command == "decide" || request.command == "undo" { Task { await self.synchronize() } }
+            if ["decide", "undo", "setCategory", "deleteCategory", "assignCategory"].contains(request.command) { Task { await self.synchronize() } }
             var reply = try makeReply(store)
             reply.eventID = eventID; reply.conversations = conversations
             return reply
@@ -147,7 +156,9 @@ actor ReadingService {
         else if options.cloudContainer == nil { syncText = "Saved locally · iCloud setup required" }
         else if !canMutate { syncText = accountStatus ?? "Account paused" }
         else { syncText = "\(cloudStatus?.detail ?? accountStatus ?? "iCloud waiting") · \(snapshot.pendingEventIDs.count) pending" }
-        return ServiceReply(items: LibraryProjection.items(events: snapshot.events),
+        return ServiceReply(categories: CategoryProjection.categories(events: snapshot.events),
+                            assignments: CategoryProjection.assignments(events: snapshot.events),
+                            items: LibraryProjection.items(events: snapshot.events),
                             collectionStatus: collectionText,
                             syncStatus: syncText, selectedConversationID: snapshot.local["selectedConversation"],
                             canMutate: canMutate, accountID: snapshot.accountID)
@@ -255,6 +266,7 @@ actor ReadingService {
                 guard let title = metadata.title, !title.isEmpty else { continue }
                 // Metadata belongs to the captured account and never mutates reading decisions.
                 try capturedStore.transaction { state in
+                    guard state.clock < Int64.max else { throw LibraryError.clockExhausted }
                     try state.insert(ReadingEvent(id: UUID().uuidString, url: item.url, kind: .metadata,
                         occurrenceID: item.occurrenceID, occurredAt: Date(), clock: state.clock + 1,
                         deviceID: state.deviceID, title: String(title.prefix(4096))), enqueue: true)

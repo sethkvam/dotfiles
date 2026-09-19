@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 public enum ReadingState: String, Codable, CaseIterable, Sendable { case unread, read, dismissed }
-public enum EventKind: String, Codable, Sendable { case occurrence, decision, undo, metadata }
+public enum EventKind: String, Codable, Sendable { case occurrence, decision, undo, metadata, categoryDefinition, categoryDeletion, categoryAssignment }
 
 /// The only value permitted across the cloud boundary. Source bookkeeping is separate.
 public struct ReadingEvent: Codable, Equatable, Sendable, Identifiable {
@@ -16,26 +16,60 @@ public struct ReadingEvent: Codable, Equatable, Sendable, Identifiable {
     public var state: ReadingState?
     public var targetEventID: String?
     public var title: String?
+    public var schemaVersion: Int?
+    public var categoryID: String?
+    public var categoryName: String?
+    public var categoryColor: String?
+    public var assigned: Bool?
     public init(id: String, url: String, kind: EventKind, occurrenceID: String,
                 occurredAt: Date, clock: Int64 = 0, deviceID: String = "collector",
-                state: ReadingState? = nil, targetEventID: String? = nil, title: String? = nil) {
+                state: ReadingState? = nil, targetEventID: String? = nil, title: String? = nil,
+                schemaVersion: Int? = nil, categoryID: String? = nil, categoryName: String? = nil,
+                categoryColor: String? = nil, assigned: Bool? = nil) {
         self.id = id; self.url = url; self.kind = kind; self.occurrenceID = occurrenceID
         self.occurredAt = occurredAt; self.clock = clock; self.deviceID = deviceID
         self.state = state; self.targetEventID = targetEventID; self.title = title
+        self.schemaVersion = schemaVersion; self.categoryID = categoryID; self.categoryName = categoryName
+        self.categoryColor = categoryColor; self.assigned = assigned
     }
     public func validate() throws {
-        guard let parsed = URL(string: url), ["http", "https"].contains(parsed.scheme?.lowercased() ?? ""),
-              parsed.host != nil, !id.isEmpty, !occurrenceID.isEmpty, !deviceID.isEmpty,
-              clock >= 0, occurredAt.timeIntervalSince1970.isFinite,
-              url.utf8.count <= 16_384, id.count <= 256, occurrenceID.count <= 256,
+        guard !id.isEmpty, !deviceID.isEmpty, clock >= 0, occurredAt.timeIntervalSince1970.isFinite else { throw LibraryError.invalidEvent }
+        if [.categoryDefinition, .categoryDeletion, .categoryAssignment].contains(kind) {
+            guard schemaVersion == 2 else { throw LibraryError.unsupportedVersion }
+            guard id.utf8.count <= 256, deviceID.utf8.count <= 256, let categoryID, !categoryID.isEmpty, categoryID.utf8.count <= 128,
+                  occurrenceID.isEmpty, state == nil, targetEventID == nil, title == nil else { throw LibraryError.invalidEvent }
+            switch kind {
+            case .categoryDefinition:
+                guard url.isEmpty, assigned == nil, let name = categoryName,
+                      !name.isEmpty, name == name.trimmingCharacters(in: .whitespacesAndNewlines),
+                      name.utf8.count <= 160,
+                      categoryColor == nil || Category.colors.contains(categoryColor!) else { throw LibraryError.invalidEvent }
+            case .categoryDeletion:
+                guard url.isEmpty, categoryName == nil, categoryColor == nil, assigned == nil else { throw LibraryError.invalidEvent }
+            case .categoryAssignment:
+                guard Self.validURL(url), assigned != nil, categoryName == nil, categoryColor == nil else { throw LibraryError.invalidEvent }
+            default: break
+            }
+            return
+        }
+        // Legacy wire payloads stay unchanged. Older clients ignore new optional
+        // fields; attaching them to a legacy event would break immutable equality.
+        guard schemaVersion == nil, categoryID == nil, categoryName == nil, categoryColor == nil, assigned == nil,
+              Self.validURL(url), !occurrenceID.isEmpty, occurrenceID.count <= 256, id.count <= 256,
               (title?.count ?? 0) <= 4096 else { throw LibraryError.invalidEvent }
         switch kind {
         case .decision: guard state != nil, targetEventID == nil else { throw LibraryError.invalidEvent }
         case .undo: guard targetEventID != nil, state == nil else { throw LibraryError.invalidEvent }
         case .metadata: guard title != nil, state == nil, targetEventID == nil else { throw LibraryError.invalidEvent }
         case .occurrence: guard state == nil, targetEventID == nil else { throw LibraryError.invalidEvent }
+        default: throw LibraryError.invalidEvent
         }
     }
+    private static func validURL(_ value: String) -> Bool {
+        guard let parsed = URL(string: value) else { return false }
+        return ["http", "https"].contains(parsed.scheme?.lowercased() ?? "") && parsed.host != nil && value.utf8.count <= 16_384
+    }
+
 }
 
 public struct LibraryItem: Codable, Equatable, Sendable, Identifiable {
@@ -83,7 +117,7 @@ public enum OpaqueIdentity {
     }
 }
 public enum LibraryError: Error, LocalizedError {
-    case invalidEvent, conflictingEvent, wrongAccount, missingOccurrence, staleAction, missingDecision, unsupportedVersion, storage(String)
+    case invalidEvent, conflictingEvent, wrongAccount, missingOccurrence, staleAction, missingDecision, unsupportedVersion, categoryDeleted, clockExhausted, storage(String)
     public var errorDescription: String? {
         switch self {
         case .invalidEvent: return "A reading record was invalid. Saved links are unchanged."
@@ -93,6 +127,8 @@ public enum LibraryError: Error, LocalizedError {
         case .staleAction: return "A newer self-text arrived. Review the updated link before deciding."
         case .missingDecision: return "This action is no longer available to undo."
         case .unsupportedVersion: return "This library needs a newer app version."
+        case .categoryDeleted: return "This category was deleted. Choose or create another category."
+        case .clockExhausted: return "The library clock cannot advance. Saved records are preserved."
         case .storage: return "The library could not be saved. Check available disk space and retry."
         }
     }

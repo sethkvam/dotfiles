@@ -21,35 +21,40 @@ struct ReaderContentPane: View {
     private var status: ContentStatus? { reply?.fetch?.status }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                readerHeader
-                if let error = model.errorMessage {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-                        .fixedSize(horizontal: false, vertical: true)
+        let generation = model.accountGeneration
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    readerHeader
+                    if let error = model.errorMessage {
+                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    contentSurface
                 }
-                contentSurface
+                .padding(.horizontal, 28)
+                .padding(.vertical, 24)
+                .frame(maxWidth: 860, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .center)
             }
-            .padding(.horizontal, 28)
-            .padding(.vertical, 24)
-            .frame(maxWidth: 860, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .center)
-        }
-        .safeAreaInset(edge: .bottom) {
-            ReaderDecisionControls(model: model, item: item, close: close)
-                .padding(12).background(.regularMaterial)
+            .frame(minHeight: 0, maxHeight: .infinity)
+            .clipped()
+            VStack(spacing: 0) {
+                Divider()
+                ReaderDecisionControls(model: model, item: item, generation: generation, close: close)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(12)
+                    .frame(maxWidth: .infinity)
+            }
+            .background(.regularMaterial)
+            .layoutPriority(1)
         }
         .navigationTitle("Reader")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .task(id: item.url) {
-            await model.loadContent(for: item)
-        }
-        .onDisappear {
-            // A dismissed selection must not leave stale content attached to
-            // the next item. The model owns generation/account guards.
-            if model.contentURL == item.url { model.clearContent() }
+        .task(id: item.url + "\u{0}" + String(generation)) {
+            await model.loadContent(for: item, expectedGeneration: generation)
         }
         .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: status)
     }
@@ -58,11 +63,11 @@ struct ReaderContentPane: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(snapshot?.title ?? item.displayTitle)
+                    Text(snapshot?.title.flatMap { $0.isEmpty ? nil : $0 } ?? (snapshot?.kind == .tweet && item.title == nil ? "Post on X" : item.displayTitle))
                         .font(.largeTitle.weight(.bold))
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
-                    Text(snapshot?.byline ?? item.domain)
+                    Text(snapshot?.byline.flatMap { $0.isEmpty ? nil : $0 } ?? item.domain)
                         .font(.headline)
                         .foregroundStyle(.secondary)
                 }
@@ -104,6 +109,7 @@ struct ReaderContentPane: View {
             .tint(Color("ReadingAccent"))
             .accessibilityIdentifier("open-original-button")
             .keyboardShortcut("o", modifiers: .command)
+            CategoryAssignmentMenu(model: model, item: item)
         }
     }
 
@@ -154,12 +160,13 @@ struct ReaderContentPane: View {
     }
 
     private func contentFailure(_ message: String) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let generation = model.accountGeneration
+        return VStack(alignment: .leading, spacing: 12) {
             Label(message, systemImage: "exclamationmark.triangle")
                 .font(.headline)
             Text(reply?.fetch?.message ?? "You can retry the download or open the original link.")
                 .foregroundStyle(.secondary)
-            Button { Task { await model.loadContent(for: item, refresh: true) } } label: {
+            Button { Task { await model.loadContent(for: item, refresh: true, expectedGeneration: generation) } } label: {
                 Label("Retry", systemImage: "arrow.clockwise")
             }
             .buttonStyle(.borderedProminent)
@@ -169,6 +176,7 @@ struct ReaderContentPane: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.45), in: RoundedRectangle(cornerRadius: 14))
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("content-failure")
     }
 
@@ -185,19 +193,30 @@ struct ReaderContentPane: View {
 private struct ReaderDecisionControls: View {
     @Bindable var model: LibraryModel
     let item: LibraryItem
+    let generation: UInt64
     let close: () -> Void
 
     private var refreshDisabled: Bool {
-        let retryAt = model.contentURL == item.url ? model.content?.fetch?.retryAt : nil
         return !model.canMutate || model.isBusy
             || (model.contentURL == item.url && model.content?.fetch?.status == .loading)
-            || (retryAt.map { $0 > Date() } ?? false)
     }
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
+        Group {
+#if os(macOS)
             HStack(spacing: 10) { decisionButtons; Spacer(minLength: 0); refreshButton }
-            VStack(spacing: 8) { decisionButtons; refreshButton }
+#else
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { decisionButtons; Spacer(minLength: 0); refreshButton }
+                VStack(spacing: 8) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { decisionButtons }
+                        VStack(spacing: 8) { decisionButtons }
+                    }
+                    refreshButton
+                }
+            }
+#endif
         }
         .buttonStyle(.bordered)
         .controlSize(.large)
@@ -219,15 +238,15 @@ private struct ReaderDecisionControls: View {
         }
     }
     private var refreshButton: some View {
-        Button { Task { await model.loadContent(for: item, refresh: true) } } label: {
+        Button { Task { await model.loadContent(for: item, refresh: true, expectedGeneration: generation) } } label: {
             Label("Refresh", systemImage: "arrow.clockwise").fixedSize()
         }.accessibilityIdentifier("content-refresh-button").disabled(refreshDisabled)
     }
 
     private func decide(_ state: ReadingState) {
         Task {
-            await model.decide(item, state: state)
-            if model.errorMessage == nil { close() }
+            await model.decide(item, state: state, expectedGeneration: generation)
+            if model.accountGeneration == generation && model.errorMessage == nil { close() }
         }
     }
 }
@@ -262,12 +281,18 @@ private struct ArticleWebViewRepresentable: UIViewRepresentable {
     }
 }
 #else
+/// The surrounding SwiftUI reader owns scrolling; avoid trapping wheel events in
+/// the full-height WebKit document. Links and text selection still use WebKit.
+final class ReadingWebView: WKWebView {
+    override func scrollWheel(with event: NSEvent) { nextResponder?.scrollWheel(with: event) }
+}
+
 private struct ArticleWebViewRepresentable: NSViewRepresentable {
     let html: String; let baseURL: URL?; @Binding var height: CGFloat
     func makeNSView(context: Context) -> WKWebView { makeWebView(context.coordinator) }
     func updateNSView(_ view: WKWebView, context: Context) { context.coordinator.height = $height; context.coordinator.loadIfNeeded(html: Self.document(html), baseURL: baseURL, in: view) }
     func makeCoordinator() -> Coordinator { Coordinator() }
-    private func makeWebView(_ coordinator: Coordinator) -> WKWebView { let config = WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent(); config.defaultWebpagePreferences.allowsContentJavaScript = false; let view = WKWebView(frame: .zero, configuration: config); view.navigationDelegate = coordinator; view.setValue(false, forKey: "drawsBackground"); return view }
+    private func makeWebView(_ coordinator: Coordinator) -> WKWebView { let config = WKWebViewConfiguration(); config.websiteDataStore = .nonPersistent(); config.defaultWebpagePreferences.allowsContentJavaScript = false; let view = ReadingWebView(frame: .zero, configuration: config); view.navigationDelegate = coordinator; view.setValue(false, forKey: "drawsBackground"); return view }
     private static func document(_ body: String) -> String { ReaderHTML.document(body) }
     final class Coordinator: NSObject, WKNavigationDelegate {
         var loadedHTML: String?

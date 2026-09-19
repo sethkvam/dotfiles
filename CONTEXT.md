@@ -171,3 +171,16 @@ the local item retains its receipt without synchronizing remote completion.
 **Publication hold**:
 A restore safety state that blocks new promotion operations until the operator
 reconciles preserved post-backup history. Ambiguous deliveries remain quarantined.
+
+**Reading content snapshot**:
+A sanitized article copy or live-embed reference cached locally for one exact
+saved URL. It never changes a reading decision or creates a reading occurrence.
+
+**Reading category**:
+An owner-created label with a stable ID, name and optional color. A reading link
+may belong to multiple categories. Deletion retires the category ID permanently
+and leaves links and reading history intact.
+
+**Reading category assignment**:
+An offline-persisted association between an exact saved URL and a category ID.
+It survives Read, Dismiss, Restore, Undo and later self-texts of that URL.

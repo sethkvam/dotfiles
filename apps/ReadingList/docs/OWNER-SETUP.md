@@ -19,6 +19,26 @@ The owner confirmed collection works after selecting the phone-number
 self-conversation. Keep that selection; updating Later does not require setup
 again. No phone number is recorded in this guide.
 
+## Organize with categories
+
+1. Choose **⋯ → Manage categories → New category**. Enter a name; color is optional.
+2. Open a saved link and choose **Categories**. Select one or more categories.
+3. Use the category filter above the list. **Uncategorized** finds unassigned links.
+4. Switch between **Unread** and **History** with the same category filter.
+
+Use Manage categories to rename or delete. Deleting keeps every saved link.
+Read, Dismiss, Undo, Restore and resends keep URL assignments. Changes save
+locally while offline and enter the existing private iCloud pending queue when
+Cloud mode is configured. Content bodies stay on each device.
+
+Upgrade both devices before syncing categories. This build atomically upgrades
+the library envelope from version 1 to 2; older apps refuse that store. Back up
+the whole library directory while the collector is stopped before downgrading.
+Do not edit the version number or remove pending events to use an older app.
+For simultaneous edits, the deterministic event order chooses the name and
+assignment. Deletion permanently retires the category ID; recreating its name
+makes a new category and does not restore old assignments.
+
 ## Recover the content cache
 
 Quit Later and stop its collector before making a backup or removing a cache.

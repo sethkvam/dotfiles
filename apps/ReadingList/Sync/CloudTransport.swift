@@ -152,8 +152,9 @@ public actor SyncCoordinator {
             let paused = (error as? CloudSyncError) == .accountChanged
             let invalid = (error as? CloudSyncError) == .conflictingEvent || (error as? CloudSyncError) == .invalidRecord
                 || (error as? LibraryError).map { if case .conflictingEvent = $0 { return true }; return false } == true
-            status = .init(phase: paused ? "paused" : (invalid ? "failed" : "waiting"),
-                           detail: paused ? "iCloud account changed; sync paused" : (invalid ? "Cloud record conflict; saved library preserved" : "Sync pending; saved locally"), attempt: attempt,
+            let needsUpgrade = (error as? LibraryError).map { if case .unsupportedVersion = $0 { return true }; return false } == true
+            status = .init(phase: needsUpgrade ? "failed" : (paused ? "paused" : (invalid ? "failed" : "waiting")),
+                           detail: needsUpgrade ? "A newer Later version is required; sync paused" : (paused ? "iCloud account changed; sync paused" : (invalid ? "Cloud record conflict; saved library preserved" : "Sync pending; saved locally")), attempt: attempt,
                            retryAt: now.addingTimeInterval(delay), lastSuccess: status.lastSuccess)
         }
         do {

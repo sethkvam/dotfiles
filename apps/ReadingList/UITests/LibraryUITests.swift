@@ -61,12 +61,25 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
     }
 #endif
+#if os(macOS)
+    func testReaderActionsStayAboveCollectionStatus() {
+        let app = launch()
+        let window = surface(app)
+        let action = window.buttons["mark-read-button"]
+        XCTAssertTrue(action.waitForExistence(timeout: 10))
+        let status = window.staticTexts["collection-status"]
+        XCTAssertTrue(window.frame.contains(action.frame))
+        XCTAssertLessThanOrEqual(action.frame.maxY, status.frame.minY)
+        XCTAssertTrue(action.isHittable)
+        capture(app, "reader-visible-actions")
+    }
+#endif
     private func launch(_ extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing", "--demo"] + extra
+        app.launchArguments = ["--ui-testing", "--demo", "--root", "/tmp/lrqa-\(UUID().uuidString)"] + extra
 #if os(macOS)
         // XCTest's long TMPDIR can exceed sockaddr_un's path limit.
-        app.launchArguments += ["--root", "/tmp/Later-UI-\(UUID().uuidString)"]
+        // All platforms use an explicit short, isolated root above.
 #endif
         app.launch()
 #if os(macOS)
@@ -79,14 +92,31 @@ final class LibraryUITests: XCTestCase {
 #endif
         return app
     }
+    private func surface(_ app: XCUIApplication) -> XCUIElement {
+#if os(macOS)
+        // Choose the library window by its persistent status, not an arbitrary
+        // restored, closed, or auxiliary window.
+        return app.windows.containing(.staticText, identifier: "collection-status").firstMatch
+#else
+        return app
+#endif
+    }
     private func firstRow(_ app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-'")).firstMatch
+        surface(app).buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-'")).firstMatch
     }
     private func capture(_ app: XCUIApplication, _ name: String) {
-        let attachment = XCTAttachment(screenshot: app.screenshot())
+        let attachment = XCTAttachment(screenshot: surface(app).screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        if name.hasPrefix("reader-") {
+#if os(macOS)
+            let platform = "mac"
+#else
+            let platform = "iphone"
+#endif
+            try? app.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: "/tmp/\(name)-\(platform).png"))
+        }
     }
     private func showHistory(_ app: XCUIApplication) {
 #if os(macOS)
@@ -98,20 +128,121 @@ final class LibraryUITests: XCTestCase {
         app.buttons["History"].tap()
 #endif
     }
+#if os(iOS)
+    func testCategoryCreateAssignFilterHistoryAndDelete() {
+        let app = launch()
+        XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
+        app.buttons["Library actions"].tap()
+        app.buttons["manage-categories-button"].tap()
+        app.buttons["category-create-button"].tap()
+        let field = app.textFields["category-name-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5)); field.tap(); field.typeText("Weekend")
+        app.buttons["category-save-button"].tap()
+        XCTAssertTrue(app.buttons["category-create-button"].waitForExistence(timeout: 5))
+        capture(app, "reader-categories-manager")
+        app.buttons["Done"].tap()
+        let original = firstRow(app).identifier
+        firstRow(app).tap()
+        app.buttons["category-assignment-menu"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'category-toggle-'")).firstMatch.tap()
+        capture(app, "reader-category-assigned")
+        app.buttons["Close reader"].tap()
+        app.buttons["category-filter-picker"].tap()
+        app.buttons["Weekend"].tap()
+        XCTAssertTrue(app.buttons[original].waitForExistence(timeout: 5))
+        app.buttons[original].tap()
+        app.buttons["mark-read-button"].tap()
+        showHistory(app)
+        XCTAssertTrue(app.buttons[original].waitForExistence(timeout: 5))
+        capture(app, "reader-category-history")
+        app.buttons["Library actions"].tap()
+        app.buttons["manage-categories-button"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'category-delete-'")).firstMatch.tap()
+        app.alerts.buttons["Delete"].tap()
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons[original].waitForExistence(timeout: 5), "Deleting a category keeps the link")
+    }
+#endif
     func testUnreadOpenAndExplicitRead() {
         let app = launch()
         let row = firstRow(app)
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         capture(app, "Library")
         row.tap()
-        XCTAssertTrue(app.buttons["open-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["open-original-button"].waitForExistence(timeout: 5))
         capture(app, "Link detail")
-        app.buttons["open-button"].tap()
+        app.buttons["open-original-button"].tap()
         app.activate()
         XCTAssertTrue(app.buttons["mark-read-button"].waitForExistence(timeout: 5), "Open must leave the selected link unread")
         app.buttons["mark-read-button"].tap()
         XCTAssertTrue(app.buttons["undo-button"].waitForExistence(timeout: 5))
         capture(app, "Marked read with Undo")
+    }
+
+    func testReaderContentAppearsAndCanRefresh() {
+        let app = launch()
+        XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
+        firstRow(app).tap()
+        XCTAssertTrue(surface(app).buttons["open-original-button"].waitForExistence(timeout: 5))
+        let article = surface(app).webViews.firstMatch
+        XCTAssertTrue(article.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(article.staticTexts.matching(NSPredicate(format: "label CONTAINS 'This synthetic article is saved'")).firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(surface(app).buttons["mark-read-button"].exists, "Viewing an article must leave its decision unread")
+        capture(app, "reader-ready")
+        app.swipeUp()
+        capture(app, "reader-scrolled")
+        app.swipeDown()
+        let refresh = surface(app).buttons["content-refresh-button"]
+        XCTAssertTrue(refresh.waitForExistence(timeout: 5))
+        refresh.tap()
+        XCTAssertTrue(article.waitForExistence(timeout: 8))
+        XCTAssertTrue(surface(app).buttons["mark-read-button"].exists)
+        capture(app, "reader-refreshed")
+    }
+    func testReaderUnavailableKeepsDecisionsAvailable() {
+        let app = launch(["--reader-unavailable"])
+        XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
+        firstRow(app).tap()
+        XCTAssertTrue(surface(app).buttons["content-retry-button"].waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(surface(app).buttons["open-original-button"].exists)
+        XCTAssertTrue(surface(app).buttons["mark-read-button"].isEnabled)
+        capture(app, "reader-unavailable")
+    }
+    func testReaderFailedRefreshRetainsBody() {
+        let app = launch(["--reader-refresh-failure"])
+        XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
+        firstRow(app).tap()
+        XCTAssertTrue(surface(app).webViews.firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+        surface(app).buttons["content-refresh-button"].tap()
+        let stale = surface(app).staticTexts.matching(NSPredicate(format: "label CONTAINS 'Saved copy · refresh available' OR value CONTAINS 'Saved copy · refresh available'")).firstMatch
+        XCTAssertTrue(stale.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(surface(app).webViews.firstMatch.exists)
+        XCTAssertTrue(surface(app).buttons["mark-read-button"].exists)
+        XCTAssertTrue(surface(app).webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'This synthetic article is saved'")).firstMatch.waitForExistence(timeout: 10))
+        capture(app, "reader-refresh-failure")
+    }
+    func testReaderCachedArticleSurvivesRelaunch() {
+        let app = launch()
+        XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
+        let originalID = firstRow(app).identifier
+        firstRow(app).tap()
+        XCTAssertTrue(surface(app).webViews.firstMatch.waitForExistence(timeout: 12))
+        XCTAssertTrue(surface(app).webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'This synthetic article is saved'")).firstMatch.waitForExistence(timeout: 10))
+        app.terminate()
+        // On iPhone this makes a fresh service refuse a download; the saved body must still render.
+        app.launchArguments += ["--reader-unavailable"]
+        app.launch()
+#if os(macOS)
+        app.activate()
+        if !app.windows.firstMatch.waitForExistence(timeout: 5) { app.typeKey("n", modifierFlags: .command) }
+#endif
+        XCTAssertTrue(surface(app).buttons[originalID].waitForExistence(timeout: 8))
+        surface(app).buttons[originalID].tap()
+        XCTAssertTrue(surface(app).webViews.firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(surface(app).buttons["mark-read-button"].exists)
+        XCTAssertFalse(surface(app).buttons["content-retry-button"].exists)
+        XCTAssertTrue(surface(app).webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'This synthetic article is saved'")).firstMatch.waitForExistence(timeout: 10))
+        capture(app, "reader-cached-relaunch")
     }
     func testUndoAndDismiss() {
         let app = launch()
@@ -119,12 +250,12 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         let originalID = row.identifier
         row.tap()
-        XCTAssertTrue(app.buttons["dismiss-button"].waitForExistence(timeout: 5))
-        app.buttons["dismiss-button"].tap()
-        XCTAssertTrue(app.buttons["undo-button"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons[originalID].exists)
-        app.buttons["undo-button"].tap()
-        XCTAssertTrue(app.buttons[originalID].waitForExistence(timeout: 5))
+        XCTAssertTrue(surface(app).buttons["dismiss-button"].waitForExistence(timeout: 5))
+        surface(app).buttons["dismiss-button"].tap()
+        XCTAssertTrue(surface(app).buttons["undo-button"].waitForExistence(timeout: 5))
+        XCTAssertFalse(surface(app).buttons[originalID].exists)
+        surface(app).buttons["undo-button"].tap()
+        XCTAssertTrue(surface(app).buttons[originalID].waitForExistence(timeout: 5))
         capture(app, "Undo restored unread")
     }
     func testHistoryRestore() {
@@ -133,53 +264,53 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         let originalID = row.identifier
         row.tap()
-        XCTAssertTrue(app.buttons["mark-read-button"].waitForExistence(timeout: 5))
-        app.buttons["mark-read-button"].tap()
-        XCTAssertTrue(app.buttons["undo-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(surface(app).buttons["mark-read-button"].waitForExistence(timeout: 5))
+        surface(app).buttons["mark-read-button"].tap()
+        XCTAssertTrue(surface(app).buttons["undo-button"].waitForExistence(timeout: 5))
         showHistory(app)
-        XCTAssertTrue(app.buttons[originalID].waitForExistence(timeout: 8))
+        XCTAssertTrue(surface(app).buttons[originalID].waitForExistence(timeout: 8))
         capture(app, "Searchable history")
-        app.buttons[originalID].tap()
-        XCTAssertTrue(app.buttons["restore-button"].waitForExistence(timeout: 5))
-        app.buttons["restore-button"].tap()
-        XCTAssertTrue(app.buttons[originalID].waitForNonExistence(timeout: 5))
+        surface(app).buttons[originalID].tap()
+        XCTAssertTrue(surface(app).buttons["restore-button"].waitForExistence(timeout: 5))
+        surface(app).buttons["restore-button"].tap()
+        XCTAssertTrue(surface(app).buttons[originalID].waitForNonExistence(timeout: 5))
     }
     func testSearchEmptyState() {
         let app = launch()
         let search = app.searchFields.firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 8))
         search.tap(); search.typeText("no such link")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == 'No matching links'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(surface(app).staticTexts.matching(NSPredicate(format: "label == 'No matching links'")).firstMatch.waitForExistence(timeout: 5))
         capture(app, "Empty search")
     }
     func testFailureStateIsVisible() {
         let app = launch(["--failure-demo"])
 #if os(macOS)
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value CONTAINS[c] 'failed'")).firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(surface(app).staticTexts.matching(NSPredicate(format: "value CONTAINS[c] 'failed'")).firstMatch.waitForExistence(timeout: 8))
 #else
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'failed'")).firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(surface(app).staticTexts.matching(NSPredicate(format: "label CONTAINS[c] 'failed'")).firstMatch.waitForExistence(timeout: 8))
 #endif
         XCTAssertTrue(firstRow(app).exists, "Collection failure must keep saved links visible")
         capture(app, "Collection failure keeps links")
     }
     func testEmptyLibrary() {
         let app = launch(["--empty-demo"])
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label == 'All caught up'")).firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(surface(app).staticTexts.matching(NSPredicate(format: "label == 'All caught up'")).firstMatch.waitForExistence(timeout: 8))
         capture(app, "Empty library")
     }
 #if os(iOS)
     func testLargeTextDetailAndSheetDismissal() {
         let app = XCUIApplication()
-        app.launchArguments = ["--ui-testing", "--demo", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launchArguments = ["--ui-testing", "--demo", "--root", "/tmp/lrqa-\(UUID().uuidString)", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
         capture(app, "Large text library")
         firstRow(app).tap()
-        XCTAssertTrue(app.buttons["open-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(surface(app).buttons["open-original-button"].waitForExistence(timeout: 5))
         // The native sheet is scrollable at accessibility text sizes.
         app.swipeUp()
         capture(app, "Large text detail")
-        let close = app.buttons["Close"]
+        let close = surface(app).buttons["Close reader"]
         if !close.isHittable { app.swipeDown() }
         close.tap()
         XCTAssertTrue(firstRow(app).waitForExistence(timeout: 5))

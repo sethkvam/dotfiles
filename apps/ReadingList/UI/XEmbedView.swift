@@ -37,7 +37,11 @@ struct XEmbedView: View {
     func make(url: String) -> WKWebView {
         let c = WKWebViewConfiguration(); c.websiteDataStore = .nonPersistent()
         c.userContentController.add(self, name: "embedState")
+#if os(macOS)
+        let v = ReadingWebView(frame: .zero, configuration: c)
+#else
         let v = WKWebView(frame: .zero, configuration: c)
+#endif
         v.navigationDelegate = self; v.uiDelegate = self
 #if os(iOS)
         v.scrollView.isScrollEnabled = false

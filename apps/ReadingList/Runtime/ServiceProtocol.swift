@@ -10,8 +10,14 @@ struct ServiceRequest: Codable, Sendable {
     var state: ReadingState?
     var eventID: String?
     var conversationID: String?
+    var categoryID: String?
+    var categoryName: String?
+    var categoryColor: String?
+    var assigned: Bool?
 }
 struct ServiceReply: Codable, Sendable {
+    var categories: [Category] = []
+    var assignments: [ItemCategory] = []
     var content: ContentReply?
     var items: [LibraryItem] = []
     var collectionStatus = "Collection has not been set up"

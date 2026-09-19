@@ -5,12 +5,13 @@ import os
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
 
-binary = Path('/tmp/reading-build/Build/Products/Debug/LaterMac.app/Contents/MacOS/ReadingCollector')
-root = Path(tempfile.mkdtemp(prefix='later-smoke-'))
+binary = Path(sys.argv[1] if len(sys.argv) > 1 else '/tmp/reading-build/Build/Products/Debug/LaterMac.app/Contents/MacOS/ReadingCollector')
+root = Path(tempfile.mkdtemp(prefix='lr-smoke-', dir='/tmp'))
 started = time.monotonic()
 def launch():
     proc = subprocess.Popen([str(binary), '--root', str(root), '--demo'], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -35,6 +36,18 @@ try:
     item=initial['items'][0]
     denied=call('decide',expectedAccountID='different-account',url=item['url'],occurrenceID=item['occurrenceID'],state='read')
     assert denied.get('error') and denied['items'][0]['state']=='unread'
+    category=str(uuid.uuid4())
+    created=call('setCategory',categoryID=category,categoryName='Smoke reading')
+    assert created['categories'][0]['id']==category
+    assigned=call('assignCategory',url=item['url'],categoryID=category,assigned=True)
+    assert assigned['assignments']==[dict(url=item['url'],categoryID=category)]
+    content=call('content',url=item['url'])
+    for _ in range(40):
+        if content.get('content',{}).get('snapshot'): break
+        time.sleep(.1); content=call('content',url=item['url'])
+    assert content['content']['snapshot']['body']
+    ordinary=call('snapshot')
+    assert 'content' not in ordinary and ordinary['items'][0]['state']=='unread'
     request=str(uuid.uuid4())
     decision=call('decide',requestID=request,url=item['url'],occurrenceID=item['occurrenceID'],state='read')
     assert decision['items'][0]['state']=='read'
@@ -47,9 +60,12 @@ try:
     recovered=call('decide',requestID=request,url=item['url'],occurrenceID=item['occurrenceID'],state='read')
     assert recovered['eventID']==decision['eventID'] and recovered['items'][0]['state']=='read'
     undo=call('undo',eventID=request); assert undo['items'][0]['state']=='unread'
+    assert undo['assignments']==assigned['assignments']
+    deleted=call('deleteCategory',categoryID=category)
+    assert not deleted['categories'] and not deleted['assignments'] and len(deleted['items'])==5
     call('failure'); assert 'failed' in call('snapshot')['collectionStatus']
     assert len(call('snapshot')['items'])==5
-    print(f'PASS collector socket permissions, account gate, single writer, replay, crash/restart, Undo, failure preservation ({time.monotonic()-started:.2f}s)')
+    print(f'PASS collector socket permissions, account gate, single writer, replay, crash/restart, Undo, content isolation, categories, failure preservation ({time.monotonic()-started:.2f}s)')
     print(f'Synthetic fixture store: {root}')
 finally:
     proc.terminate(); proc.wait(timeout=5)

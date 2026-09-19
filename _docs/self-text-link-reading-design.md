@@ -197,3 +197,14 @@ self-conversation rather than the email conversation. The selected conversation
 and existing library must be preserved. No phone number, source messages or
 personal library export is recorded here. This is owner-reported evidence, not
 an agent inspection of Messages.
+
+## Manual categories (approved 2026-09-19)
+
+The owner approved multiple manual categories per exact URL after content
+reading. Categories have stable IDs, names and optional colors. Create, rename,
+delete, assign/unassign and All/Uncategorized/category filters work across Unread
+and History. Assignments survive reading decisions and resends. Categories save
+offline and use the private CloudKit event path; article bodies remain local.
+Deletion never deletes links and cannot be undone by delayed rename/assignment
+records. No AI classification, nested hierarchy or task integration is included.
+See ADR-0007 for migration, compatibility and deterministic concurrent changes.

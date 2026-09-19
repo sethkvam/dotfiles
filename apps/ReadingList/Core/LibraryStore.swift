@@ -2,7 +2,7 @@ import Foundation
 import CSQLite
 
 public struct StoreSnapshot: Codable, Equatable, Sendable {
-    public var version = 1
+    public var version = 2
     public var accountID: String
     public var deviceID: String
     public var clock: Int64 = 0
@@ -62,9 +62,10 @@ public final class LibraryStore: @unchecked Sendable {
         let result = sqlite3_step(statement)
         if result == SQLITE_DONE { return StoreSnapshot(accountID: accountID) }
         guard result == SQLITE_ROW, let bytes = sqlite3_column_blob(statement, 0) else { throw LibraryError.storage("read") }
-        let snapshot = try decoder.decode(StoreSnapshot.self, from: Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0))))
-        guard snapshot.version == 1 else { throw LibraryError.unsupportedVersion }
+        var snapshot = try decoder.decode(StoreSnapshot.self, from: Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0))))
+        guard snapshot.version == 1 || snapshot.version == 2 else { throw LibraryError.unsupportedVersion }
         guard snapshot.accountID == accountID else { throw LibraryError.wrongAccount }
+        snapshot.version = 2 // Atomic envelope-only migration; every existing field is retained.
         return snapshot
     }
     public func snapshot() throws -> StoreSnapshot {
@@ -77,7 +78,7 @@ public final class LibraryStore: @unchecked Sendable {
         do {
             var state = try load()
             let result = try body(&state)
-            guard state.accountID == accountID, state.version == 1 else { throw LibraryError.wrongAccount }
+            guard state.accountID == accountID, state.version == 2 else { throw LibraryError.wrongAccount }
             let bytes = try encoder.encode(state)
             var statement: OpaquePointer?
             guard sqlite3_prepare_v2(database, "INSERT OR REPLACE INTO library(id,payload) VALUES(1,?)", -1, &statement, nil) == SQLITE_OK else { throw LibraryError.storage("write") }
@@ -100,6 +101,7 @@ public final class LibraryStore: @unchecked Sendable {
             }
             guard snapshot.events.contains(where: { $0.kind == .occurrence && $0.url == url && $0.occurrenceID == occurrenceID }) else { throw LibraryError.missingOccurrence }
             // Delayed commands retain their observed occurrence even if a newer one arrived.
+            guard snapshot.clock < Int64.max else { throw LibraryError.clockExhausted }
             let event = ReadingEvent(id: requestID, url: url, kind: .decision, occurrenceID: occurrenceID,
                                      occurredAt: Date(), clock: snapshot.clock + 1, deviceID: snapshot.deviceID, state: desired)
             try snapshot.insert(event, enqueue: true)
@@ -113,6 +115,7 @@ public final class LibraryStore: @unchecked Sendable {
                 return existing
             }
             guard let original = snapshot.events.first(where: { $0.id == eventID && $0.kind == .decision && $0.deviceID == snapshot.deviceID }) else { throw LibraryError.missingDecision }
+            guard snapshot.clock < Int64.max else { throw LibraryError.clockExhausted }
             let event = ReadingEvent(id: requestID, url: original.url, kind: .undo, occurrenceID: original.occurrenceID,
                                      occurredAt: Date(), clock: snapshot.clock + 1, deviceID: snapshot.deviceID, targetEventID: eventID)
             try snapshot.insert(event, enqueue: true)

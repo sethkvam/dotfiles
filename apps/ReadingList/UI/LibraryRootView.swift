@@ -9,6 +9,8 @@ struct LibraryRootView: View {
     @State private var query = ""
     @State private var selectedID: String?
     @State private var showingSetup = false
+    @State private var showingCategoryManager = false
+    @State private var categoryFilter: CategoryFilter = .all
     @Environment(\.colorScheme) private var colorScheme
     @State private var showingImportConfirmation = false
 
@@ -18,7 +20,14 @@ struct LibraryRootView: View {
         let wanted: Set<ReadingState> = tab == .unread ? [.unread] : [.read, .dismissed]
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return model.items.filter { item in
-            wanted.contains(item.state) && (needle.isEmpty ||
+            let categoryMatch: Bool = {
+                switch categoryFilter {
+                case .all: return true
+                case .uncategorized: return !model.assignments.contains { $0.url == item.url }
+                case .category(let id): return model.assignments.contains { $0.url == item.url && $0.categoryID == id }
+                }
+            }()
+            return wanted.contains(item.state) && categoryMatch && (needle.isEmpty ||
                 item.displayTitle.lowercased().contains(needle) ||
                 item.url.lowercased().contains(needle) ||
                 item.domain.lowercased().contains(needle))
@@ -28,24 +37,36 @@ struct LibraryRootView: View {
     public var body: some View {
         Group {
 #if os(macOS)
-            macLayout
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 0) {
-                        Divider()
-                        CollectionStatusFooter(collection: model.collectionStatus, sync: model.syncStatus,
-                            activity: model.collectionActivity, error: model.errorMessage)
-                    }
-                }
+            VStack(spacing: 0) {
+                macLayout.frame(maxHeight: .infinity)
+                Divider()
+                CollectionStatusFooter(collection: model.collectionStatus, sync: model.syncStatus,
+                    activity: model.collectionActivity, error: model.errorMessage)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 #else
             phoneLayout
 #endif
         }
         .task { await model.refresh() }
         .sheet(isPresented: $showingSetup) { setupSheet }
+        .sheet(isPresented: $showingCategoryManager) { CategoryManagerView(model: model) }
         .alert("Import previous month?", isPresented: $showingImportConfirmation) {
             Button("Import") { Task { await model.importPreviousMonth() } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Older links keep their original dates and decisions.") }
+        .onChange(of: selectedID) { _, id in if id == nil { model.clearContent() } }
+        .onChange(of: model.accountGeneration) { _, _ in
+            showingCategoryManager = false; showingSetup = false; showingImportConfirmation = false; categoryFilter = .all
+#if os(macOS)
+            selectedID = filteredItems.first?.id
+#else
+            selectedID = nil
+#endif
+        }
+        .onChange(of: model.categories.map(\.id)) { _, ids in
+            if case .category(let id) = categoryFilter, !ids.contains(id) { categoryFilter = .all }
+        }
         .safeAreaInset(edge: .bottom) { undoBar }
     }
 
@@ -79,6 +100,9 @@ struct LibraryRootView: View {
             ToolbarItem(placement: .automatic) {
                 Menu {
                     setupActions
+                    Divider()
+                    Button("Manage categories", systemImage: "tag") { showingCategoryManager = true }
+                        .accessibilityIdentifier("manage-categories-button")
                 } label: { Label("Library actions", systemImage: "ellipsis.circle") }
             }
         }
@@ -103,6 +127,9 @@ struct LibraryRootView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             setupActions
+                            Divider()
+                            Button("Manage categories", systemImage: "tag") { showingCategoryManager = true }
+                                .accessibilityIdentifier("manage-categories-button")
                         } label: { Image(systemName: "ellipsis.circle") }
                             .accessibilityLabel("Library actions")
                     }
@@ -115,25 +142,36 @@ struct LibraryRootView: View {
     }
 
     private var itemList: some View {
-        Group {
-            if filteredItems.isEmpty {
-                ContentUnavailableView(query.isEmpty ? tab.emptyTitle : "No matching links", systemImage: query.isEmpty ? (tab == .unread ? "tray" : "clock.arrow.circlepath") : "magnifyingglass", description: Text(query.isEmpty ? tab.emptyMessage : "Try a different title, URL, or domain."))
-                    .accessibilityIdentifier("empty-state")
-            } else {
-                List(selection: $selectedID) {
-                    ForEach(filteredItems) { item in
-                        LibraryRow(item: item, tab: tab, isSelected: selectedID == item.id) { select(item) }
-                            .tag(item.id)
-                            .accessibilityIdentifier("library-row-\(item.id)")
+        VStack(alignment: .leading, spacing: 0) {
+            CategoryFilterPicker(selection: $categoryFilter, categories: model.categories)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+            Group {
+                if filteredItems.isEmpty {
+                    let categoryIsFiltered = categoryFilter != .all
+                    ContentUnavailableView(categoryIsFiltered ? "No links in this category" : (query.isEmpty ? tab.emptyTitle : "No matching links"), systemImage: categoryIsFiltered ? "tag" : (query.isEmpty ? (tab == .unread ? "tray" : "clock.arrow.circlepath") : "magnifyingglass"), description: Text(categoryIsFiltered ? "Choose another category or show all links." : (query.isEmpty ? tab.emptyMessage : "Try a different title, URL, or domain.")))
+                        .accessibilityIdentifier("empty-state")
+                } else {
+                    List(selection: $selectedID) {
+                        ForEach(filteredItems) { item in
+                            LibraryRow(item: item, tab: tab, isSelected: selectedID == item.id) { select(item) }
+                                .tag(item.id)
+                                .accessibilityIdentifier("library-row-\(item.id)")
+                        }
                     }
+                    .listStyle(.plain)
                 }
-                .listStyle(.plain)
             }
+            .frame(maxHeight: .infinity)
         }
         .refreshable { await model.refresh() }
     }
 
-    private func detail(_ item: LibraryItem) -> some View { ReaderContentPane(model: model, item: item) { selectedID = nil } }
+    private func detail(_ item: LibraryItem) -> some View {
+        let generation = model.accountGeneration
+        return ReaderContentPane(model: model, item: item) {
+            if generation == model.accountGeneration { selectedID = nil }
+        }
+    }
 
     private var selectedItem: LibraryItem? { model.items.first { $0.id == selectedID } }
     private var selectedBinding: Binding<LibraryItem?> { Binding(get: { selectedItem }, set: { selectedID = $0?.id }) }
@@ -159,7 +197,8 @@ struct LibraryRootView: View {
 #endif
     }
     private var undoBar: some View {
-        Group { if model.undoEventID != nil { HStack { Text(model.undoMessage ?? "Action completed").font(.subheadline); Spacer(); Button("Undo") { Task { await model.undo() } }.buttonStyle(.bordered).accessibilityIdentifier("undo-button"); Button { model.clearUndo() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss undo") }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 12).shadow(radius: 6, y: 2) } }
+        let generation = model.accountGeneration
+        return Group { if model.undoEventID != nil { HStack { Text(model.undoMessage ?? "Action completed").font(.subheadline); Spacer(); Button("Undo") { Task { await model.undo(expectedGeneration: generation) } }.buttonStyle(.bordered).accessibilityIdentifier("undo-button"); Button { model.clearUndo() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss undo") }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 12).shadow(radius: 6, y: 2) } }
     }
     @ViewBuilder private var setupSheet: some View {
 #if os(macOS)

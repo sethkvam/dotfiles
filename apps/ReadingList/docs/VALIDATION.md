@@ -1,39 +1,144 @@
-# Reader delivery work — 2026-09-19
+# Reader and categories delivery — 2026-09-19
 
 The owner confirms live Mac collection works after choosing the phone-number
 self-conversation rather than the email conversation. This supersedes the earlier
-unresolved collection note below. No number, Messages database or personal link
-library was inspected for this implementation.
+unresolved note below. No number, Messages database, or personal library contents
+were inspected for this implementation. All development stores were synthetic;
+the four public URLs were explicitly authorized by the owner.
 
-Content-stage evidence:
+## Deterministic and native evidence
 
-- Baseline: 32 package tests passed in 3.51s.
-- Integrated package run: 13 XCTest tests and 42 Swift Testing declarations,
-  with three host-WebKit cases intentionally skipped in the sandbox; 5.93s total.
-- Explicit host-WebKit extraction suite: all 14 declarations passed; build 3.34s,
-  tests 0.488s. Synthetic DOM, sanitizer, paragraphs/headings/links/images, short
-  pages, request limits, redirects, cancellation, timeouts and image bounds.
-- Cache/service tests cover populated-envelope preservation, interruption,
-  account isolation, exact query identity, concurrent reading decisions,
-  last-good-copy retention, invalid completions and snapshot payload separation.
-- Mac and iPhone native targets built (10.18s and 4.78s initial integrated runs).
-- Updated architecture Mermaid renders successfully. Owner schemes are preserved.
+| Check | Result and elapsed time |
+| --- | --- |
+| Baseline package | 32 tests passed, 3.51s |
+| Final package | 13 XCTest plus 63 Swift Testing declarations; three host-WebKit cases skipped in this run. Build 0.27s; Swift tests 0.135s |
+| Explicit host-WebKit extraction | All 14 extraction declarations passed; build 3.34s, tests 0.488s |
+| Bundled collector / real local socket | Passed in 1.31s: single writer, permissions, account gate, replay, kill/restart, Undo, categories, content-response separation |
+| Native Mac build | Passed; final renderer build 4.68s (see local build log for exact invocation) |
+| Native iPhone simulator suite | All 12 tests passed; tests 177.99s, build/runner total 217.82s |
+| Stronger iPhone cache checks | Both passed again with actual article-text assertions, 68.90s total; screenshots replaced after pixel inspection |
+| Mac XCTest | Two runner initialization failures; no case ran. Final failure: timeout enabling automation mode after about 60s (79.30s total) |
+| Architecture Mermaid | Rendered successfully |
 
-Public-network evidence is separate from deterministic tests. The actual native
-fetcher retained event description/date/location for the exact supplied query URL,
-and recipe ingredients, instructions, times and inline photo. Final extraction
-smoke: 1.94s. See `../Content/THIRD-PARTY.md` and its opt-in public-smoke script.
+The package cases cover paragraphs, headings, links, images, short structured
+pages, sanitization, redirects, timeouts, errors, body/image/response limits,
+cache persistence, interrupted jobs, stale completions, account isolation, and
+unchanged reading intent. Category cases cover populated version-1 migration,
+write-failure rollback, future-version preservation, legacy wire decoding,
+CRUD/replay, exact URL assignments, History/resends, permanent deletion,
+offline replay, and concurrent delivery in both orders. Account-session cases
+cover delayed replies, A→B→A, and sign-out. Live account switching is not claimed.
 
-The two exact supplied X posts both rendered with official widgets.js/createTweet
-in an isolated native WebKit probe; pixels were inspected (46.76s two-post run).
-The first official embed truncates the longer post behind X's Show more; the
-second displays its quoted-link card. This is live embed evidence, not offline
-native tweet extraction, and it precedes final app-pane verification.
+Final iPhone tests cover categories (create, assign, filter, History, delete),
+reader rendering/scroll/refresh, failed refresh retaining text, unavailable
+content, cached relaunch with downloads refused, large text/sheet dismissal,
+Open original, Read, Dismiss, Undo, Restore, and search. The first pass was 11/12:
+a parent accessibility identifier hid the Retry button's identifier. This was
+fixed and the entire final suite passed. Pixel inspection also drove a smaller,
+full-width action bar and a wait for actual article text before capture.
 
-The initial Mac native UI runner timed out enabling automation after 70.988s;
-no test case ran. This is not a passing Mac UI suite. Direct native and simulator
-pane validation continues for final integrated delivery. Historical evidence
-below applies to its dated implementation, not automatically to the new reader.
+Mac manual native checks used a separately identified QA app and short isolated
+roots. They verified article rendering, wheel scrolling, loading, cached relaunch,
+failed refresh retaining text, unavailable/Retry, category create/rename/assign/
+filter/persistence, and Read/Undo/Dismiss/Restore. The window was selected by the
+QA bundle and its current window identity. No simultaneous native UI drivers ran.
+The desktop-control discovery call stalled for 88 minutes despite a requested
+30-second timeout; subsequent interactions worked. Mac XCTest remains unverified.
+
+Pixel review found the collection-status safe-area inset covering the reader
+buttons despite their accessibility presence. Both footers now reserve normal
+layout space. A targeted window-scoped regression test is included but could not
+run because of the Mac automation initialization failure. Full-height WebKit
+views forward wheel events to the surrounding reader using AppKit's documented
+responder chain; native wheel scrolling then reached the recipe instructions.
+
+## Public-network checks
+
+The actual installed-style native runtime fetched these exact URLs, including
+query identity. The extraction-only smoke took 1.94s; app-pane checks were a
+separate interactive session around 16:34–16:39 America/Los_Angeles.
+
+| Exact saved URL | Actual Mac app result |
+| --- | --- |
+| `https://x.com/anshuc/status/2096008086901113339?s=42` | Official live embed rendered author and post. X truncates the long post behind its own Show more link. |
+| `https://x.com/joedevon/status/2095996826596024745?s=42` | Official live embed rendered author, post, and quoted-link card. |
+| `https://westseattleblog.com/event/dachshund-walk-on-alki/?instance_id=775218` | Local article rendered description, September 5 date, 10 AM time, Alki Statue of Liberty Plaza/address, and free admission; no site navigation/comments/sidebar. |
+| `https://eatthegains.com/wprm_print/taco-bowls` | Local article rendered inline photo, times/servings, three ingredient groups, and four instruction steps. |
+
+The two tweets also rendered in a separate isolated official-WebKit probe
+(46.76s). Tweets remain remote embeds, not locally extracted or offline text.
+No public example failed in the final app run. Login-required and unavailable
+behavior was tested with synthetic fixtures; access controls were not bypassed.
+No full third-party article was committed as a test fixture. Screenshots are
+validation evidence, not automated fixture inputs.
+
+## Rendered evidence
+
+[Mac reader](evidence/2026-09-19-reader/mac-reader.png) ·
+[Mac failed refresh](evidence/2026-09-19-reader/mac-refresh-failure.png) ·
+[Mac unavailable](evidence/2026-09-19-reader/mac-unavailable.png) ·
+[First X post](evidence/2026-09-19-reader/mac-x-first.png) ·
+[Second X post](evidence/2026-09-19-reader/mac-x-second.png) ·
+[Short event](evidence/2026-09-19-reader/mac-event.png) ·
+[Recipe ingredients](evidence/2026-09-19-reader/mac-recipe-ingredients.png) ·
+[Recipe instructions](evidence/2026-09-19-reader/mac-recipe-instructions.png).
+
+[iPhone reader](evidence/2026-09-19-reader/iphone-ready.png) ·
+[Scrolled article](evidence/2026-09-19-reader/iphone-scrolled.png) ·
+[Cached relaunch](evidence/2026-09-19-reader/iphone-cached-relaunch.png) ·
+[Failed refresh](evidence/2026-09-19-reader/iphone-refresh-failure.png) ·
+[Unavailable](evidence/2026-09-19-reader/iphone-unavailable.png) ·
+[Category manager](evidence/2026-09-19-reader/iphone-categories-manager.png) ·
+[Assigned category](evidence/2026-09-19-reader/iphone-category-assigned.png) ·
+[Category in History](evidence/2026-09-19-reader/iphone-category-history.png) ·
+[Largest text](evidence/2026-09-19-reader/iphone-large-text-detail.png).
+
+Screenshots contain synthetic libraries or the four authorized public links.
+All listed images were inspected as pixels. The largest accessibility size uses
+stacked actions and requires scrolling through the expanded header. Full
+VoiceOver navigation and a physical iPhone were not exercised.
+
+## Local installation
+
+Updated `/Users/kvams/Applications/LaterMac.app` on 2026-09-19 at 16:51
+America/Los_Angeles. Replacement took 0.30s. The app executable, debug library,
+and collector match the verified build byte-for-byte, and strict deep signature
+verification passes. The collector was restarted directly after replacement;
+it accepts the existing mode-0600 local socket. Verification sent no request
+and read no library payload. Registration and Messages permissions were unchanged.
+
+The stopped library was copied opaquely to a mode-0700 local recovery directory;
+no database was decoded or printed. Existing data stays at `LaterLocal`:
+
+- Prior app: `/Users/kvams/Applications/LaterMac.pre-reader-20260919T165153.app`
+- Recovery data: `/Users/kvams/Library/Application Support/LaterLocal.pre-reader-20260919T165153`
+
+These are local rollback copies, not another active library. Do not run the old
+app against the migrated current store. The normal app was reopened and task-owned
+synthetic collectors were stopped. Owner-live collection after this update was
+not inspected; the earlier owner-confirmed working selection remains the source
+of live-collection evidence.
+
+## Recovery and evidence boundaries
+
+The migration retains events, receipts, checkpoints, selected conversation,
+pending sync work, and decisions. Content stays in separate per-account local
+SQLite caches; no body enters CloudKit or ordinary snapshots. Failed refreshes
+retain their last usable body; interrupted loads become retryable after restart.
+See [ADR-0006](../../../docs/adr/0006-cache-reading-content-locally.md),
+[ADR-0007](../../../docs/adr/0007-sync-manual-reading-categories.md), and the
+[owner guide](OWNER-SETUP.md) for limits, eviction, conflict, and recovery rules.
+Public DNS preflight is not connection pinning; DNS rebinding remains a stated
+limitation. General extraction may omit complex dynamic or access-controlled
+content. No paid API, backend service, unbundled Node/Python runtime, publication,
+or live CloudKit provisioning was added.
+
+CloudKit convergence/account boundaries have deterministic fixture evidence only.
+Physical-device signing, live private CloudKit delivery, and owner-live collection
+revalidation remain external checks. The owner's earlier successful phone-number
+collection is owner-confirmed evidence, not an agent inspection. Upgrade all
+clients before synchronizing category schema 2. Historical evidence below applies
+to its dated implementation, not automatically to the new reader.
 
 # Native delivery evidence — 2026-09-17
 
