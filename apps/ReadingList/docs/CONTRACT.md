@@ -46,8 +46,9 @@ decide(url:String, occurrenceID:String, state:ReadingState,
 undo(eventID:String, requestID:String = UUID().uuidString) throws -> ReadingEvent.
 StoreSnapshot: version:Int=1, accountID:String, deviceID:String, clock:Int64,
 events:[ReadingEvent], pendingEventIDs:Set<String>, cloudToken:Data?,
-local: [String:String]. `local` stores only source IDs, checkpoints, decoder
-receipts, and status, NEVER message bodies. All receipt/event/outbox/checkpoint
+local: [String:String]. `local` stores source IDs, checkpoints, decoder
+receipts, status, and explicitly authored device-local item notes. Imported
+message bodies use only the separate localTexts records. All receipt/event/outbox/checkpoint
 updates must be in the same transaction. StoreSnapshot.insert(event,enqueue)
 throws validates event identity and merges idempotently, advancing clock.
 Store files are account-isolated. Demo account is never promoted to cloud.
@@ -139,3 +140,18 @@ operations enter the same immutable private-cloud outbox, and fetched pages with
 unsupported records retain the prior token. Category bodies/assignments do not
 enter the content cache. Tombstones permanently retire category IDs; assignment
 registers use the existing Lamport/device/event total order and exact URL keys.
+
+## Local non-link text extension (2026-09-19)
+
+[TEXT-COLLECTION.md](TEXT-COLLECTION.md) supersedes the earlier no-local-body assumption for non-link text lines only. Envelope version 3 adds optional localTexts and migrates v1/v2 atomically. ReadingEvent and its cloud wire schema remain unchanged. Texts use local immutable line records and independent ordered decisions/undo receipts. LibraryItem adds optional textBody, sourceMessageID and linePosition for the native presentation. Only synthetic demo text appears on iPhone until explicit payload approval and a separately validated sync implementation.
+
+
+## Manual items and notes (2026-09-20)
+
+See MANUAL-ITEMS.md. `createItem` atomically inserts a regular link occurrence or
+one local text record, plus local notes. A stable request UUID makes creation
+replay-safe; new requests are intentional occurrences. `notes` returns one
+item's device-local notes separately from snapshots. `saveNotes` compares the
+editor's original value to avoid losing a newer edit. Notes remain in the existing
+local map and never enter events/outbox/content. UI drafts bind their initial
+account generation and save explicitly. No new CloudKit fields or store schema.

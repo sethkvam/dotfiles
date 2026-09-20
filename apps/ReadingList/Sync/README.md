@@ -41,3 +41,5 @@ API references verified against the installed Xcode SDK and Apple documentation:
 [record zone changes](https://developer.apple.com/documentation/cloudkit/ckdatabase/recordzonechanges(inzonewith:since:desiredkeys:resultslimit:)),
 [per-record modification results](https://developer.apple.com/documentation/cloudkit/ckdatabase/modifyrecords(saving:deleting:savepolicy:atomically:)),
 [CloudKit setup](https://developer.apple.com/documentation/cloudkit/enabling-cloudkit-in-your-app).
+
+The v3 store also contains Mac-only `localTexts`. This field and all text actions are separate from ReadingEvent and never enter the outbox, including token expiry/zone recreation. See [the unapproved text-sync proposal](../docs/TEXT-SYNC-PROPOSAL.md).

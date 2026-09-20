@@ -92,14 +92,14 @@ reviewable duplicate warnings and require explicit override to create another it
 ## Link reading
 
 **Reading source conversation**:
-The self-conversation explicitly selected by the owner for automatic collection of web links into their private reading list.
+The self-conversation explicitly selected by the owner for automatic collection of web links and non-link text lines into their private reading list.
 
 **Reading link**:
 A web link collected from the reading source conversation for later reading. Collection does not make it an approved task.
 _Avoid_: Captured item, todo item
 
 **Reading list**:
-The owner's collection of reading links, with one entry per exact URL, one unread list for review, and separate read and dismissed states.
+The owner's collection of reading links and local text items, with Unread Links and Unread Texts sections and separate read and dismissed states. Links group by exact URL; text lines retain independent identities.
 
 **Unread link**:
 A reading link awaiting the owner's decision to read or dismiss it.
@@ -184,3 +184,6 @@ and leaves links and reading history intact.
 **Reading category assignment**:
 An offline-persisted association between an exact saved URL and a category ID.
 It survives Read, Dismiss, Restore, Undo and later self-texts of that URL.
+
+**Reading text item**:
+One nonempty trimmed physical line from an outgoing non-link message in the reading source conversation, or one manually authored text with its paragraphs intact. Imported items use the source message and line position as their stable identity; manual items use a creation request identity. Text content, notes, and independent reading decisions stay on their owning device until specific sync approval.

@@ -57,9 +57,12 @@ Interrupted downloads show Retry after restart; reading decisions stay intact.
    links are older than the displayed range.
 3. **Messages, but 0 sent by you:** the scan saw received copies only. Verify
    the selected self-conversation, then send it one fresh link in Messages.
-4. **Sent messages, but 0 links found / awaiting decoding:** report the counts
+4. **Sent messages, but 0 links found / not fully decoded:** report the counts
    and status text for adapter diagnosis. You do not need to share message
-   bodies or grant an agent Messages access.
+   bodies or grant an agent Messages access. “Not fully decoded” means the last
+   scan already tried an encoded body or link-preview payload and failed. These
+   messages retry at startup, every five awake minutes, after wake, and on
+   Collect now; unsupported formats may remain unresolved across retries.
 
 A successful scan reports what it found even when it adds no links. Existing
 links can remain in History; replay does not mark them unread. An explicit
@@ -209,3 +212,37 @@ store directory and SQLite WAL/SHM files together; do not delete queues to resol
 a pending operation. Back up the whole library directory while the collector is
 stopped. Reinstalling a signed app does not require deleting its library. Renew a
 build before its recorded profile/certificate expiration through Xcode.
+
+## Non-link text upgrade
+
+Stop and relaunch Later and its embedded collector together when installing the v3 store build. Back up the account-owned store before a personal upgrade. The next collection backfills non-link lines within the current configured window from the same selected conversation. Existing links, categories and decisions are preserved. No source reselection or broader Messages access is needed.
+
+Texts remain on the Mac; iPhone shows an explanatory empty text section outside demo mode. Review [local behavior and owner checks](TEXT-COLLECTION.md) and [the exact unapproved CloudKit payload](TEXT-SYNC-PROPOSAL.md) before any text-sync expansion. Do not reuse personal text as evidence or fixtures.
+
+## Collector unavailable in a local build
+
+Ad-hoc signing (`CODE_SIGN_IDENTITY=-`) is for the direct local helper path.
+It is not a reliable SMAppService login-install identity. On the observed macOS
+27 host, the enabled job repeatedly failed with `EX_CONFIG`, and re-registration
+exposed `OS_REASON_CODESIGNING / Launch Constraint Violation` before the collector
+could open its socket. Apple advises signing app and helper with the same
+Apple-issued identity: [Service Management signing guidance](https://developer.apple.com/forums/thread/799910).
+
+Later now checks its signing team. If an ad-hoc build finds its own unusable
+registered helper while the socket is unreachable, it unregisters that job and
+starts the embedded collector directly. The Enable Background action explains
+the signing requirement instead of creating another failing registration. Open
+Later after login to start collection in this local mode. Signed builds retain
+SMAppService and a once-per-launch registration repair for an unreachable helper.
+All startup waits check a real protocol response, not just socket-file existence.
+
+After replacing an ad-hoc build, macOS may require you to re-enable or re-add the
+installed Later app/collector in **System Settings > Privacy & Security > Full
+Disk Access**. Then quit/reopen Later and use Collect now. Keep the existing
+conversation selection. Grant this access to Later, never to Codex or its shell.
+
+For a synthetic real-client startup check, including a stale socket:
+
+```sh
+python3 apps/ReadingList/scripts/mac-startup-smoke.py ~/Applications/LaterMac.app
+```

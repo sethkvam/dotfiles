@@ -3,6 +3,7 @@ import Observation
 #if os(macOS)
 import AppKit
 import ServiceManagement
+import Security
 #else
 import UIKit
 #endif
@@ -33,6 +34,8 @@ import UIKit
     private var refreshing = false
 #if os(macOS)
     private var launchedHelper = false
+    private var attemptedBackgroundRepair = false
+    private let hasSigningTeam = LibraryModel.signingTeamAvailable()
 #else
     private var service: ReadingService?
 #endif
@@ -52,7 +55,30 @@ import UIKit
         if !launchedHelper {
             launchedHelper = true
             if (try? await Task.detached { [options] in try LocalSocket.request(ServiceRequest(command: "snapshot"), root: options.root) }.value) == nil {
-                let registered = !options.demo && SMAppService.agent(plistName: "com.sethkvam.Later.collector.plist").status == .enabled
+                let agent = SMAppService.agent(plistName: "com.sethkvam.Later.collector.plist")
+                var registered = !options.demo && agent.status == .enabled
+                if registered && !hasSigningTeam {
+                    // Ad-hoc builds run the helper locally. A previously enabled
+                    // login item cannot satisfy launchd's signing constraint.
+                    // Remove only our unusable registration before local launch.
+                    try await agent.unregister()
+                    registered = false
+                }
+                if registered && !attemptedBackgroundRepair {
+                    // Enabled means eligible to run, not reachable. Let launchd
+                    // finish a normal startup before repairing stale registration
+                    // after a bundled helper update. Await unregister completion
+                    // before registering the current executable (SMAppService).
+                    for _ in 0..<20 {
+                        if await collectorResponds() { break }
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    if !(await collectorResponds()) {
+                        attemptedBackgroundRepair = true
+                        try await agent.unregister()
+                        try agent.register()
+                    }
+                }
                 if !registered {
                 let process = Process()
                 process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ReadingCollector")
@@ -69,7 +95,8 @@ import UIKit
                 try process.run()
                 }
                 for _ in 0..<30 {
-                    if FileManager.default.fileExists(atPath: options.root.appendingPathComponent("library.sock").path) { break }
+                    // An orphaned socket pathname survives a crashed helper.
+                    if await collectorResponds() { break }
                     try await Task.sleep(for: .milliseconds(100))
                 }
             }
@@ -81,6 +108,21 @@ import UIKit
         return await service!.handle(request)
 #endif
     }
+#if os(macOS)
+    private static func signingTeamAvailable() -> Bool {
+        var code: SecStaticCode?
+        var info: CFDictionary?
+        guard SecStaticCodeCreateWithPath(Bundle.main.bundleURL as CFURL, [], &code) == errSecSuccess, let code,
+              SecCodeCopySigningInformation(code, SecCSFlags(rawValue: kSecCSSigningInformation), &info) == errSecSuccess,
+              let values = info as? [String: Any] else { return false }
+        return values[kSecCodeInfoTeamIdentifier as String] as? String != nil
+    }
+    private func collectorResponds() async -> Bool {
+        (try? await Task.detached { [options] in
+            try LocalSocket.request(ServiceRequest(command: "snapshot"), root: options.root)
+        }.value) != nil
+    }
+#endif
     private func apply(_ reply: ServiceReply, generation: UInt64) -> Bool {
         let previousGeneration = accountGeneration
         // A signed-out reply can retain the previous account's read-only cache.
@@ -91,6 +133,11 @@ import UIKit
         if !reply.canMutate { clearContent() }
         categories = reply.categories; assignments = reply.assignments
         items = reply.items; collectionStatus = reply.collectionStatus; syncStatus = reply.syncStatus
+#if os(macOS)
+        if !isDemo && !hasSigningTeam {
+            collectionStatus += " · Local build: open Later after login to start collection"
+        }
+#endif
         selectedConversationID = reply.selectedConversationID; canMutate = reply.canMutate
         if let error = reply.error { errorMessage = error }
         return true
@@ -101,6 +148,39 @@ import UIKit
         let generation = accountGeneration
         do { let reply = try await request(ServiceRequest(command: "snapshot")); if apply(reply, generation: generation) { errorMessage = reply.error } }
         catch { guard generation == accountGeneration else { return }; errorMessage = "The collector is unavailable. Retry or reopen Later. Saved links remain on disk." }
+    }
+    func loadNotes(for item: LibraryItem, expectedGeneration: UInt64) async -> String? {
+        guard expectedGeneration == accountGeneration, canMutate else { return nil }
+        do {
+            let reply = try await request(ServiceRequest(command: "notes", url: item.id))
+            guard expectedGeneration == accountGeneration, reply.accountID == accountID, reply.canMutate else { return nil }
+            errorMessage = reply.error
+            return reply.error == nil ? reply.notes : nil
+        } catch {
+            if expectedGeneration == accountGeneration { errorMessage = "Notes could not be loaded. Retry when the collector is available." }
+            return nil
+        }
+    }
+    func saveNotes(_ notes: String, for item: LibraryItem, replacing expected: String, expectedGeneration: UInt64) async -> Bool {
+        let command = ServiceRequest(command: "saveNotes", url: item.id, notes: notes, expectedNotes: expected)
+        return await editItem(command, expectedGeneration: expectedGeneration) != nil
+    }
+    func createItem(url: String?, text: String?, notes: String, requestID: String, expectedGeneration: UInt64) async -> String? {
+        let command = ServiceRequest(command: "createItem", requestID: requestID, url: url, text: text, notes: notes)
+        return await editItem(command, expectedGeneration: expectedGeneration)?.createdItemID
+    }
+    private func editItem(_ command: ServiceRequest, expectedGeneration: UInt64) async -> ServiceReply? {
+        guard expectedGeneration == accountGeneration, !isBusy, canMutate else { return nil }
+        isBusy = true; defer { isBusy = false }
+        do {
+            let reply = try await request(command)
+            guard apply(reply, generation: expectedGeneration), reply.error == nil else { return nil }
+            errorMessage = nil
+            return reply
+        } catch {
+            if expectedGeneration == accountGeneration { errorMessage = "Save could not be confirmed. Your draft is still here; retry to confirm it." }
+            return nil
+        }
     }
     func setCategory(id: String = UUID().uuidString, name: String, color: String? = nil, expectedGeneration: UInt64) async {
         await mutateCategory(ServiceRequest(command: "setCategory", categoryID: id, categoryName: name, categoryColor: color), expectedGeneration: expectedGeneration)
@@ -122,7 +202,7 @@ import UIKit
         contentSelection = UUID(); contentURL = nil; content = nil
     }
     func loadContent(for item: LibraryItem, refresh: Bool = false, expectedGeneration: UInt64) async {
-        guard expectedGeneration == accountGeneration, !Task.isCancelled else { return }
+        guard !item.isText, expectedGeneration == accountGeneration, !Task.isCancelled else { return }
         let selection = UUID()
         contentSelection = selection
         if contentURL != item.url { content = nil }
@@ -200,6 +280,10 @@ import UIKit
     func enableBackground() async {
 #if os(macOS)
         guard !isDemo else { errorMessage = "Demo collection stays local. Open the normal app to register its collector."; return }
+        guard hasSigningTeam else {
+            errorMessage = "Login collection needs an Apple-signed app and collector. This local build starts its collector when you open Later."
+            return
+        }
         do {
             let agent = SMAppService.agent(plistName: "com.sethkvam.Later.collector.plist")
             if agent.status != .enabled { try agent.register() }
@@ -214,7 +298,7 @@ import UIKit
 #endif
     }
     func open(_ item: LibraryItem) {
-        guard let url = URL(string: item.url) else { return }
+        guard !item.isText, let url = URL(string: item.url) else { return }
 #if os(macOS)
         if !NSWorkspace.shared.open(url) { errorMessage = "The website could not be opened." }
 #else

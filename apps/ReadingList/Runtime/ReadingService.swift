@@ -53,14 +53,24 @@ actor ReadingService {
             if request.command != "snapshot" {
                 guard canMutate, request.expectedAccountID == store.accountID else { throw LibraryError.wrongAccount }
             }
+            if request.command == "notes" {
+                guard let id = request.url else { throw LibraryError.missingOccurrence }
+                return ServiceReply(notes: try store.notes(for: id), canMutate: canMutate, accountID: store.accountID)
+            }
             if request.command == "content" || request.command == "refreshContent" {
                 guard let url = request.url, try store.snapshot().events.contains(where: { $0.kind == .occurrence && $0.url == url }) else { throw LibraryError.missingOccurrence }
                 let content = try requestContent(url: url, store: store, refresh: request.command == "refreshContent")
                 return ServiceReply(content: content, canMutate: canMutate, accountID: store.accountID)
             }
+            var createdItemID: String?
             var eventID: String?
             var conversations: [ConversationChoice] = []
             switch request.command {
+            case "createItem":
+                createdItemID = try store.createItem(url: request.url, text: request.text, notes: request.notes ?? "", requestID: request.requestID)
+            case "saveNotes":
+                guard let id = request.url, let notes = request.notes, let expected = request.expectedNotes else { throw LibraryError.invalidEvent }
+                try store.saveNotes(notes, for: id, replacing: expected)
             case "setCategory":
                 guard let id = request.categoryID, let name = request.categoryName else { throw LibraryError.invalidEvent }
                 _ = try store.setCategory(id: id, name: name, color: request.categoryColor, requestID: request.requestID)
@@ -72,10 +82,17 @@ actor ReadingService {
                 _ = try store.assignCategory(url: url, categoryID: id, assigned: assigned, requestID: request.requestID)
             case "decide":
                 guard let url = request.url, let occurrence = request.occurrenceID, let state = request.state else { throw LibraryError.invalidEvent }
-                eventID = try store.decide(url: url, occurrenceID: occurrence, state: state, requestID: request.requestID).id
+                if url.hasPrefix("local-text:") {
+                    guard url == occurrence else { throw LibraryError.missingOccurrence }
+                    eventID = try store.decideText(id: url, state: state, requestID: request.requestID)
+                } else {
+                    eventID = try store.decide(url: url, occurrenceID: occurrence, state: state, requestID: request.requestID).id
+                }
             case "undo":
                 guard let id = request.eventID else { throw LibraryError.missingDecision }
-                eventID = try store.undo(eventID: id, requestID: request.requestID).id
+                if try store.snapshot().localTexts?.decisions.contains(where: { $0.id == id }) == true {
+                    eventID = try store.undoText(eventID: id, requestID: request.requestID)
+                } else { eventID = try store.undo(eventID: id, requestID: request.requestID).id }
             case "seed": if options.demo { try DemoLibrary.seed(store) }
             case "failure": if options.demo { try store.transaction { $0.local["collection.status"] = "Collection failed · demo permission error" } }
 #if os(macOS)
@@ -102,8 +119,9 @@ actor ReadingService {
                 if Date().timeIntervalSince(lastSyncAttempt) >= 60 { Task { await self.synchronize() } }
             default: break
             }
-            if ["decide", "undo", "setCategory", "deleteCategory", "assignCategory"].contains(request.command) { Task { await self.synchronize() } }
+            if ["createItem", "decide", "undo", "setCategory", "deleteCategory", "assignCategory"].contains(request.command) { Task { await self.synchronize() } }
             var reply = try makeReply(store)
+            reply.createdItemID = createdItemID
             reply.eventID = eventID; reply.conversations = conversations
             return reply
         } catch {
@@ -158,7 +176,7 @@ actor ReadingService {
         else { syncText = "\(cloudStatus?.detail ?? accountStatus ?? "iCloud waiting") · \(snapshot.pendingEventIDs.count) pending" }
         return ServiceReply(categories: CategoryProjection.categories(events: snapshot.events),
                             assignments: CategoryProjection.assignments(events: snapshot.events),
-                            items: LibraryProjection.items(events: snapshot.events),
+                            items: (LibraryProjection.items(events: snapshot.events) + (snapshot.localTexts?.items ?? [])).sorted(by: LibraryProjection.newestFirst),
                             collectionStatus: collectionText,
                             syncStatus: syncText, selectedConversationID: snapshot.local["selectedConversation"],
                             canMutate: canMutate, accountID: snapshot.accountID)

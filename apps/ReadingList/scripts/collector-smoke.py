@@ -32,7 +32,19 @@ def call(command, **fields):
 proc = launch()
 try:
     assert (root/'library.sock').stat().st_mode & 0o777 == 0o600
-    initial = call('snapshot'); assert len(initial['items'])==5
+    initial = call('snapshot'); assert len(initial['items'])==7
+    texts=[item for item in initial['items'] if item.get('textBody') is not None]
+    assert [item['textBody'] for item in texts]==['Buy batteries','Book haircut ✂️']
+    text_request=str(uuid.uuid4())
+    read_text=call('decide',requestID=text_request,url=texts[0]['url'],occurrenceID=texts[0]['occurrenceID'],state='read')
+    assert [item['state'] for item in read_text['items'] if item.get('textBody') is not None]==['read','unread']
+    assert call('decide',requestID=text_request,url=texts[0]['url'],occurrenceID=texts[0]['occurrenceID'],state='read')['eventID']==text_request
+    # Text decisions survive the same writer crash/restart as links.
+    proc.kill(); proc.wait(); proc=launch()
+    recovered_text=call('snapshot')
+    assert [item['state'] for item in recovered_text['items'] if item.get('textBody') is not None]==['read','unread']
+    call('undo',eventID=text_request)
+    assert all(item['state']=='unread' for item in call('snapshot')['items'] if item.get('textBody') is not None)
     item=initial['items'][0]
     denied=call('decide',expectedAccountID='different-account',url=item['url'],occurrenceID=item['occurrenceID'],state='read')
     assert denied.get('error') and denied['items'][0]['state']=='unread'
@@ -62,10 +74,10 @@ try:
     undo=call('undo',eventID=request); assert undo['items'][0]['state']=='unread'
     assert undo['assignments']==assigned['assignments']
     deleted=call('deleteCategory',categoryID=category)
-    assert not deleted['categories'] and not deleted['assignments'] and len(deleted['items'])==5
+    assert not deleted['categories'] and not deleted['assignments'] and len(deleted['items'])==7
     call('failure'); assert 'failed' in call('snapshot')['collectionStatus']
-    assert len(call('snapshot')['items'])==5
-    print(f'PASS collector socket permissions, account gate, single writer, replay, crash/restart, Undo, content isolation, categories, failure preservation ({time.monotonic()-started:.2f}s)')
+    assert len(call('snapshot')['items'])==7
+    print(f'PASS collector socket permissions, account gate, single writer, replay, crash/restart, Undo, content isolation, categories, independent text actions, failure preservation ({time.monotonic()-started:.2f}s)')
     print(f'Synthetic fixture store: {root}')
 finally:
     proc.terminate(); proc.wait(timeout=5)

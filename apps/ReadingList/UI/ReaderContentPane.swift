@@ -30,6 +30,7 @@ struct ReaderContentPane: View {
                         Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    ItemNotesSection(model: model, item: item)
                     contentSurface
                 }
                 .padding(.horizontal, 28)
@@ -190,7 +191,7 @@ struct ReaderContentPane: View {
     }
 }
 
-private struct ReaderDecisionControls: View {
+struct ReaderDecisionControls: View {
     @Bindable var model: LibraryModel
     let item: LibraryItem
     let generation: UInt64
@@ -237,10 +238,10 @@ private struct ReaderDecisionControls: View {
                 .disabled(model.isBusy || !model.canMutate)
         }
     }
-    private var refreshButton: some View {
-        Button { Task { await model.loadContent(for: item, refresh: true, expectedGeneration: generation) } } label: {
+    @ViewBuilder private var refreshButton: some View {
+        if !item.isText { Button { Task { await model.loadContent(for: item, refresh: true, expectedGeneration: generation) } } label: {
             Label("Refresh", systemImage: "arrow.clockwise").fixedSize()
-        }.accessibilityIdentifier("content-refresh-button").disabled(refreshDisabled)
+        }.accessibilityIdentifier("content-refresh-button").disabled(refreshDisabled) }
     }
 
     private func decide(_ state: ReadingState) {

@@ -30,6 +30,14 @@ public enum DemoLibrary {
         }
     }
     public static func seed(_ store: LibraryStore) throws {
+        try store.transaction { snapshot in
+            guard snapshot.accountID == "demo" else { return }
+            var texts = snapshot.localTexts ?? LocalTextLibrary()
+            for line in MessageTextLine.split("Buy batteries\n\nBook haircut ✂️") {
+                texts.insert(sourceMessageID: "synthetic-text-message", position: line.position, body: line.body, date: Date(timeIntervalSince1970: 1_789_776_000))
+            }
+            snapshot.localTexts = texts
+        }
         guard try store.snapshot().events.isEmpty else { return }
         let samples = [
             ("https://example.com/a-quieter-internet", "A quieter corner of the internet"),

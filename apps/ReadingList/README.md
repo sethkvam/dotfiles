@@ -1,6 +1,6 @@
 # Later — native self-text reading library
 
-A native SwiftUI Library for Mac and iPhone. Open visits the original website and
+A native SwiftUI Library for Mac and iPhone with Unread Links and Unread Texts. Texts stay on the Mac; the iPhone text section awaits specific sync approval. Open visits the original website and
 keeps a link unread. Mark read and Dismiss move it to searchable History; Restore
 and immediate Undo recover it. A later self-text resurfaces the exact URL.
 
@@ -63,7 +63,7 @@ listed native directories enter targets; `prototype/` remains reference-only.
 Each source scan fully reconciles the admitted interval, initially two weeks.
 Import previous month extends its floor one calendar month per action. Outgoing
 GUIDs represent intent; received mirrors never create occurrences. A received-only
-copy waits for its outgoing source. No message bodies are stored or logged.
+copy waits for its outgoing source. Non-link physical lines are stored locally on the Mac; message text is never logged or synchronized. See [local text collection](docs/TEXT-COLLECTION.md) and the [unapproved text-sync proposal](docs/TEXT-SYNC-PROPOSAL.md).
 
 SQLite WAL/FULL transactions save source receipts, derived data, pending sync and
 checkpoints together. Account files and pending queues remain isolated. Explicit
@@ -91,3 +91,10 @@ account binding, single-writer exclusion, crash/restart replay, Undo, and failur
 
 No membership was purchased, no personal Messages database was inspected, and no
 push, publication, TestFlight submission, or App Store submission occurred.
+
+
+### Create items and write notes
+
+Use **Create New** in Unread Links or Unread Texts. Both kinds have an editable
+long-form **Notes** section. Notes and manual texts stay on their authoring device;
+new links use the existing link sync. [Behavior and privacy](docs/MANUAL-ITEMS.md).

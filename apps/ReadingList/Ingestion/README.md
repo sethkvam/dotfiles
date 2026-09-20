@@ -19,8 +19,10 @@ The transaction stores salted opaque receipts, derived occurrence events, outbox
 IDs and boundaries together. A changed body can add a previously missing link to
 its original occurrence; it never creates a resend or deletes a previously saved
 link. Unknown formats remain marked for retry and all admitted rows are decoded
-again, allowing a later body update or decoder improvement to recover them. No
-body, notes, decoder error text or source GUID leaves the transient source values.
+again, allowing a later body update or decoder improvement to recover them.
+Eligible non-link physical lines now persist in the Mac-only localTexts field;
+text never enters cloud events or logs. Source GUIDs and decoder diagnostics
+remain transient. See [local text collection](../docs/TEXT-COLLECTION.md).
 
 Occurrence identity uses an HMAC-SHA256 of the stable source GUID, keyed by the
 account's stable opaque identity and a versioned domain. It is independent of

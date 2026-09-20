@@ -12,7 +12,7 @@ struct CategoryFilterPicker: View {
 
     var body: some View {
         Picker("Categories", selection: $selection) {
-            Text("All links").tag(CategoryFilter.all)
+            Text("All items").tag(CategoryFilter.all)
             Text("Uncategorized").tag(CategoryFilter.uncategorized)
             if !categories.isEmpty { Divider() }
             ForEach(categories) { category in

@@ -362,3 +362,112 @@ Follow [OWNER-SETUP.md](OWNER-SETUP.md) for the separate developer Apple Account
 paid team/container, actual profile expiry, synthetic private sync, owner-only
 Full Disk Access/conversation selection, and paired-phone installation. No push,
 purchase, publication, TestFlight or App Store submission was performed.
+
+## Non-link texts (2026-09-19)
+
+Synthetic-only validation for the local text extension:
+
+- Shared core: 69 tests passed (latest build 2.56s; test execution 0.175s).
+  New coverage checks physical-line/Unicode splitting, plain/keyed/legacy bodies,
+  link exclusion and retryable unknown encodings, full-window replay/backfill,
+  intentionally resent GUIDs, independent decisions/undo/restore, restart,
+  v1/v2 envelope preservation, actual service action routing and selected-chat
+  exclusion. Existing link/category/content/account/sync tests also pass.
+- Cloud-zone recreation against a fake transport uploads only link events and
+  preserves local text records/decisions. No live CloudKit was contacted.
+- Real embedded collector/socket smoke passed in 1.18s with disposable demo data:
+  permissions, account gate, one writer, text and link action replay, crash/restart,
+  undo, content isolation, categories and failure preservation.
+- Architecture Mermaid rendering passed with host browser access; the restricted
+  shell could not launch its renderer. `git diff --check` passed.
+- Final native Mac/iPhone builds succeeded. Two focused iPhone XCUI tests passed
+  in 48.3s, covering both sections, viewing without implicit read, independent
+  actions, undo, history, restore, search and empty sections. Mac and iPhone PNGs
+  were inspected; see [native evidence](evidence/2026-09-20-texts/README.md).
+  Mac XCUI could not initialize, so Mac visuals used a targeted synthetic-window
+  capture and protocol-driven state setup, not automated clicks. The existing
+  iOS Undo banner covers bottom search while visible; search was verified after
+  closing Undo. Initial harness failures and exact native timings are retained
+  in the evidence README.
+
+No personal Messages bodies, production account store, signed CloudKit payload,
+physical iPhone, or background installation was used for these checks. Owner
+checks and the unapproved sync expansion are in TEXT-COLLECTION.md and
+TEXT-SYNC-PROPOSAL.md. The code and generated project are uncommitted.
+
+## Installed collector recovery (2026-09-19)
+
+The reported unavailable collector was reproduced on the installed Mac app:
+no collector process, a refusing local socket, and a registered launchd job with
+repeated `EX_CONFIG` failures. Re-registering with the supported asynchronous
+SMAppService API exposed a code-signing launch-constraint violation. Both app and
+helper were ad-hoc signed; no Apple-issued signing identity was available.
+
+The signing-aware fix was built, signature-checked, installed with a local
+rollback copy of the prior app and store, and relaunched. The app removed only
+its failing ad-hoc login job and started its embedded collector through the
+existing direct local path. A valid snapshot request succeeded in 0.02s; the
+safe boolean checks reported no service error and a retained conversation
+selection. No item contents, URLs, source identifiers, or raw Messages were
+printed or saved as evidence. Collection itself reported an access error;
+owner reauthorization of Full Disk Access remains required.
+
+A real native-client synthetic startup check passed in 0.36s with an orphaned
+socket and seven demo items. It exercises client-to-collector startup separately
+from the existing collector-process smoke. No unit fixture simulates OS signing
+or claims to prove login/background operation. The live installed recovery is
+the observed unavailable-to-available result; signed login recovery is unproven.
+
+
+### Direct unread navigation correction (2026-09-20 UTC)
+
+Unread Links and Unread Texts now have separate Mac sidebar destinations with
+counts, and separate iPhone view-menu destinations. Texts cannot be buried under
+a large link list; entering Texts clears link-category filters. Mac uses native
+NavigationLink rows with an explicit single-selection binding. Only filtered
+items can appear in the detail pane.
+
+- Core: 69 tests passed (0.18s test execution; incremental build additional).
+- Mac build passed; direct synthetic Accessibility navigation and both rendered
+  destinations verified. Stale collector socket startup passed in 1.4s.
+- iPhone: two focused synthetic UI tests passed in 67.9s, covering navigation,
+  independent decisions, undo, history, restore, search and empty destinations.
+- “Awaiting decoding” now reads “not fully decoded (retried each collection)”.
+  The count describes failures from the last scan, not an unstarted queue.
+  Retry cadence and limits are documented in TEXT-COLLECTION.md.
+
+See the updated [screenshots and exact evidence](evidence/2026-09-20-texts/README.md).
+Messages format compatibility, signed CloudKit and physical iPhone checks remain
+owner-run; text-content synchronization remains unimplemented and unapproved.
+
+The rebuilt Mac app was installed and reopened in 1.45s, with the prior app
+kept under `~/Library/Application Support/LaterBackups/20260919-204447-navigation`.
+Aggregate checks confirmed 266 unread links, one dismissed link, and 113 unread
+texts; every existing item/occurrence decision was preserved. The local socket
+responded without a service error and retained the selected conversation. The
+new ad-hoc build reports a Messages permission failure, so the owner must
+reauthorize Full Disk Access before fresh collection. No personal bodies, URLs,
+or source identifiers were printed or saved as validation fixtures.
+
+
+## Manual creation and long-form notes (2026-09-20 UTC)
+
+- Core: 73 tests passed in 0.43s test execution, including manual-item replay,
+  intentional repeated URLs/texts, preserved existing decisions and notes,
+  multiline/long-form storage, save conflicts, clearing, restart, account gates,
+  note-free snapshots and fake cloud zone recovery without note uploads.
+- iPhone: two native synthetic UI tests passed in 105.6s. Create both item kinds,
+  save/edit/cancel paragraph notes, one-item manual multiline text, and the prior
+  independent imported-text actions all passed. Final account-generation guards
+  and URL-label cleanup were compiled separately after that passing UI run.
+- Mac: native Accessibility form entry created a link with notes, edited and saved
+  its paragraphs, and created a two-paragraph text as one unread item with notes.
+  The existing local service confirmed those synthetic values without changing
+  their unread state. Captures were inspected. Final Mac/iPhone builds passed.
+- Notes use the existing local map; no migration or sync payload expansion.
+  Imported text collection, existing link decisions and categories are unchanged.
+
+See [manual-item behavior/privacy](MANUAL-ITEMS.md) and
+[native evidence](evidence/2026-09-20-notes/README.md). No commits or pushes.
+Owner-only Messages permission, provisioned CloudKit and physical iPhone checks
+remain separate; creation and notes do not depend on Messages permission.

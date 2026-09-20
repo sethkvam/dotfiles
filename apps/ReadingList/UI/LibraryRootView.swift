@@ -5,10 +5,11 @@ import Observation
 /// LibraryModel sends commands to the platform's single store/sync owner.
 struct LibraryRootView: View {
     @Bindable private var model: LibraryModel
-    @State private var tab: LibraryTab = .unread
+    @State private var tab: LibraryTab = .unreadLinks
     @State private var query = ""
     @State private var selectedID: String?
     @State private var showingSetup = false
+    @State private var creatingText: Bool?
     @State private var showingCategoryManager = false
     @State private var categoryFilter: CategoryFilter = .all
     @Environment(\.colorScheme) private var colorScheme
@@ -17,17 +18,18 @@ struct LibraryRootView: View {
     init(model: LibraryModel) { _model = Bindable(model) }
 
     private var filteredItems: [LibraryItem] {
-        let wanted: Set<ReadingState> = tab == .unread ? [.unread] : [.read, .dismissed]
+        let wanted: Set<ReadingState> = tab.isUnread ? [.unread] : [.read, .dismissed]
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return model.items.filter { item in
             let categoryMatch: Bool = {
                 switch categoryFilter {
                 case .all: return true
-                case .uncategorized: return !model.assignments.contains { $0.url == item.url }
+                case .uncategorized: return !item.isText && !model.assignments.contains { $0.url == item.url }
                 case .category(let id): return model.assignments.contains { $0.url == item.url && $0.categoryID == id }
                 }
             }()
-            return wanted.contains(item.state) && categoryMatch && (needle.isEmpty ||
+            let kindMatch = tab == .history || (tab == .unreadTexts ? item.isText : !item.isText)
+            return wanted.contains(item.state) && kindMatch && categoryMatch && (needle.isEmpty ||
                 item.displayTitle.lowercased().contains(needle) ||
                 item.url.lowercased().contains(needle) ||
                 item.domain.lowercased().contains(needle))
@@ -49,14 +51,36 @@ struct LibraryRootView: View {
 #endif
         }
         .task { await model.refresh() }
+        .sheet(isPresented: Binding(get: { creatingText != nil }, set: { if !$0 { creatingText = nil } })) {
+            if let isText = creatingText {
+                CreateItemSheet(model: model, isText: isText) { id in
+                    tab = isText ? .unreadTexts : .unreadLinks
+                    categoryFilter = .all; query = ""
+#if os(macOS)
+                    selectedID = id
+#else
+                    selectedID = nil
+#endif
+                }
+            }
+        }
         .sheet(isPresented: $showingSetup) { setupSheet }
         .sheet(isPresented: $showingCategoryManager) { CategoryManagerView(model: model) }
         .alert("Import previous month?", isPresented: $showingImportConfirmation) {
             Button("Import") { Task { await model.importPreviousMonth() } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Older links keep their original dates and decisions.") }
+        .onChange(of: tab) { _, tab in
+            if tab == .unreadTexts { categoryFilter = .all }
+#if os(macOS)
+            selectedID = filteredItems.first?.id
+#else
+            selectedID = nil
+#endif
+        }
         .onChange(of: selectedID) { _, id in if id == nil { model.clearContent() } }
         .onChange(of: model.accountGeneration) { _, _ in
+            creatingText = nil
             showingCategoryManager = false; showingSetup = false; showingImportConfirmation = false; categoryFilter = .all
 #if os(macOS)
             selectedID = filteredItems.first?.id
@@ -73,13 +97,22 @@ struct LibraryRootView: View {
     #if os(macOS)
     private var macLayout: some View {
         NavigationSplitView {
-            List(selection: $tab) {
-                Label("Unread", systemImage: "tray.full").tag(LibraryTab.unread)
-                    .accessibilityIdentifier("nav-unread")
-                Label("History", systemImage: "clock.arrow.circlepath").tag(LibraryTab.history)
-                    .accessibilityIdentifier("nav-history")
+            List(selection: Binding<LibraryTab?>(
+                get: { tab }, set: { if let selection = $0 { tab = selection } }
+            )) {
+                NavigationLink(value: LibraryTab.unreadLinks) {
+                    Label("Unread Links", systemImage: "tray.full")
+                        .badge(model.items.filter { !$0.isText && $0.state == .unread }.count)
+                }.accessibilityIdentifier("nav-unread-links")
+                NavigationLink(value: LibraryTab.unreadTexts) {
+                    Label("Unread Texts", systemImage: "text.bubble")
+                        .badge(model.items.filter { $0.isText && $0.state == .unread }.count)
+                }.accessibilityIdentifier("nav-unread-texts")
+                NavigationLink(value: LibraryTab.history) {
+                    Label("History", systemImage: "clock.arrow.circlepath")
+                }.accessibilityIdentifier("nav-history")
                 Section("Categories") {
-                    categorySidebarRow("All links", systemImage: "square.stack", filter: .all)
+                    categorySidebarRow("All items", systemImage: "square.stack", filter: .all)
                     categorySidebarRow("Uncategorized", systemImage: "tag.slash", filter: .uncategorized)
                     ForEach(model.categories) { category in
                         categorySidebarRow(category.name, systemImage: "tag", filter: .category(category.id))
@@ -92,23 +125,24 @@ struct LibraryRootView: View {
                 }
             }
             .navigationTitle("Library")
-            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 230)
+            .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 270)
         } content: {
             itemList
                 .frame(minWidth: 320)
                 .navigationSplitViewColumnWidth(min: 320, ideal: 370, max: 480)
                 .navigationTitle(tab.title)
-                .searchable(text: $query, placement: .sidebar, prompt: "Search title, URL, or domain")
+                .searchable(text: $query, placement: .sidebar, prompt: "Search links and texts")
         } detail: {
             if let item = selectedItem {
                 detail(item)
                     .id(item.url + "\u{0}" + item.occurrenceID)
             } else {
-                ContentUnavailableView("Select a link", systemImage: "book.closed", description: Text("Choose an item to see its details."))
+                ContentUnavailableView("Select an item", systemImage: "book.closed", description: Text("Choose an item to see its details."))
             }
         }
         .navigationSplitViewStyle(.balanced)
         .toolbar {
+            ToolbarItem(placement: .primaryAction) { createButton }
             ToolbarItem(placement: .automatic) {
                 Menu {
                     setupActions
@@ -125,18 +159,21 @@ struct LibraryRootView: View {
     }
 
     private func categorySidebarRow(_ title: String, systemImage: String, filter: CategoryFilter) -> some View {
-        Button { categoryFilter = filter } label: {
+        Button {
+            if tab == .unreadTexts { tab = .unreadLinks }
+            categoryFilter = filter
+        } label: {
             HStack {
                 Label(title, systemImage: systemImage)
                 Spacer(minLength: 4)
-                if categoryFilter == filter {
+                if tab != .unreadTexts && categoryFilter == filter {
                     Image(systemName: "checkmark").foregroundStyle(Color("ReadingAccent"))
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(categoryFilter == filter ? .isSelected : [])
+        .accessibilityAddTraits(tab != .unreadTexts && categoryFilter == filter ? .isSelected : [])
         .accessibilityIdentifier("sidebar-category-\(title)")
     }
 
@@ -149,9 +186,10 @@ struct LibraryRootView: View {
                 itemList
             }
                 .navigationTitle("Library")
-                .searchable(text: $query, prompt: "Search links")
+                .searchable(text: $query, prompt: "Search links and texts")
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { tabPicker }
+                    ToolbarItem(placement: .topBarTrailing) { createButton }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             setupActions
@@ -172,23 +210,36 @@ struct LibraryRootView: View {
     private var itemList: some View {
         VStack(alignment: .leading, spacing: 0) {
 #if os(iOS)
-            CategoryFilterPicker(selection: $categoryFilter, categories: model.categories)
-                .padding(.horizontal, 12).padding(.vertical, 6)
+            if tab != .unreadTexts {
+                CategoryFilterPicker(selection: $categoryFilter, categories: model.categories)
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+            }
 #endif
             Group {
-                if filteredItems.isEmpty {
+                if filteredItems.isEmpty && !tab.isUnread {
                     let categoryIsFiltered = categoryFilter != .all
-                    ContentUnavailableView(categoryIsFiltered ? "No links in this category" : (query.isEmpty ? tab.emptyTitle : "No matching links"), systemImage: categoryIsFiltered ? "tag" : (query.isEmpty ? (tab == .unread ? "tray" : "clock.arrow.circlepath") : "magnifyingglass"), description: Text(categoryIsFiltered ? "Choose another category or show all links." : (query.isEmpty ? tab.emptyMessage : "Try a different title, URL, or domain.")))
+                    ContentUnavailableView(categoryIsFiltered ? "No links in this category" : (query.isEmpty ? tab.emptyTitle : "No matching items"), systemImage: categoryIsFiltered ? "tag" : (query.isEmpty ? (tab.isUnread ? "tray" : "clock.arrow.circlepath") : "magnifyingglass"), description: Text(categoryIsFiltered ? "Choose another category or show all links." : (query.isEmpty ? tab.emptyMessage : "Try different words, a URL, or a domain.")))
                         .accessibilityIdentifier("empty-state")
                 } else {
                     List(selection: $selectedID) {
-                        ForEach(filteredItems) { item in
-                            LibraryRow(item: item, tab: tab, isSelected: selectedID == item.id) { select(item) }
-                                .tag(item.id)
-                                .accessibilityIdentifier("library-row-\(item.id)")
-                        }
+                        if tab.isUnread {
+                            Section(tab.title) {
+                                itemRows(filteredItems)
+                                if filteredItems.isEmpty {
+                                    Text(tab == .unreadLinks
+                                         ? (query.isEmpty ? "No unread links" : "No matching links")
+                                         : (query.isEmpty ? "No unread texts" : "No matching texts"))
+                                        .foregroundStyle(.secondary)
+                                }
+                                if tab == .unreadTexts {
+                                    Text(model.isDemo ? "Synthetic texts · saved on this device" : "Texts stay on the device where they were created or imported. Text sync is off.")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        } else { itemRows(filteredItems) }
                     }
                     .listStyle(.plain)
+                    .id(tab)
                 }
             }
             .frame(maxHeight: .infinity)
@@ -196,14 +247,28 @@ struct LibraryRootView: View {
         .refreshable { await model.refresh() }
     }
 
-    private func detail(_ item: LibraryItem) -> some View {
-        let generation = model.accountGeneration
-        return ReaderContentPane(model: model, item: item) {
-            if generation == model.accountGeneration { selectedID = nil }
+    private func itemRows(_ items: [LibraryItem]) -> some View {
+        ForEach(items) { item in
+            LibraryRow(item: item, tab: tab, isSelected: selectedID == item.id) { select(item) }
+                .tag(item.id)
+                .accessibilityIdentifier("library-row-\(item.id)")
         }
     }
 
-    private var selectedItem: LibraryItem? { model.items.first { $0.id == selectedID } }
+    @ViewBuilder private func detail(_ item: LibraryItem) -> some View {
+        let generation = model.accountGeneration
+        if item.isText {
+            TextContentPane(model: model, item: item) {
+                if generation == model.accountGeneration { selectedID = nil }
+            }
+        } else {
+            ReaderContentPane(model: model, item: item) {
+                if generation == model.accountGeneration { selectedID = nil }
+            }
+        }
+    }
+
+    private var selectedItem: LibraryItem? { filteredItems.first { $0.id == selectedID } }
     private var selectedBinding: Binding<LibraryItem?> { Binding(get: { selectedItem }, set: { selectedID = $0?.id }) }
     private func select(_ item: LibraryItem) { selectedID = item.id }
     private var tabPicker: some View { Picker("View", selection: $tab) { ForEach(LibraryTab.allCases) { Text($0.title).tag($0) } }.pickerStyle(.menu).accessibilityIdentifier("tab-picker") }
@@ -218,6 +283,16 @@ struct LibraryRootView: View {
 #else
         EmptyView()
 #endif
+    }
+    @ViewBuilder private var createButton: some View {
+        if tab.isUnread {
+            Button { creatingText = tab == .unreadTexts } label: {
+                Label("Create New", systemImage: "plus")
+            }
+            .accessibilityLabel(tab == .unreadTexts ? "Create new text" : "Create new link")
+            .accessibilityIdentifier("create-new-item")
+            .disabled(!model.canMutate || model.isBusy)
+        }
     }
     @ViewBuilder private var setupActions: some View {
         Button("Set up collection", systemImage: "person.crop.circle.badge.plus") { showingSetup = true }
@@ -249,11 +324,27 @@ struct LibraryRootView: View {
     private func statusCard(title: String, message: String, color: Color) -> some View { Label { VStack(alignment: .leading) { Text(title).fontWeight(.semibold); Text(message).font(.footnote) } } icon: { Image(systemName: "exclamationmark.triangle.fill") }.foregroundStyle(color).padding().frame(maxWidth: .infinity, alignment: .leading).background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)) }
 }
 
-private enum LibraryTab: String, CaseIterable, Identifiable { case unread, history; var id: String { rawValue }; var title: String { rawValue.capitalized }; var emptyTitle: String { self == .unread ? "All caught up" : "No history yet" }; var emptyMessage: String { self == .unread ? "New links from your selected conversation will appear here." : "Read and dismissed links stay here so they can be found again." } }
+private enum LibraryTab: String, CaseIterable, Identifiable {
+    case unreadLinks, unreadTexts, history
+    var id: String { rawValue }
+    var isUnread: Bool { self != .history }
+    var title: String {
+        switch self {
+        case .unreadLinks: "Unread Links"
+        case .unreadTexts: "Unread Texts"
+        case .history: "History"
+        }
+    }
+    var emptyTitle: String { isUnread ? "All caught up" : "No history yet" }
+    var emptyMessage: String {
+        isUnread ? "New items from your selected conversation will appear here."
+            : "Read and dismissed items stay here so they can be found again."
+    }
+}
 
 private struct LibraryRow: View {
     let item: LibraryItem; let tab: LibraryTab; let isSelected: Bool; let action: () -> Void
-    var body: some View { Button(action: action) { HStack(spacing: 14) { Image(systemName: tab == .unread ? "book.closed" : (item.state == .read ? "checkmark.circle" : "minus.circle")).font(.title3).foregroundStyle(tab == .unread ? Color("ReadingAccent") : Color.secondary).frame(width: 28); VStack(alignment: .leading, spacing: 4) { Text(item.displayTitle).font(.headline).lineLimit(2); Text("\(item.domain) · \(item.latestDate.formatted(date: .abbreviated, time: .shortened))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }.contentShape(Rectangle()).padding(.vertical, 9).frame(minHeight: 64) }.buttonStyle(RowPressStyle(selected: isSelected)).accessibilityLabel("\(item.displayTitle), \(item.domain)") }
+    var body: some View { Button(action: action) { HStack(spacing: 14) { Image(systemName: tab.isUnread ? (item.isText ? "text.bubble" : "book.closed") : (item.state == .read ? "checkmark.circle" : "minus.circle")).font(.title3).foregroundStyle(tab.isUnread ? Color("ReadingAccent") : Color.secondary).frame(width: 28); VStack(alignment: .leading, spacing: 4) { Text(item.displayTitle).font(.headline).lineLimit(2); Text("\(item.domain) · \(item.latestDate.formatted(date: .abbreviated, time: .shortened))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }.contentShape(Rectangle()).padding(.vertical, 9).frame(minHeight: 64) }.buttonStyle(RowPressStyle(selected: isSelected)).accessibilityLabel("\(item.displayTitle), \(item.domain)") }
 }
 
 private struct RowPressStyle: ButtonStyle {
@@ -312,7 +403,7 @@ private struct CollectionSetupView: View {
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text("Choose your self-conversation. This Mac reads links only from that conversation. Grant the installed collector Full Disk Access before loading conversations.")
+            Text("Choose your self-conversation. This Mac reads links and non-link texts only from that conversation. Texts stay on this Mac. Grant the installed collector Full Disk Access before loading conversations.")
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             TextField("Search by name, phone number, or email", text: $query)

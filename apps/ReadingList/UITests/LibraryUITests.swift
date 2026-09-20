@@ -179,6 +179,141 @@ final class LibraryUITests: XCTestCase {
         capture(app, "Marked read with Undo")
     }
 
+    private func showUnreadTexts(_ app: XCUIApplication) {
+#if os(macOS)
+        app.descendants(matching: .any).matching(identifier: "nav-unread-texts").firstMatch.click()
+#else
+        app.buttons["tab-picker"].tap()
+        let option = app.buttons["Unread Texts"]
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "hittable == true"), object: option)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 5), .completed)
+        capture(app, "reader-texts-navigation-menu")
+        option.tap()
+        // Retry once only if the native picker is still visibly open.
+        let historyOption = app.buttons["History"]
+        if !historyOption.waitForNonExistence(timeout: 2) {
+            XCTAssertTrue(option.isHittable, app.debugDescription)
+            option.tap()
+            XCTAssertTrue(historyOption.waitForNonExistence(timeout: 5), app.debugDescription)
+        }
+#endif
+    }
+
+    func testUnreadTextSectionsAndIndependentDecisions() {
+        let app = launch()
+        let library = surface(app)
+        let links = library.staticTexts.matching(NSPredicate(format: "label == 'Unread Links' OR value == 'Unread Links'")).firstMatch
+        XCTAssertTrue(links.waitForExistence(timeout: 8), app.debugDescription)
+        capture(app, "reader-texts-unread-links")
+        let batteries = library.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-' AND label BEGINSWITH 'Buy batteries'")).firstMatch
+        let haircut = library.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-' AND label BEGINSWITH 'Book haircut'")).firstMatch
+        XCTAssertFalse(batteries.exists, "Links and texts have separate lists")
+        showUnreadTexts(app)
+        XCTAssertTrue(batteries.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(haircut.exists)
+        XCTAssertLessThan(batteries.frame.minY, haircut.frame.minY, "Source line order stays intact")
+        let originalID = batteries.identifier
+        let siblingID = haircut.identifier
+        capture(app, "reader-texts-unread-texts")
+        batteries.tap()
+        XCTAssertTrue(library.staticTexts["text-content"].waitForExistence(timeout: 5))
+        XCTAssertTrue(library.buttons["mark-read-button"].exists, "Viewing a text keeps it unread")
+        XCTAssertFalse(library.buttons["open-original-button"].exists)
+        capture(app, "reader-texts-detail")
+#if os(iOS)
+        library.buttons["Close text"].tap()
+        XCTAssertTrue(library.buttons[originalID].waitForExistence(timeout: 5), "Closing a text keeps it unread")
+        library.buttons[originalID].tap()
+#endif
+        library.buttons["mark-read-button"].tap()
+        XCTAssertTrue(library.buttons["undo-button"].waitForExistence(timeout: 5))
+        XCTAssertFalse(library.buttons[originalID].exists)
+        XCTAssertTrue(library.buttons[siblingID].exists, "The other source line remains unread")
+        library.buttons["undo-button"].tap()
+        XCTAssertTrue(library.buttons[originalID].waitForExistence(timeout: 5))
+        library.buttons[originalID].tap()
+        library.buttons["dismiss-button"].tap()
+        XCTAssertTrue(library.buttons["undo-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(library.buttons[siblingID].exists)
+        showHistory(app)
+        XCTAssertTrue(library.buttons[originalID].waitForExistence(timeout: 5))
+        XCTAssertFalse(library.buttons[siblingID].exists)
+        capture(app, "reader-texts-history")
+        library.buttons[originalID].tap()
+        XCTAssertTrue(library.buttons["restore-button"].waitForExistence(timeout: 5))
+        library.buttons["restore-button"].tap()
+        XCTAssertTrue(library.buttons[originalID].waitForNonExistence(timeout: 5))
+        showUnreadTexts(app)
+        let search = app.searchFields.firstMatch
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
+#if os(iOS)
+        // The floating Undo bar can overlap iOS 27's bottom search control.
+        let dismissUndo = library.buttons["Dismiss undo"]
+        if dismissUndo.exists { dismissUndo.tap() }
+        search.tap()
+        if !app.keyboards.firstMatch.waitForExistence(timeout: 2) { search.tap() }
+#else
+        search.tap()
+#endif
+        search.typeText("batteries")
+        XCTAssertTrue(library.buttons[originalID].waitForExistence(timeout: 5))
+        XCTAssertFalse(library.buttons[siblingID].exists)
+        capture(app, "reader-texts-search")
+    }
+
+#if os(iOS)
+    func testCreateItemsAndEditLongformNotes() {
+        let app = launch(["--empty-demo"])
+        let create = app.buttons["create-new-item"]
+        XCTAssertTrue(create.waitForExistence(timeout: 8))
+        create.tap()
+        let link = app.textFields["new-link-url"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["confirm-create-item"].isEnabled)
+        link.tap(); link.typeText("https://example.com/manual")
+        let notes = app.textViews["new-item-notes"]
+        notes.tap(); notes.typeText("Synthetic first paragraph.\n\nSecond paragraph stays intact.")
+        capture(app, "reader-create-link-notes")
+        app.buttons["confirm-create-item"].tap()
+        XCTAssertTrue(firstRow(app).waitForExistence(timeout: 5))
+        firstRow(app).tap()
+        XCTAssertTrue(app.buttons["edit-notes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["notes-preview"].label.contains("Second paragraph"))
+        app.buttons["edit-notes"].tap()
+        let editor = app.textViews["notes-editor"]
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap(); editor.typeText("\n\nAn additional synthetic note.")
+        capture(app, "reader-notes-editor")
+        app.buttons["save-notes"].tap()
+        XCTAssertTrue(app.buttons["edit-notes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["notes-preview"].label.contains("additional synthetic note"))
+        XCTAssertTrue(app.buttons["mark-read-button"].exists, "Editing notes keeps the item unread")
+        app.buttons["Close reader"].tap()
+        showUnreadTexts(app)
+        create.tap()
+        let text = app.textViews["new-text"]
+        XCTAssertTrue(text.waitForExistence(timeout: 5))
+        text.tap(); text.typeText("Synthetic manual text\n\nOne item with two paragraphs.")
+        notes.tap(); notes.typeText("Notes for the synthetic text.")
+        capture(app, "reader-create-text-notes")
+        app.buttons["confirm-create-item"].tap()
+        XCTAssertTrue(firstRow(app).waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-'")).count, 1)
+        firstRow(app).tap()
+        XCTAssertTrue(app.staticTexts["text-content"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["text-content"].label.contains("One item with two paragraphs."))
+        XCTAssertTrue(app.staticTexts["notes-preview"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["notes-preview"].label, "Notes for the synthetic text.")
+        capture(app, "reader-manual-text-detail")
+        app.buttons["edit-notes"].tap()
+        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        editor.tap(); editor.typeText(" Unsaved draft")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(app.buttons["edit-notes"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["notes-preview"].label, "Notes for the synthetic text.")
+    }
+#endif
+
     func testReaderContentAppearsAndCanRefresh() {
         let app = launch()
         XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
@@ -295,8 +430,11 @@ final class LibraryUITests: XCTestCase {
     }
     func testEmptyLibrary() {
         let app = launch(["--empty-demo"])
-        XCTAssertTrue(surface(app).staticTexts.matching(NSPredicate(format: "label == 'All caught up'")).firstMatch.waitForExistence(timeout: 8))
-        capture(app, "Empty library")
+        XCTAssertTrue(surface(app).staticTexts.matching(NSPredicate(format: "label == 'No unread links' OR value == 'No unread links'")).firstMatch.waitForExistence(timeout: 8))
+        capture(app, "Empty links")
+        showUnreadTexts(app)
+        XCTAssertTrue(surface(app).staticTexts.matching(NSPredicate(format: "label == 'No unread texts' OR value == 'No unread texts'")).firstMatch.waitForExistence(timeout: 5))
+        capture(app, "Empty texts")
     }
 #if os(iOS)
     func testLargeTextDetailAndSheetDismissal() {

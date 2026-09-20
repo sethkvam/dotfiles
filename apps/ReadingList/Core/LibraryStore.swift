@@ -2,7 +2,8 @@ import Foundation
 import CSQLite
 
 public struct StoreSnapshot: Codable, Equatable, Sendable {
-    public var version = 2
+    public var version = 3
+    public var localTexts: LocalTextLibrary?
     public var accountID: String
     public var deviceID: String
     public var clock: Int64 = 0
@@ -63,9 +64,9 @@ public final class LibraryStore: @unchecked Sendable {
         if result == SQLITE_DONE { return StoreSnapshot(accountID: accountID) }
         guard result == SQLITE_ROW, let bytes = sqlite3_column_blob(statement, 0) else { throw LibraryError.storage("read") }
         var snapshot = try decoder.decode(StoreSnapshot.self, from: Data(bytes: bytes, count: Int(sqlite3_column_bytes(statement, 0))))
-        guard snapshot.version == 1 || snapshot.version == 2 else { throw LibraryError.unsupportedVersion }
+        guard (1...3).contains(snapshot.version) else { throw LibraryError.unsupportedVersion }
         guard snapshot.accountID == accountID else { throw LibraryError.wrongAccount }
-        snapshot.version = 2 // Atomic envelope-only migration; every existing field is retained.
+        snapshot.version = 3 // Atomic envelope-only migration; every existing field is retained.
         return snapshot
     }
     public func snapshot() throws -> StoreSnapshot {
@@ -78,7 +79,7 @@ public final class LibraryStore: @unchecked Sendable {
         do {
             var state = try load()
             let result = try body(&state)
-            guard state.accountID == accountID, state.version == 2 else { throw LibraryError.wrongAccount }
+            guard state.accountID == accountID, state.version == 3 else { throw LibraryError.wrongAccount }
             let bytes = try encoder.encode(state)
             var statement: OpaquePointer?
             guard sqlite3_prepare_v2(database, "INSERT OR REPLACE INTO library(id,payload) VALUES(1,?)", -1, &statement, nil) == SQLITE_OK else { throw LibraryError.storage("write") }

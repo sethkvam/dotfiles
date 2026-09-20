@@ -74,19 +74,30 @@ public struct ReadingEvent: Codable, Equatable, Sendable, Identifiable {
 
 public struct LibraryItem: Codable, Equatable, Sendable, Identifiable {
     public var id: String { url }
+    public var textBody: String?
+    public var sourceMessageID: String?
+    public var linePosition: Int?
+    public var isText: Bool { textBody != nil }
     public var url: String
     public var title: String?
-    public var domain: String { URL(string: url)?.host ?? url }
+    public var domain: String { isText ? "Text" : (URL(string: url)?.host ?? url) }
     public var occurrenceID: String
     public var latestDate: Date
     public var state: ReadingState
-    public var displayTitle: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? url }
+    public var displayTitle: String { textBody ?? title.flatMap { $0.isEmpty ? nil : $0 } ?? url }
     public init(url: String, title: String? = nil, occurrenceID: String, latestDate: Date, state: ReadingState = .unread) {
         self.url = url; self.title = title; self.occurrenceID = occurrenceID; self.latestDate = latestDate; self.state = state
     }
 }
 
 public enum LibraryProjection {
+    public static func newestFirst(_ a: LibraryItem, _ b: LibraryItem) -> Bool {
+        if a.latestDate != b.latestDate { return a.latestDate > b.latestDate }
+        if let source = a.sourceMessageID, source == b.sourceMessageID {
+            return (a.linePosition ?? 0) < (b.linePosition ?? 0)
+        }
+        return (a.sourceMessageID ?? a.id) < (b.sourceMessageID ?? b.id)
+    }
     public static func ordered(_ a: ReadingEvent, _ b: ReadingEvent) -> Bool {
         if a.clock != b.clock { return a.clock < b.clock }
         if a.deviceID != b.deviceID { return a.deviceID < b.deviceID }
@@ -117,9 +128,10 @@ public enum OpaqueIdentity {
     }
 }
 public enum LibraryError: Error, LocalizedError {
-    case invalidEvent, conflictingEvent, wrongAccount, missingOccurrence, staleAction, missingDecision, unsupportedVersion, categoryDeleted, clockExhausted, storage(String)
+    case notesConflict, invalidEvent, conflictingEvent, wrongAccount, missingOccurrence, staleAction, missingDecision, unsupportedVersion, categoryDeleted, clockExhausted, storage(String)
     public var errorDescription: String? {
         switch self {
+        case .notesConflict: return "Notes changed in another editor. Copy your draft, reopen notes, and try again."
         case .invalidEvent: return "A reading record was invalid. Saved links are unchanged."
         case .conflictingEvent: return "Conflicting record identity. Sync paused to protect saved links."
         case .wrongAccount: return "This library belongs to a different account."

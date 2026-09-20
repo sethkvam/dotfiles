@@ -6,6 +6,7 @@ public struct CollectionReport: Codable, Equatable, Sendable {
     public let sentMessages: Int
     public let foundLinks: Int
     public let newOccurrences: Int
+    public var newTexts: Int = 0
     public let pendingDecodes: Int
     public let floor: Date
 
@@ -16,8 +17,8 @@ public struct CollectionReport: Codable, Equatable, Sendable {
             return "No messages \(range) · checked \(time). Check the selected conversation or import an earlier month."
         }
         let counts = "\(scannedMessages) \(scannedMessages == 1 ? "message" : "messages") · \(sentMessages) sent by you · \(foundLinks) \(foundLinks == 1 ? "link" : "links") found"
-        let added = "\(newOccurrences) new \(newOccurrences == 1 ? "link" : "links")"
-        let retry = pendingDecodes > 0 ? " · \(pendingDecodes) awaiting decoding" : ""
+        let added = "\(newOccurrences) new \(newOccurrences == 1 ? "link" : "links") · \(newTexts) new \(newTexts == 1 ? "text" : "texts")"
+        let retry = pendingDecodes > 0 ? " · \(pendingDecodes) not fully decoded (retried each collection)" : ""
         let hint = sentMessages == 0 ? ". Check that this is the conversation you send links to." : ""
         return "\(added) · \(counts) \(range) · checked \(time)\(retry)\(hint)"
     }
@@ -60,7 +61,9 @@ public final class CollectorPipeline {
             let salt = snapshot.local[saltKey] ?? UUID().uuidString
             snapshot.local[saltKey] = salt
             var newOccurrences = 0
+            var newTexts = 0
             var pending = 0
+            var localTexts = snapshot.localTexts ?? LocalTextLibrary()
             var knownEventIDs = Set(snapshot.events.map(\.id))
             for (row, result) in decoded {
                 // Account identity survives a fresh local store. Source GUIDs
@@ -86,19 +89,24 @@ public final class CollectorPipeline {
                     knownEventIDs.insert(id)
                     newOccurrences += 1
                 }
+                for line in result.textLines {
+                    if localTexts.insert(sourceMessageID: occurrence, position: line.position, body: line.body, date: row.date) { newTexts += 1 }
+                }
                 let receipt = prefix + "receipt." + occurrence
                 snapshot.local[receipt] = "v1:" + fingerprint + (result.needsRetry ? ":retry" : ":decoded")
                 if result.needsRetry { pending += 1 }
             }
+            if !localTexts.records.isEmpty { snapshot.localTexts = localTexts }
             // Mirror rows never originate intent and never consume an outbound
             // receipt. Two sent GUIDs always create separate occurrences.
             let existingFloor = snapshot.local[prefix + "floor"].flatMap(Double.init) ?? floor.timeIntervalSince1970
             snapshot.local[prefix + "floor"] = String(min(existingFloor, floor.timeIntervalSince1970))
             snapshot.local[prefix + "checkpoint"] = String(now.timeIntervalSince1970)
             snapshot.local[prefix + "pendingDecodes"] = String(pending)
-            let report = CollectionReport(scannedMessages: rows.count, sentMessages: decoded.count,
+            var report = CollectionReport(scannedMessages: rows.count, sentMessages: decoded.count,
                 foundLinks: decoded.reduce(0) { $0 + $1.1.urls.count }, newOccurrences: newOccurrences,
                 pendingDecodes: pending, floor: Date(timeIntervalSince1970: min(existingFloor, floor.timeIntervalSince1970)))
+            report.newTexts = newTexts
             // The visible outcome commits with its receipts, links and scan boundary.
             snapshot.local["collection.status"] = report.status(at: now)
             snapshot.local["collection.lastSuccess"] = String(now.timeIntervalSince1970)

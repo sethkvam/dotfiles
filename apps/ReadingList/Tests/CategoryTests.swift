@@ -44,7 +44,7 @@ struct CategoryTests {
         try cache.save(cached)
         let cacheBytes = try fixture.readBlob(at: fixture.cacheURL, sql: "SELECT payload FROM content")
         let store = try fixture.store()
-        var expected = old; expected.version = 2
+        var expected = old; expected.version = 3
         #expect(try store.snapshot() == expected)
         #expect(try JSONDecoder().decode(StoreSnapshot.self, from: fixture.readPayload()) == expected)
         #expect(try ContentCache(url: fixture.cacheURL, accountID: "A").read(url: categoryURL, now: categoryDate) == cached)
