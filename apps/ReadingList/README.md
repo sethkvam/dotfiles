@@ -9,8 +9,10 @@ Use synthetic demo data until you perform the owner setup and live checks.
 
 ## Build and launch
 
-The verified local Mac build is installed at
-`~/Applications/LaterMac.app` with ad-hoc signing. Launch its synthetic library:
+The previously verified local Mac build is installed at
+`~/Applications/LaterMac.app` with ad-hoc signing. The September 20 summary-title
+implementation is a local source/build change and has not replaced that app.
+Launch the installed app's synthetic library:
 `open ~/Applications/LaterMac.app --args --demo`.
 The final phone build is also installed on the iPhone 18 Pro simulator.
 These are local validation installations, with no cloud provisioning.
@@ -98,3 +100,12 @@ push, publication, TestFlight submission, or App Store submission occurred.
 Use **Create New** in Unread Links or Unread Texts. Both kinds have an editable
 long-form **Notes** section. Notes and manual texts stay on their authoring device;
 new links use the existing link sync. [Behavior and privacy](docs/MANUAL-ITEMS.md).
+
+### Summary titles
+
+Mac **Settings → Summaries** configures a local Keychain API key, model, pause state,
+and monthly USD allowance ($1 initially). Saved public content gets concise list
+headings; title edits and regeneration requests synchronize to the Mac through
+private iCloud. The reader preserves source titles. [Contract and privacy](docs/SUMMARY-CONTRACT.md),
+[setup](docs/OWNER-SETUP.md#configure-summary-titles). Live OpenAI/CloudKit acceptance
+remains separate from synthetic tests and native UI checks.

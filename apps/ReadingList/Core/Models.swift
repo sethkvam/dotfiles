@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 public enum ReadingState: String, Codable, CaseIterable, Sendable { case unread, read, dismissed }
-public enum EventKind: String, Codable, Sendable { case occurrence, decision, undo, metadata, categoryDefinition, categoryDeletion, categoryAssignment }
+public enum EventKind: String, Codable, Sendable { case summaryTitle, occurrence, decision, undo, metadata, categoryDefinition, categoryDeletion, categoryAssignment }
 
 /// The only value permitted across the cloud boundary. Source bookkeeping is separate.
 public struct ReadingEvent: Codable, Equatable, Sendable, Identifiable {
@@ -16,6 +16,7 @@ public struct ReadingEvent: Codable, Equatable, Sendable, Identifiable {
     public var state: ReadingState?
     public var targetEventID: String?
     public var title: String?
+    public var summary: SummaryTitle?
     public var schemaVersion: Int?
     public var categoryID: String?
     public var categoryName: String?
@@ -26,7 +27,8 @@ public struct ReadingEvent: Codable, Equatable, Sendable, Identifiable {
                 occurredAt: Date, clock: Int64 = 0, deviceID: String = "collector",
                 state: ReadingState? = nil, targetEventID: String? = nil, title: String? = nil,
                 schemaVersion: Int? = nil, categoryID: String? = nil, categoryName: String? = nil,
-                categoryColor: String? = nil, categoryParentID: String? = nil, assigned: Bool? = nil) {
+                categoryColor: String? = nil, categoryParentID: String? = nil, assigned: Bool? = nil, summary: SummaryTitle? = nil) {
+        self.summary = summary
         self.id = id; self.url = url; self.kind = kind; self.occurrenceID = occurrenceID
         self.occurredAt = occurredAt; self.clock = clock; self.deviceID = deviceID
         self.state = state; self.targetEventID = targetEventID; self.title = title
@@ -35,6 +37,15 @@ public struct ReadingEvent: Codable, Equatable, Sendable, Identifiable {
     }
     public func validate() throws {
         guard !id.isEmpty, !deviceID.isEmpty, clock >= 0, occurredAt.timeIntervalSince1970.isFinite else { throw LibraryError.invalidEvent }
+        if kind == .summaryTitle {
+            guard schemaVersion == 4, let summary, Self.validURL(url), occurrenceID.isEmpty,
+                  id.utf8.count <= 256, deviceID.utf8.count <= 256, state == nil, targetEventID == nil,
+                  title == nil, categoryID == nil, categoryName == nil, categoryColor == nil,
+                  categoryParentID == nil, assigned == nil else { throw LibraryError.invalidEvent }
+            try summary.validate()
+            return
+        }
+        guard summary == nil else { throw LibraryError.invalidEvent }
         if [.categoryDefinition, .categoryDeletion, .categoryAssignment].contains(kind) {
             guard schemaVersion == 2 || (schemaVersion == 3 && kind == .categoryDefinition && categoryParentID != nil) else { throw LibraryError.unsupportedVersion }
             guard id.utf8.count <= 256, deviceID.utf8.count <= 256, let categoryID, !categoryID.isEmpty, categoryID.utf8.count <= 128,
@@ -87,7 +98,10 @@ public struct LibraryItem: Codable, Equatable, Sendable, Identifiable {
     public var occurrenceID: String
     public var latestDate: Date
     public var state: ReadingState
-    public var displayTitle: String { textBody ?? title.flatMap { $0.isEmpty ? nil : $0 } ?? url }
+    public var summaryTitle: String?
+    public var summaryUnavailable: Bool?
+    public var sourceTitle: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? domain }
+    public var displayTitle: String { textBody ?? summaryTitle ?? sourceTitle }
     public init(url: String, title: String? = nil, occurrenceID: String, latestDate: Date, state: ReadingState = .unread) {
         self.url = url; self.title = title; self.occurrenceID = occurrenceID; self.latestDate = latestDate; self.state = state
     }
@@ -120,8 +134,12 @@ public enum LibraryProjection {
             }.compactMap(\.targetEventID))
             let decision = decisions.filter { !canceled.contains($0.id) }.max(by: ordered)
             let title = records.filter { $0.title != nil && ($0.kind == .metadata || $0.kind == .occurrence) }.max(by: ordered)?.title
-            return LibraryItem(url: url, title: title, occurrenceID: latest.occurrenceID,
-                               latestDate: latest.occurredAt, state: decision?.state ?? .unread)
+            var item = LibraryItem(url: url, title: title, occurrenceID: latest.occurrenceID,
+                                   latestDate: latest.occurredAt, state: decision?.state ?? .unread)
+            let summary = SummaryTitleProjection.read(url: url, events: records)
+            item.summaryTitle = summary.text
+            item.summaryUnavailable = summary.unavailable
+            return item
         }.sorted { $0.latestDate == $1.latestDate ? $0.url < $1.url : $0.latestDate > $1.latestDate }
     }
 }

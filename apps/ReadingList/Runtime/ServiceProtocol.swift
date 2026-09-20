@@ -19,8 +19,11 @@ struct ServiceRequest: Codable, Sendable {
     var notes: String?
     var expectedNotes: String?
     var allowsCellular: Bool?
+    var summarySettings: SummarySettings?
+    var apiKey: String?
 }
 struct ServiceReply: Codable, Sendable {
+    var summaryUsage: SummaryUsage?
     var categories: [Category] = []
     var assignments: [ItemCategory] = []
     var notes: String?
@@ -46,6 +49,7 @@ struct LaunchOptions: Sendable {
     let publicReaderDemo: Bool
     let root: URL
     let cloudContainer: String?
+    let summaryRoot: URL
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         demo = arguments.contains("--demo")
         readerScenario = arguments.contains("--reader-unavailable") ? "unavailable" : (arguments.contains("--reader-refresh-failure") ? "refreshFailure" : "ready")
@@ -64,6 +68,12 @@ struct LaunchOptions: Sendable {
             root = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
                 .appendingPathComponent(demo ? "LaterDemo" : (cloudContainer == nil ? "LaterLocal" : "LaterCloud"), isDirectory: true)
         }
-
+        if let index = arguments.firstIndex(of: "--summary-root"), arguments.indices.contains(index + 1) {
+            summaryRoot = URL(fileURLWithPath: arguments[index + 1])
+        } else if demo || test || arguments.contains("--root") {
+            summaryRoot = root.appendingPathComponent("summaries")
+        } else {
+            summaryRoot = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("LaterSummaries")
+        }
     }
 }

@@ -246,3 +246,37 @@ For a synthetic real-client startup check, including a stale socket:
 ```sh
 python3 apps/ReadingList/scripts/mac-startup-smoke.py ~/Applications/LaterMac.app
 ```
+
+## Configure summary titles
+
+After installing this build, open **Later → Settings → Summaries** on the Mac.
+Choose a supported model, enter the monthly USD budget, and choose **Save model and
+budget**. Defaults are `gpt-5.6-luna`, reasoning off, standard processing, and $1.
+Paste a funded OpenAI project's API key into the secure field and choose **Save API
+key**. The collector keeps it in this Mac's non-synchronizing Keychain. Never put
+the key in a command-line argument, Git, iCloud, or a support report.
+
+Activation starts the initial pass over already saved public content, including
+History, within the same allowance as new downloads and regeneration. The source
+title stays visible while waiting. Existing summary titles remain stable when you
+change models. Pause summaries or set a zero budget to stop new requests; in-flight
+requests still finish. Increasing the budget or the next calendar month permits
+queued work. Missing credentials pause generation while reading continues.
+
+Use **Edit title** in a link's reader for your own wording. **Regenerate title**
+requests a replacement on the Mac, preserving the current usable title until it
+succeeds. iPhone queues these actions through private iCloud; a saved Mac copy is
+needed for generation. The reader retains the source title, and private text items
+keep their original wording. These actions never mark anything read.
+
+Usage shows Later's local estimates, held reservations, token counts, successful
+summaries, failed attempts, model breakdown, prior months, and next reset. Uncertain
+charges remain reserved across restarts and months; missing usage is never treated
+as free. This allowance covers Later requests on this Mac, not the whole API account.
+Keep provider billing controls separate. Rates may change at the provider.
+
+Upgrade both clients before syncing summary events. This version migrates the
+library envelope to version 4; stop the collector and back up the whole library
+before downgrading. Keep the separate `LaterSummaries/usage.sqlite3` database with
+its WAL/SHM files in a stopped backup, so request reservations survive recovery.
+Do not delete the ledger to reset a budget. Details: [summary contract](SUMMARY-CONTRACT.md).

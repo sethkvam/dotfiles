@@ -15,6 +15,7 @@ import UIKit
     var content: ContentReply?
     var contentURL: String?
     var downloads = DownloadSummary()
+    var summaryUsage: SummaryUsage?
     private var contentSelection = UUID()
     var collectionStatus = "Connecting to library…"
     var syncStatus = "Checking saved state…"
@@ -83,7 +84,7 @@ import UIKit
                 if !registered {
                 let process = Process()
                 process.executableURL = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/ReadingCollector")
-                var args = ["--root", options.root.path]
+                var args = ["--root", options.root.path, "--summary-root", options.summaryRoot.path]
                 if options.demo { args.append("--demo") }
                 if options.publicReaderDemo { args.append("--public-reader-demo") }
                 if options.readerScenario == "unavailable" { args.append("--reader-unavailable") }
@@ -134,6 +135,7 @@ import UIKit
         if !reply.canMutate { clearContent() }
         categories = reply.categories; assignments = reply.assignments
         items = reply.items; collectionStatus = reply.collectionStatus; syncStatus = reply.syncStatus
+        if let usage = reply.summaryUsage { summaryUsage = usage }
         if let downloads = reply.downloads { self.downloads = downloads }
 #if os(macOS)
         if !isDemo && !hasSigningTeam {
@@ -161,6 +163,32 @@ import UIKit
         }
         catch { guard generation == accountGeneration else { return }; errorMessage = "The collector is unavailable. Retry or reopen Later. Saved links remain on disk." }
     }
+    func saveTitle(_ text: String, for item: LibraryItem, expectedGeneration: UInt64) async -> Bool {
+        await editItem(ServiceRequest(command: "editTitle", url: item.url, text: text), expectedGeneration: expectedGeneration) != nil
+    }
+    func regenerateTitle(for item: LibraryItem, expectedGeneration: UInt64) async {
+        _ = await editItem(ServiceRequest(command: "regenerateTitle", url: item.url), expectedGeneration: expectedGeneration)
+    }
+#if os(macOS)
+    func configureSummaries(_ settings: SummarySettings) async -> Bool {
+        await changeSummaryConfiguration(ServiceRequest(command: "summarySettings", summarySettings: settings))
+    }
+    func saveSummaryKey(_ key: String) async -> Bool {
+        await changeSummaryConfiguration(ServiceRequest(command: "summaryKey", apiKey: key))
+    }
+    func removeSummaryKey() async {
+        _ = await changeSummaryConfiguration(ServiceRequest(command: "removeSummaryKey"))
+    }
+    private func changeSummaryConfiguration(_ command: ServiceRequest) async -> Bool {
+        guard !isBusy else { return false }
+        isBusy = true; defer { isBusy = false }
+        do {
+            let reply = try await request(command)
+            summaryUsage = reply.summaryUsage ?? summaryUsage; errorMessage = reply.error
+            return reply.error == nil
+        } catch { errorMessage = "Summary settings could not be saved. Retry when the collector is available."; return false }
+    }
+#endif
     func loadNotes(for item: LibraryItem, expectedGeneration: UInt64) async -> String? {
         guard expectedGeneration == accountGeneration, canMutate else { return nil }
         do {

@@ -147,11 +147,11 @@ public final class CloudKitTransport: CloudTransport, @unchecked Sendable {
         } catch { throw mapped(error) }
     }
 
-    private static func decode(_ record: CKRecord) throws -> ReadingEvent {
+    static func decode(_ record: CKRecord) throws -> ReadingEvent {
         guard record.recordType == "ReadingEvent", let data = record["payload"] as? Data else { throw CloudSyncError.invalidRecord }
         struct Version: Decodable { var schemaVersion: Int? }
         let version = try JSONDecoder().decode(Version.self, from: data).schemaVersion
-        guard version == nil || version == 2 else { throw LibraryError.unsupportedVersion }
+        guard version == nil || (2...4).contains(version!) else { throw LibraryError.unsupportedVersion }
         let event = try JSONDecoder().decode(ReadingEvent.self, from: data)
         try event.validate()
         guard event.id == record.recordID.recordName else { throw CloudSyncError.invalidRecord }

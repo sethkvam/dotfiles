@@ -531,6 +531,9 @@ private struct LibraryRow: View {
                     .frame(width: 24)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(item.displayTitle).font(.body.weight(.medium)).lineLimit(2)
+                    if item.summaryUnavailable == true {
+                        Text("Summary unavailable").font(.caption).foregroundStyle(.secondary)
+                    }
                     HStack(spacing: 5) {
                         Text(item.domain).lineLimit(1)
                         Text("·")

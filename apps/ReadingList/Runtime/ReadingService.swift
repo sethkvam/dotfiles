@@ -20,7 +20,7 @@ private final class DownloadNetwork: @unchecked Sendable {
 actor ReadingService {
     private let options: LaunchOptions
     private var store: LibraryStore?
-    private var transport: CloudKitTransport?
+    private var transport: (any CloudTransport)?
     private var selector: AccountStoreSelector?
     private var sync: SyncCoordinator?
     private var canMutate = true
@@ -35,12 +35,27 @@ actor ReadingService {
     private var contentGeneration = UUID()
     private var contentJobs: [String: Task<Void, Never>] = [:]
     private var downloadLoop: Task<Void, Never>?
+    private var summaryLedger: SummaryLedger?
+    private let summaryProvider: any SummaryProviding
+    private let summaryCredential: (any SummaryCredentialStoring)?
+    private var summaryJob: Task<Void, Never>?
+    private var summaryStatus: String?
     private var storagePaused = false
     private let networkIsUnmetered: @Sendable () -> Bool
     init(options: LaunchOptions, sourceDatabaseURL: URL? = nil, enrichMetadata: Bool = true,
          contentFetcher: any ContentFetching = DefaultContentFetcher(),
+         syncTransport: (any CloudTransport)? = nil,
+         summaryProvider: any SummaryProviding = OpenAISummaryProvider(),
+         summaryCredential: (any SummaryCredentialStoring)? = nil,
          networkIsUnmetered: @escaping @Sendable () -> Bool = { DownloadNetwork.shared.unmetered }) {
         self.options = options
+        self.transport = syncTransport
+        self.summaryProvider = summaryProvider
+#if os(macOS)
+        self.summaryCredential = summaryCredential ?? SummaryCredential(namespace: OpaqueIdentity.hash(options.summaryRoot.path))
+#else
+        self.summaryCredential = nil
+#endif
         self.sourceDatabaseURL = sourceDatabaseURL
         self.enrichMetadata = enrichMetadata
         self.contentFetcher = contentFetcher
@@ -48,8 +63,15 @@ actor ReadingService {
     }
 
     private func prepare() async throws {
-        if let container = options.cloudContainer {
-            if transport == nil { transport = CloudKitTransport(containerIdentifier: container); selector = AccountStoreSelector(directory: options.root.appendingPathComponent("accounts")) }
+#if os(macOS)
+        if summaryLedger == nil {
+            do { summaryLedger = try SummaryLedger(url: options.summaryRoot.appendingPathComponent("usage.sqlite3")) }
+            catch { summaryStatus = SummaryError.ledger.localizedDescription }
+        }
+#endif
+        if options.cloudContainer != nil || transport != nil {
+            if transport == nil, let container = options.cloudContainer { transport = CloudKitTransport(containerIdentifier: container) }
+            if selector == nil { selector = AccountStoreSelector(directory: options.root.appendingPathComponent("accounts")) }
             let selection = try await selector!.select(using: transport!)
             let oldID = store?.accountID
             store = selection.store; canMutate = selection.canMutate; accountStatus = selection.status
@@ -78,7 +100,24 @@ actor ReadingService {
     func handle(_ request: ServiceRequest) async -> ServiceReply {
         do {
             try await prepare()
-            guard let store else { return ServiceReply(syncStatus: accountStatus ?? "Sign in to iCloud", canMutate: false) }
+#if os(macOS)
+            // Configuration and accounting belong to this Mac, even while iCloud is signed out.
+            if ["summarySettings", "summaryKey", "removeSummaryKey"].contains(request.command) {
+                switch request.command {
+                case "summarySettings":
+                    guard let settings = request.summarySettings, let summaryLedger else { throw SummaryError.ledger }
+                    try summaryLedger.configure(settings)
+                case "summaryKey":
+                    guard let key = request.apiKey, let summaryCredential else { throw SummaryError.credential }
+                    try summaryCredential.save(key)
+                default: try summaryCredential?.remove()
+                }
+                summaryStatus = nil
+                pumpSummaries()
+                return try store.map { try makeReply($0) } ?? ServiceReply(summaryUsage: summariesUsage(), canMutate: false)
+            }
+#endif
+            guard let store else { return ServiceReply(summaryUsage: summariesUsage(), syncStatus: accountStatus ?? "Sign in to iCloud", canMutate: false) }
             if request.command != "snapshot" {
                 guard canMutate, request.expectedAccountID == store.accountID else { throw LibraryError.wrongAccount }
             }
@@ -108,6 +147,19 @@ actor ReadingService {
             var eventID: String?
             var conversations: [ConversationChoice] = []
             switch request.command {
+            case "editTitle":
+                guard let url = request.url, let text = request.text else { throw LibraryError.invalidEvent }
+                _ = try store.setSummary(url: url, value: SummaryTitle(kind: .edited, text: text), requestID: request.requestID)
+            case "regenerateTitle":
+                guard let url = request.url else { throw LibraryError.invalidEvent }
+                let current = SummaryTitleProjection.read(url: url, events: try store.snapshot().events)
+                // The owner's request synchronizes to the Mac and retains the usable heading.
+                if let previous = try store.snapshot().events.first(where: { $0.id == request.requestID }) {
+                    guard previous.kind == .summaryTitle, previous.summary?.kind == .regenerate, previous.url == url else { throw LibraryError.conflictingEvent }
+                } else {
+                    _ = try store.setSummary(url: url, value: SummaryTitle(kind: .regenerate, text: current.text), requestID: request.requestID)
+                }
+
             case "createItem":
                 createdItemID = try store.createItem(url: request.url, text: request.text, notes: request.notes ?? "", requestID: request.requestID)
             case "saveNotes":
@@ -166,7 +218,8 @@ actor ReadingService {
                 catch { if let contentCache { pauseForStorage(contentCache) } }
             }
             pumpContent()
-            if ["createItem", "decide", "undo", "setCategory", "deleteCategory", "assignCategory"].contains(request.command) { Task { await self.synchronize() } }
+            pumpSummaries()
+            if ["editTitle", "regenerateTitle", "createItem", "decide", "undo", "setCategory", "deleteCategory", "assignCategory"].contains(request.command) { Task { await self.synchronize() } }
             var reply = try makeReply(store)
             reply.createdItemID = createdItemID
             reply.eventID = eventID; reply.conversations = conversations
@@ -205,6 +258,7 @@ actor ReadingService {
 #if os(macOS)
         if let error = error as? MessagesSourceError { return error.localizedDescription }
 #endif
+        if let error = error as? SummaryError { return error.localizedDescription }
         if let error = error as? LibraryError { return error.localizedDescription }
         return "The operation failed. Saved links are safe. Check collection permissions or retry."
     }
@@ -221,7 +275,7 @@ actor ReadingService {
         else if options.cloudContainer == nil { syncText = "Saved locally · iCloud setup required" }
         else if !canMutate { syncText = accountStatus ?? "Account paused" }
         else { syncText = "\(cloudStatus?.detail ?? accountStatus ?? "iCloud waiting") · \(snapshot.pendingEventIDs.count) pending" }
-        return ServiceReply(categories: CategoryProjection.categories(events: snapshot.events),
+        return ServiceReply(summaryUsage: summariesUsage(), categories: CategoryProjection.categories(events: snapshot.events),
                             assignments: CategoryProjection.assignments(events: snapshot.events),
                             downloads: downloadSummary(),
                             items: (LibraryProjection.items(events: snapshot.events) + (snapshot.localTexts?.items ?? [])).sorted(by: LibraryProjection.newestFirst),
@@ -254,6 +308,8 @@ actor ReadingService {
             while !Task.isCancelled {
                 await self?.pumpContent()
                 try? await Task.sleep(for: .seconds(5))
+                guard !Task.isCancelled else { return }
+                await self?.summaryTick()
             }
         }
     }
@@ -395,7 +451,7 @@ actor ReadingService {
             value.snapshot = snapshot
             value.fetch?.status = .ready
             value.fetch?.message = (snapshot.missingMedia ?? 0) > 0 ? "Some media unavailable." : nil
-            do { try cache.save(value) } catch { pauseForStorage(cache) }
+            do { try cache.save(value); pumpSummaries() } catch { pauseForStorage(cache) }
         case .failure(let error):
             if error is CancellationError { return }
             failContent(url: url, cache: cache,
@@ -437,7 +493,7 @@ actor ReadingService {
     private func synchronize() async {
         lastSyncAttempt = Date()
         if let sync { _ = await sync.run() }
-        if let store, canMutate { try? discoverContent(store); pumpContent() }
+        if let store, canMutate { try? discoverContent(store); pumpContent(); pumpSummaries() }
     }
     private func enrichTitles() async {
         guard enrichMetadata, !enrichmentRunning, !options.demo, let capturedStore = store, canMutate else { return }
@@ -463,4 +519,134 @@ actor ReadingService {
             try? capturedStore.transaction { $0.local["titleRetry:\(OpaqueIdentity.hash(item.url))"] = String(Date().timeIntervalSince1970) }
         }
     }
+    private func summariesUsage() -> SummaryUsage? {
+#if os(macOS)
+        guard var usage = try? summaryLedger?.usage() else { return nil }
+        usage.credentialConfigured = (try? summaryCredential?.read()) != nil
+        if let summaryStatus { usage.status = summaryStatus }
+        else if !usage.settings.enabled { usage.status = "Summaries paused" }
+        else if !usage.credentialConfigured { usage.status = "Set up an API key to generate summaries" }
+        else if usage.remaining == 0 { usage.status = "Summaries paused · monthly budget is reserved or spent" }
+        else { usage.status = summaryJob == nil ? "Ready · saved content is checked automatically" : "Generating a summary…" }
+        return usage
+#else
+        return nil
+#endif
+    }
+    private func summaryTick() async {
+        do { try await prepare(); pumpSummaries() } catch { }
+    }
+    private func pumpSummaries() {
+#if os(macOS)
+        guard summaryJob == nil, canMutate, let store, let cache = contentCache, let ledger = summaryLedger else { return }
+        do {
+            let settings = try ledger.state().settings
+            guard settings.enabled, let key = try summaryCredential?.read(),
+                  let rate = SummaryRate.supported.first(where: { $0.model == settings.model }) else { return }
+            let state = try store.snapshot()
+            let records = try cache.records()
+            for item in LibraryProjection.items(events: state.events) {
+                let title = SummaryTitleProjection.read(url: item.url, events: state.events)
+                if let resultID = title.resultID, state.events.contains(where: { $0.id == resultID && $0.summary?.kind == .generated }) {
+                    // Recover a crash after the title commit but before success accounting.
+                    try ledger.markSuccessful(id: resultID)
+                }
+                guard title.acceptsGeneration else { continue }
+                guard let record = records.first(where: { $0.url == item.url }) else { continue }
+                guard let snapshot = record.snapshot else {
+                    if record.fetch?.status == .unavailable && title.needsGeneration {
+                        _ = try store.setSummary(url: item.url, value: SummaryTitle(kind: .unavailable, ownerID: title.ownerID))
+                    }
+                    continue
+                }
+                // One automatic attempt per saved public revision and owner request.
+                // Newly readable content can recover an unavailable fallback; stable titles never churn.
+                let revision = OpaqueIdentity.hash(snapshot.body + "\u{0}" + (snapshot.title ?? "") + "\u{0}" + (snapshot.byline ?? ""))
+                let receipt = "summary-attempt:" + OpaqueIdentity.hash(item.url + "\u{0}" + (title.ownerID ?? "initial") + "\u{0}" + revision)
+                if let interrupted = state.local[receipt] {
+                    if interrupted != "insufficient-source" {
+                        try ledger.finish(id: interrupted, outcome: .uncertain, tokens: nil, responseID: nil, priced: false)
+                    }
+                    if title.unavailable { continue }
+                    // A crash after reservation never silently resubmits. Keep accounting unresolved.
+                    _ = try store.setSummary(url: item.url, value: SummaryTitle(kind: .unavailable, ownerID: title.ownerID))
+                    continue
+                }
+                let source: PublicSummarySource
+                do { source = try PublicSummarySource(snapshot: snapshot) }
+                catch {
+                    try store.transaction { $0.local[receipt] = "insufficient-source" }
+                    _ = try store.setSummary(url: item.url, value: SummaryTitle(kind: .unavailable, ownerID: title.ownerID))
+                    continue
+                }
+                let body = try OpenAISummaryProvider.body(source: source, model: rate.model)
+                let id = UUID().uuidString
+                _ = try ledger.reserve(id: id, rate: rate, inputBound: body.count + 4096, outputBound: OpenAISummaryProvider.outputLimit)
+                try store.transaction { $0.local[receipt] = id }
+                let generation = contentGeneration
+                summaryStatus = nil
+                summaryJob = Task { [weak self] in
+                    await self?.generateSummary(snapshot: snapshot, source: source, title: title, store: store,
+                        cache: cache, generation: generation, receipt: receipt, id: id, body: body, key: key, rate: rate, ledger: ledger)
+                    await self?.summaryFinished()
+                }
+                return
+            }
+        } catch { summaryStatus = Self.safeDescription(error) }
+#endif
+    }
+    private func summaryFinished() { summaryJob = nil; pumpSummaries() }
+    private func summaryIsCurrent(snapshot: ContentSnapshot, title: SummaryTitleProjection, store captured: LibraryStore,
+                                  cache: ContentCache, generation: UUID) throws -> Bool {
+        guard canMutate, store?.accountID == captured.accountID, contentGeneration == generation,
+              cache.accountID == captured.accountID, try cache.read(url: snapshot.url).snapshot == snapshot else { return false }
+        let current = SummaryTitleProjection.read(url: snapshot.url, events: try captured.snapshot().events)
+        return current.ownerID == title.ownerID && current.resultID == title.resultID && current.acceptsGeneration
+    }
+    private func generateSummary(snapshot: ContentSnapshot, source: PublicSummarySource, title: SummaryTitleProjection,
+                                 store captured: LibraryStore, cache: ContentCache, generation: UUID, receipt: String,
+                                 id initialID: String, body initialBody: Data, key: String, rate: SummaryRate, ledger: SummaryLedger) async {
+        var id = initialID, body = initialBody
+        for attempt in 0..<2 {
+            let result: SummaryProviderReply
+            do { result = try await summaryProvider.generate(body: body, key: key, requestID: id, model: rate.model) }
+            catch { result = SummaryProviderReply() }
+            do {
+                // Refresh the account before accepting any callback, including a format repair.
+                try await prepare()
+                let current = try summaryIsCurrent(snapshot: snapshot, title: title, store: captured, cache: cache, generation: generation)
+                try ledger.finish(id: id, outcome: result.valid && result.title != nil ? .discarded : .failed,
+                                  tokens: result.tokens, responseID: result.responseID, priced: result.priced)
+                guard current else {
+                    // Allow a new saved revision to be considered, without reusing this attempt.
+                    try captured.transaction { $0.local.removeValue(forKey: receipt) }
+                    return
+                }
+                if result.valid {
+                    _ = try captured.setSummary(url: snapshot.url,
+                        value: SummaryTitle(kind: result.title == nil ? .unavailable : .generated, text: result.title, ownerID: title.ownerID), requestID: id)
+                    if result.title != nil { try ledger.markSuccessful(id: id) }
+                    await synchronize()
+                    return
+                }
+                if attempt == 0 && result.repairable {
+                    body = try OpenAISummaryProvider.body(source: source, model: rate.model, repair: true)
+                    id = UUID().uuidString
+                    do {
+                        _ = try ledger.reserve(id: id, rate: rate, inputBound: body.count + 4096, outputBound: OpenAISummaryProvider.outputLimit)
+                        try captured.transaction { $0.local[receipt] = id }
+                        continue
+                    } catch { summaryStatus = Self.safeDescription(error) }
+                }
+                _ = try captured.setSummary(url: snapshot.url, value: SummaryTitle(kind: .unavailable, ownerID: title.ownerID))
+                await synchronize()
+                return
+            } catch {
+                // Failure to settle must retain the durable reservation and remain visible.
+                summaryStatus = Self.safeDescription(error)
+                return
+            }
+        }
+    }
+
 }

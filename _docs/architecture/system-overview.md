@@ -309,10 +309,20 @@ flowchart TD
 
     %% source[apps_ReadingList_Core_ContentCache_swift]: apps/ReadingList/Core/ContentCache.swift
     %% source[apps_ReadingList_Content_ContentFetcher_swift]: apps/ReadingList/Content/ContentFetcher.swift
-    apps_ReadingList_Core_ContentCache_swift["Account-local content cache"] -->|collector or phone owns| readingContentCache["Disposable device article cache"]
-    apps_ReadingList_Content_ContentFetcher_swift["Bundled bounded reader extraction"] -->|on selection or refresh| readingPublicWeb["Public original sites"]
+    apps_ReadingList_Core_ContentCache_swift["Account-local content cache"] -->|collector or phone owns| readingContentCache["Device-local saved reading copies"]
+    apps_ReadingList_Content_ContentFetcher_swift["Bundled bounded reader extraction"] -->|download or refresh| readingPublicWeb["Public original sites"]
     readingMac -->|local content requests| readingContentCache
     readingPhone -->|local content requests| readingContentCache
+    %% source[apps_ReadingList_Content_SummaryProvider_swift]: apps/ReadingList/Content/SummaryProvider.swift
+    %% source[apps_ReadingList_Core_SummaryLedger_swift]: apps/ReadingList/Core/SummaryLedger.swift
+    %% source[apps_ReadingList_Core_SummaryCredential_swift]: apps/ReadingList/Core/SummaryCredential.swift
+    %% source[apps_ReadingList_Tests_SummaryTests_swift]: apps/ReadingList/Tests/SummaryTests.swift
+    apps_ReadingList_Content_SummaryProvider_swift["Bounded public summary requests"] -->|collector only; live unverified| readingOpenAI["OpenAI Responses API"]
+    apps_ReadingList_Core_SummaryLedger_swift["Versioned API rates and durable reservations"] -->|local transactions| readingSummaryLedger["Mac summary settings and usage SQLite"]
+    apps_ReadingList_Core_SummaryCredential_swift["Collector credential storage"] -->|non-synchronizing secret| readingSummaryKeychain["Mac Keychain"]
+    readingMac -->|summary requests and accounting| readingSummaryLedger
+    readingMac -->|secure API access| readingSummaryKeychain
+    apps_ReadingList_Tests_SummaryTests_swift["Synthetic summary and accounting checks"] -->|local validation| readingXcode
 
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class _docs_setup_md,_scripts_local_config_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,imessageTodoRuntime,issueWorkbenchRuntime,issueWorkbenchHandoff,issueWorkbenchWebRuntime,issueWorkbenchWebHandoff manual;

@@ -289,20 +289,21 @@ struct ContentCacheTests {
         for url in [fixture.url, fixture.secondURL] {
             await fetcher.complete(url: url, result: .success(fixture.article(url: url)))
         }
-        let reopenedFetcher = ControlledContentFetcher()
-        let reopened = fixture.service(reopenedFetcher)
-        _ = await reopened.handle(ServiceRequest(command: "snapshot"))
-        #expect(await reopenedFetcher.requestedURLs().isEmpty)
+        // Keep the actual single writer alive. Opening another actor while this
+        // one still owns callbacks races two writers, unlike a process restart.
+        // Reopen the cache below to verify the cancellation was persisted.
+        _ = await service.handle(ServiceRequest(command: "snapshot"))
+        #expect(await fetcher.requestedURLs().count == 2)
         #expect(try fixture.cache().read(url: fixture.url).fetch?.status == .cancelled)
         let newURL = "https://example.test/new-arrival"
         try fixture.store.merge([ReadingEvent(id: "new", url: newURL, kind: .occurrence,
             occurrenceID: "new", occurredAt: Date(timeIntervalSince1970: 12))], enqueue: true)
-        let afterArrival = await reopened.handle(ServiceRequest(command: "snapshot"))
+        let afterArrival = await service.handle(ServiceRequest(command: "snapshot"))
         #expect(afterArrival.error == nil)
         #expect(afterArrival.downloads?.queued == 1)
-        try await reopenedFetcher.waitForRequests(1)
-        #expect(await reopenedFetcher.requestedURLs() == [newURL])
-        await reopenedFetcher.complete(url: newURL, result: .success(fixture.article(url: newURL)))
+        try await fetcher.waitForRequests(3)
+        #expect(await fetcher.requestedURLs().last == newURL)
+        await fetcher.complete(url: newURL, result: .success(fixture.article(url: newURL)))
     }
 
     @Test("Removed and partial copies survive restart and bulk skips partial saves", .timeLimit(.minutes(1)))

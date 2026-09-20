@@ -1,3 +1,121 @@
+# Summary titles and Mac settings — 2026-09-20
+
+Implements the accepted [ADR 0010](../../../docs/adr/0010-summarize-public-reading-content.md).
+The baseline was integrated `master` at `e9eac442`, with remote parity 0/0.
+Preexisting `CONTEXT.md`, the accepted ADR, and the implementation prompt were
+preserved. No commit, push, publication, or replacement of the installed Mac app
+was performed. Tests used isolated stores and a separate iPhone simulator.
+
+## Checks and elapsed times
+
+| Check | Result |
+| --- | --- |
+| Full package with host WebKit enabled | 13 XCTest + 107 Swift Testing cases passed, zero skipped; 15.44s total, Swift Testing 2.252s |
+| Final Mac build | Passed, 3.64s |
+| Final iPhone simulator build | Passed, 2.55s |
+| Real collector/socket smoke | Passed, 1.17s checks / 1.22s total |
+| Real Mac startup over stale socket | Passed, 0.46s checks / 0.54s total |
+| Synthetic Keychain round trip | Passed, 0.17s credential checks / 1.48s including collector smoke |
+| Native Mac settings/list interactions | Passed; approximately eight minutes initially plus three-minute usage recheck |
+| Focused iPhone simulator UI test | Passed, 29.808s test / 33.886s session |
+| Architecture Mermaid | Rendered successfully, 2.47s |
+| Scoped whitespace check | `git diff --check` passed |
+
+Reproduction commands from the repository root:
+
+```sh
+LATER_TEST_WEBKIT=1 bash apps/ReadingList/scripts/build.sh test
+bash apps/ReadingList/scripts/build.sh mac
+bash apps/ReadingList/scripts/build.sh phone
+python3 apps/ReadingList/scripts/collector-smoke.py
+python3 apps/ReadingList/scripts/mac-startup-smoke.py /tmp/reading-build/Build/Products/Debug/LaterMac.app
+bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md
+git diff --check
+```
+
+Local logs: `/tmp/later-summary-tests-webkit.log`,
+`/tmp/later-summary-mac-reviewed.log`, `/tmp/later-summary-phone-reviewed.log`,
+`/tmp/later-summary-collector-final.log`, `/tmp/later-summary-startup-final.log`,
+and `/tmp/later-summary-mermaid-final.log`. Xcode, WebKit, native sockets and the
+Mermaid browser renderer required host-capable execution outside the tool sandbox.
+
+An additional host run used the collector smoke's unique demo root, with generation
+paused, to save a synthetic noncredential, observe configured status, kill/restart
+the collector, read the configured status again, and remove the item. It verified
+zero cost and reservations throughout; no API request ran. The test item was
+removed in cleanup. Log: `/tmp/later-summary-keychain-smoke.log`. This proves the
+actual collector's Keychain save/read/remove path with its local build identity;
+it does not prove a funded API credential or an upgrade's signing access policy.
+
+Focused tests cover public-only bounded requests, prompt isolation, partial and
+inaccessible sources, malformed/null/refused/incomplete output, invalid usage
+counters, exact URLs, preserved decisions, schema/event round trips, concurrent
+reservations through independent SQLite handles, restart deduplication, model/rate
+pinning, budget edits, local-month rollover, retained unknown charges, one budgeted
+format repair, account changes, owner edits and saved-content revision races.
+Representative article and X opinion/allegation fixtures include manually reviewed
+reference titles; they validate boundaries and examples, not live model quality.
+The full run includes the existing four host-WebKit extraction cases.
+
+The collector smoke now explicitly requests a download: its old viewing-triggered
+expectation predated ADR 0009. It also checks settings while account identity
+differs, title editing, regeneration preserving owner wording, unread state, and
+settings/title persistence across a killed writer. A cancellation unit fixture
+was corrected to use one live service writer; its earlier simultaneous old/new
+actors could race callbacks into the same synthetic queue. The reopened cache
+still verifies persisted cancellation; actual process restart is covered by the
+collector smoke.
+
+[Native screenshots and interaction evidence](evidence/2026-09-20-summaries/README.md)
+record source-title preservation, exact owner edits, regeneration confirmation,
+model/budget save and relaunch, pause/resume, private-text exclusion, empty-key
+status, and nonzero/current/per-model/prior-month/unresolved accounting rendering.
+The Mac usage rows expose separate accessibility labels and values. After that
+native pass, final review preserved sub-cent budget precision on settings reload
+and clarified provider retention copy; both targets were rebuilt successfully.
+
+## Standards
+
+Reviewed `git diff HEAD -- apps/ReadingList _docs/architecture/system-overview.md`
+plus the in-scope untracked summary implementation, tests, contract and evidence
+files, against repository `AGENTS.md`, current ownership patterns, and the
+code-review smell baseline. No outstanding supported findings. The change reuses
+the collector, transaction envelope, download completion, outbox and transport;
+it adds no server, dependency framework, or shared credit-accounting system.
+
+## Spec
+
+Read-only review against the complete accepted ADR found three supported gaps:
+Mac settings behind an account gate, an editor that could pick up a changed account
+generation, and unavailable titles unable to recover when fresh readable content
+arrived. All were fixed and reviewed again. Focused tests cover the service-side
+account and revision cases; the editor captures its opening generation. No
+outstanding supported implementation findings remain in the reviewed scope.
+
+Review totals after fixes: Standards 0; Spec 0. Neither axis has a remaining finding.
+
+## Remaining verification
+
+No secure API key was available in the environment or Later's host Keychain item,
+so no paid request ran. Current official API/model/structured-output/usage/pricing
+documentation was checked, but live availability, returned usage shape, real
+charges, and actual title fidelity remain unverified. Before rollout, configure a
+funded key with a small allowance, generate representative article and X titles,
+and compare attribution/uncertainty and ledger costs with source text/provider
+usage. Do not treat reference fixtures as generated-model quality evidence.
+
+Native secure-field submission with a funded credential, private-CloudKit title
+delivery, signed physical iPhone behavior, and human VoiceOver navigation remain
+unverified. Use synthetic
+links on both upgraded clients for the cloud check; verify edits and regeneration
+converge without changing reading decisions. Unresolved charges are intentionally
+retained across restarts/months; this version has no manual reconciliation UI.
+See [configuration and accounting contract](SUMMARY-CONTRACT.md) and
+[owner setup](OWNER-SETUP.md#configure-summary-titles).
+
+The historical sections below describe earlier builds and installations, not
+installation or live proof of this summary feature.
+
 # Reader and categories delivery — 2026-09-19
 
 The owner confirms live Mac collection works after choosing the phone-number

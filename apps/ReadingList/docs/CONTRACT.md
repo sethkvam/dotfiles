@@ -156,3 +156,11 @@ item's device-local notes separately from snapshots. `saveNotes` compares the
 editor's original value to avoid losing a newer edit. Notes remain in the existing
 local map and never enter events/outbox/content. UI drafts bind their initial
 account generation and save explicitly. No new CloudKit fields or store schema.
+
+## Summary titles (2026-09-20)
+
+[SUMMARY-CONTRACT.md](SUMMARY-CONTRACT.md) defines version 4 title events and store
+migration, owner-action precedence, Mac-only public-source generation, and the
+separate machine-local settings/accounting database. CloudKit now accepts validated
+version 3 category-parent records as well as version 4 summary records. Publisher
+metadata remains separate; private text and notes do not enter provider requests.

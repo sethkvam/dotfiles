@@ -140,6 +140,55 @@ final class LibraryUITests: XCTestCase {
 #endif
     }
 #if os(iOS)
+    func testSummaryTitleEditingPreservesSourceAndUnreadDecision() {
+        let app = launch()
+        let row = firstRow(app)
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        let originalID = row.identifier
+        row.tap()
+        let sourceTitle = app.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS 'A quieter corner of the internet'"
+        )).firstMatch
+        XCTAssertTrue(sourceTitle.waitForExistence(timeout: 5))
+        app.buttons["edit-title-button"].tap()
+        let field = app.textFields["summary-title-field"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        let ownerTitle = "A deliberately quieter online reading habit"
+        field.press(forDuration: 1.1)
+        let selectAll = app.menuItems["Select All"]
+        XCTAssertTrue(selectAll.waitForExistence(timeout: 3), app.debugDescription)
+        selectAll.tap()
+        field.typeText(ownerTitle)
+        XCTAssertEqual(field.value as? String, ownerTitle)
+        capture(app, "reader-summary-title-editor")
+        app.buttons["save-summary-title-button"].tap()
+        XCTAssertTrue(app.buttons["edit-title-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(sourceTitle.exists, "Owner wording must not replace the publisher title in the reader")
+        XCTAssertTrue(app.buttons["mark-read-button"].exists)
+        app.buttons["regenerate-title-button"].tap()
+        let regenerate = app.buttons.matching(NSPredicate(
+            format: "label == 'Regenerate title' AND identifier != 'regenerate-title-button'"
+        )).firstMatch
+        XCTAssertTrue(regenerate.waitForExistence(timeout: 5))
+        capture(app, "reader-summary-regenerate-confirmation")
+        regenerate.tap()
+        XCTAssertTrue(app.buttons["edit-title-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mark-read-button"].exists, "Title operations leave the reading decision unread")
+        app.buttons["Close reader"].tap()
+        let edited = app.buttons[originalID]
+        XCTAssertTrue(edited.waitForExistence(timeout: 5))
+        XCTAssertTrue(edited.label.contains(ownerTitle), "Pending regeneration keeps the usable owner title")
+        XCTAssertFalse(edited.label.contains("A quieter corner of the internet"), "The owner title replaces the list title")
+        capture(app, "reader-summary-edited-list")
+        showUnreadTexts(app)
+        firstRow(app).tap()
+        XCTAssertTrue(app.staticTexts["text-content"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["edit-title-button"].exists)
+        XCTAssertFalse(app.buttons["regenerate-title-button"].exists)
+        capture(app, "reader-summary-private-text")
+    }
+
     func testCreateCategoryFromReaderAssignment() {
         let app = launch()
         XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))

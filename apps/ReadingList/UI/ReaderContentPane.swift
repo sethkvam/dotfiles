@@ -25,6 +25,7 @@ struct ReaderContentPane: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     readerHeader
+                    SummaryTitleActions(model: model, item: item)
                     if let error = model.errorMessage {
                         Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                             .fixedSize(horizontal: false, vertical: true)
@@ -83,7 +84,7 @@ struct ReaderContentPane: View {
 
     private var readerHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(snapshot?.title.flatMap { $0.isEmpty ? nil : $0 } ?? (snapshot?.kind == .tweet && item.title == nil ? "Post on X" : item.displayTitle))
+            Text(snapshot?.title.flatMap { $0.isEmpty ? nil : $0 } ?? (snapshot?.kind == .tweet && item.title == nil ? "Post on X" : item.sourceTitle))
                 .font(.title.weight(.bold))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -152,7 +153,7 @@ struct ReaderContentPane: View {
                     statusBanner("Refreshing saved copy…", systemImage: "arrow.clockwise", color: .secondary)
                 }
                 ArticleWebView(
-                    html: ReaderHTML.bodyWithoutDuplicateHeading(snapshot.body, title: snapshot.title ?? item.displayTitle),
+                    html: ReaderHTML.bodyWithoutDuplicateHeading(snapshot.body, title: snapshot.title ?? item.sourceTitle),
                     baseURL: nil, height: $articleHeight
                 )
                     .id(dynamicTypeSize)

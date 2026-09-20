@@ -111,7 +111,7 @@ struct LocalTextTests {
         let hex = bytes.map { String(format: "%02x", $0) }.joined()
         #expect(sqlite3_exec(db, "CREATE TABLE library (id INTEGER PRIMARY KEY, payload BLOB); INSERT INTO library VALUES(1,X'\(hex)')", nil, nil, nil) == SQLITE_OK)
         let store = try LibraryStore(url: url, accountID: "synthetic")
-        var expected = old; expected.version = 3
+        var expected = old; expected.version = 4
         #expect(try store.snapshot() == expected)
     }
 
