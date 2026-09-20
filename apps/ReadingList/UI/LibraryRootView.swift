@@ -22,12 +22,17 @@ struct LibraryRootView: View {
     private var filteredItems: [LibraryItem] {
         let wanted: Set<ReadingState> = tab.isUnread ? [.unread] : [.read, .dismissed]
         let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let includedCategoryIDs: Set<String>
+        if case .category(let id) = categoryFilter {
+            includedCategoryIDs = CategoryProjection.descendantIDs(of: id, in: model.categories)
+        } else { includedCategoryIDs = [] }
         return model.items.filter { item in
             let categoryMatch: Bool = {
                 switch categoryFilter {
                 case .all: return true
                 case .uncategorized: return !item.isText && !model.assignments.contains { $0.url == item.url }
-                case .category(let id): return model.assignments.contains { $0.url == item.url && $0.categoryID == id }
+                case .category:
+                    return model.assignments.contains { $0.url == item.url && includedCategoryIDs.contains($0.categoryID) }
                 }
             }()
             let kindMatch = tab == .history || (tab == .unreadTexts ? item.isText : !item.isText)
@@ -118,7 +123,7 @@ struct LibraryRootView: View {
                 Section("Categories") {
                     categorySidebarRow("All items", systemImage: "square.stack", filter: .all)
                     categorySidebarRow("Uncategorized", systemImage: "tag.slash", filter: .uncategorized)
-                    ForEach(model.categories) { category in
+                    CategorySidebarTree(categories: model.categories, parentID: nil) { category in
                         categorySidebarRow(category.name, systemImage: "tag", filter: .category(category.id))
                     }
                     Button { showingCategoryManager = true } label: {

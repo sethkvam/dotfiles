@@ -182,8 +182,8 @@ import UIKit
             return nil
         }
     }
-    func setCategory(id: String = UUID().uuidString, name: String, color: String? = nil, expectedGeneration: UInt64) async {
-        await mutateCategory(ServiceRequest(command: "setCategory", categoryID: id, categoryName: name, categoryColor: color), expectedGeneration: expectedGeneration)
+    func setCategory(id: String = UUID().uuidString, name: String, color: String? = nil, parentID: String? = nil, expectedGeneration: UInt64) async {
+        await mutateCategory(ServiceRequest(command: "setCategory", categoryID: id, categoryName: name, categoryParentID: parentID, categoryColor: color), expectedGeneration: expectedGeneration)
     }
     func deleteCategory(_ category: Category, expectedGeneration: UInt64) async {
         await mutateCategory(ServiceRequest(command: "deleteCategory", categoryID: category.id), expectedGeneration: expectedGeneration)

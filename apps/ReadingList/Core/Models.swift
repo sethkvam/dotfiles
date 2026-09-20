@@ -20,24 +20,27 @@ public struct ReadingEvent: Codable, Equatable, Sendable, Identifiable {
     public var categoryID: String?
     public var categoryName: String?
     public var categoryColor: String?
+    public var categoryParentID: String?
     public var assigned: Bool?
     public init(id: String, url: String, kind: EventKind, occurrenceID: String,
                 occurredAt: Date, clock: Int64 = 0, deviceID: String = "collector",
                 state: ReadingState? = nil, targetEventID: String? = nil, title: String? = nil,
                 schemaVersion: Int? = nil, categoryID: String? = nil, categoryName: String? = nil,
-                categoryColor: String? = nil, assigned: Bool? = nil) {
+                categoryColor: String? = nil, categoryParentID: String? = nil, assigned: Bool? = nil) {
         self.id = id; self.url = url; self.kind = kind; self.occurrenceID = occurrenceID
         self.occurredAt = occurredAt; self.clock = clock; self.deviceID = deviceID
         self.state = state; self.targetEventID = targetEventID; self.title = title
         self.schemaVersion = schemaVersion; self.categoryID = categoryID; self.categoryName = categoryName
-        self.categoryColor = categoryColor; self.assigned = assigned
+        self.categoryParentID = categoryParentID; self.categoryColor = categoryColor; self.assigned = assigned
     }
     public func validate() throws {
         guard !id.isEmpty, !deviceID.isEmpty, clock >= 0, occurredAt.timeIntervalSince1970.isFinite else { throw LibraryError.invalidEvent }
         if [.categoryDefinition, .categoryDeletion, .categoryAssignment].contains(kind) {
-            guard schemaVersion == 2 else { throw LibraryError.unsupportedVersion }
+            guard schemaVersion == 2 || (schemaVersion == 3 && kind == .categoryDefinition && categoryParentID != nil) else { throw LibraryError.unsupportedVersion }
             guard id.utf8.count <= 256, deviceID.utf8.count <= 256, let categoryID, !categoryID.isEmpty, categoryID.utf8.count <= 128,
                   occurrenceID.isEmpty, state == nil, targetEventID == nil, title == nil else { throw LibraryError.invalidEvent }
+            guard categoryParentID == nil || (schemaVersion == 3 && kind == .categoryDefinition &&
+                categoryParentID != categoryID && !categoryParentID!.isEmpty && categoryParentID!.utf8.count <= 128) else { throw LibraryError.invalidEvent }
             switch kind {
             case .categoryDefinition:
                 guard url.isEmpty, assigned == nil, let name = categoryName,
@@ -54,7 +57,7 @@ public struct ReadingEvent: Codable, Equatable, Sendable, Identifiable {
         }
         // Legacy wire payloads stay unchanged. Older clients ignore new optional
         // fields; attaching them to a legacy event would break immutable equality.
-        guard schemaVersion == nil, categoryID == nil, categoryName == nil, categoryColor == nil, assigned == nil,
+        guard categoryParentID == nil, schemaVersion == nil, categoryID == nil, categoryName == nil, categoryColor == nil, assigned == nil,
               Self.validURL(url), !occurrenceID.isEmpty, occurrenceID.count <= 256, id.count <= 256,
               (title?.count ?? 0) <= 4096 else { throw LibraryError.invalidEvent }
         switch kind {

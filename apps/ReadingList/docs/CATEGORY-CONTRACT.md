@@ -59,3 +59,24 @@ The UI filters All, Uncategorized, or one category across Unread and History.
 The manager creates, renames, and deletes categories with confirmation that
 links remain. The reader supports multiple assignment toggles per exact URL.
 Mutation failures remain visible and account/busy guards disable the controls.
+
+## Subcategories
+
+Categories may have an optional parent ID. The editor's Parent category picker
+creates or moves a subcategory; None moves it to the top level. The Mac sidebar
+uses native disclosure groups. Filter and assignment menus show full paths to
+distinguish repeated names. Parent filters include all descendants; assignments
+remain explicit per category and exact URL.
+
+Definitions with a parent use event schema 3 and `categoryParentID`; top-level
+definitions retain schema 2. Legacy payloads remain unchanged. Upgrade both apps
+before syncing subcategories: older clients reject schema 3 and retain their
+previous sync token. The existing store envelope and CloudKit record type stay
+unchanged.
+
+Local moves reject missing parents and cycles. Concurrent cyclic moves resolve
+by clearing every cycle member's parent in the projection, independent of event
+arrival order. Missing or deleted parents project their children at the top
+level, preserving assignments and deeper descendants. An out-of-order parent
+restores the intended relationship when it arrives. Deletion remains permanent.
+Name, color and parent share the existing last-writer-wins definition register.

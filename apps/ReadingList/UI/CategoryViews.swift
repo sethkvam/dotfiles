@@ -16,7 +16,7 @@ struct CategoryFilterPicker: View {
             Text("Uncategorized").tag(CategoryFilter.uncategorized)
             if !categories.isEmpty { Divider() }
             ForEach(categories) { category in
-                Label(category.name, systemImage: "tag.fill")
+                Label(CategoryProjection.path(for: category, in: categories), systemImage: "tag.fill")
                     .tag(CategoryFilter.category(category.id))
             }
         }
@@ -53,7 +53,7 @@ struct CategoryManagerView: View {
                         ForEach(model.categories) { category in
                             HStack(spacing: 12) {
                                 CategorySwatch(color: category.color)
-                                Text(category.name)
+                                Text(CategoryProjection.path(for: category, in: model.categories))
                                 Spacer()
                                 Button("Edit") {
                                     editingCategory = category
@@ -78,7 +78,7 @@ struct CategoryManagerView: View {
                 } header: {
                     Text("Categories")
                 } footer: {
-                    Text("Deleting a category keeps the links in your library; it only removes their category assignment.")
+                    Text("Deleting a category keeps the links in your library; its subcategories move to the top level.")
                 }
             }
             .navigationTitle("Manage categories")
@@ -105,7 +105,7 @@ struct CategoryManagerView: View {
                 }
                 Button("Cancel", role: .cancel) { deletingCategory = nil }
             } message: {
-                Text("Links stay in your library and can be assigned to another category later.")
+                Text("Links stay in your library. Subcategories move to the top level and keep their assigned links.")
             }
         }
 #if os(macOS)
@@ -121,6 +121,7 @@ private struct CategoryEditorView: View {
     @State private var name = ""
     let editingGeneration: UInt64
     @State private var color: String?
+    @State private var parentID: String?
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var nameTooLong: Bool { trimmedName.utf8.count > 160 }
@@ -146,6 +147,19 @@ private struct CategoryEditorView: View {
                             .accessibilityIdentifier("category-editor-error")
                     }
                 }
+                Section("Location") {
+                    Picker("Parent category", selection: $parentID) {
+                        Text("None — top level").tag(nil as String?)
+                        ForEach(model.categories.filter {
+                            !CategoryProjection.descendantIDs(of: category?.id ?? "", in: model.categories).contains($0.id)
+                        }) { parent in
+                            Text(CategoryProjection.path(for: parent, in: model.categories)).tag(Optional(parent.id))
+                        }
+                    }
+                    .accessibilityIdentifier("category-parent-picker")
+                    Text("A parent includes links from all its subcategories.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 Section("Color") {
                     Picker("Color", selection: Binding(get: { color ?? "none" }, set: { color = $0 == "none" ? nil : $0 })) {
                         Text("None").tag("none")
@@ -160,13 +174,13 @@ private struct CategoryEditorView: View {
                     .accessibilityIdentifier("category-color-picker")
                 }
             }
-            .navigationTitle(category == nil ? "New category" : "Rename category")
+            .navigationTitle(category == nil ? "New category" : "Edit category")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(category == nil ? "Create" : "Save") {
                         Task {
-                            await model.setCategory(id: category?.id ?? UUID().uuidString, name: trimmedName, color: color, expectedGeneration: editingGeneration)
+                            await model.setCategory(id: category?.id ?? UUID().uuidString, name: trimmedName, color: color, parentID: parentID, expectedGeneration: editingGeneration)
                             if model.accountGeneration == editingGeneration && model.errorMessage == nil { dismiss() }
                         }
                     }
@@ -178,10 +192,11 @@ private struct CategoryEditorView: View {
             .onAppear {
                 name = category?.name ?? ""
                 color = category?.color
+                parentID = category?.parentID
             }
         }
 #if os(macOS)
-        .frame(width: 420, height: 300)
+        .frame(width: 460, height: 430)
 #endif
     }
 }
@@ -211,7 +226,7 @@ struct CategoryAssignmentMenu: View {
                         }
                     } label: {
                         Label {
-                            Text(category.name)
+                            Text(CategoryProjection.path(for: category, in: model.categories))
                         } icon: {
                             Image(systemName: assignedIDs.contains(category.id) ? "checkmark.circle.fill" : "circle")
                         }
@@ -256,5 +271,35 @@ func categoryColor(_ value: String?) -> Color {
     case "purple": return .purple
     case "gray": return .gray
     default: return .secondary
+    }
+}
+
+/// Native disclosure controls keep hierarchy navigation keyboard accessible.
+struct CategorySidebarTree<Row: View>: View {
+    let categories: [Category]
+    let parentID: String?
+    @ViewBuilder let row: (Category) -> Row
+
+    var body: some View {
+        ForEach(categories.filter { $0.parentID == parentID }) { category in
+            CategorySidebarBranch(categories: categories, category: category, row: row)
+        }
+    }
+}
+
+private struct CategorySidebarBranch<Row: View>: View {
+    let categories: [Category]
+    let category: Category
+    @ViewBuilder let row: (Category) -> Row
+    @State private var expanded = true
+
+    var body: some View {
+        if categories.contains(where: { $0.parentID == category.id }) {
+            DisclosureGroup(isExpanded: $expanded) {
+                CategorySidebarTree(categories: categories, parentID: category.id, row: row)
+            } label: { row(category) }
+        } else {
+            row(category)
+        }
     }
 }

@@ -73,7 +73,7 @@ actor ReadingService {
                 try store.saveNotes(notes, for: id, replacing: expected)
             case "setCategory":
                 guard let id = request.categoryID, let name = request.categoryName else { throw LibraryError.invalidEvent }
-                _ = try store.setCategory(id: id, name: name, color: request.categoryColor, requestID: request.requestID)
+                _ = try store.setCategory(id: id, name: name, color: request.categoryColor, parentID: request.categoryParentID, requestID: request.requestID)
             case "deleteCategory":
                 guard let id = request.categoryID else { throw LibraryError.invalidEvent }
                 _ = try store.deleteCategory(id: id, requestID: request.requestID)

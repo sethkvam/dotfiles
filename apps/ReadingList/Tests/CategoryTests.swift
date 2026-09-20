@@ -307,6 +307,62 @@ struct CategoryTests {
     }
 }
 
+@Suite struct SubcategoryTests {
+    @Test func subcategoriesRoundTripThroughSyncAndCanMoveToRoot() async throws {
+        let first = try CategoryFixture(), second = try CategoryFixture()
+        defer { first.remove(); second.remove() }
+        let a = try first.store(), b = try second.store(), cloud = CategoryFixtureCloud()
+        _ = try a.setCategory(id: "parent", name: "Travel")
+        _ = try a.setCategory(id: "child", name: "Japan", parentID: "parent")
+        #expect(await SyncCoordinator(store: a, transport: cloud).run().phase == "synced")
+        #expect(await SyncCoordinator(store: b, transport: cloud).run().phase == "synced")
+        #expect(CategoryProjection.categories(events: try b.snapshot().events).first { $0.id == "child" }?.parentID == "parent")
+        _ = try b.setCategory(id: "child", name: "Japan")
+        _ = await SyncCoordinator(store: b, transport: cloud).run(force: true)
+        _ = await SyncCoordinator(store: a, transport: cloud).run(force: true)
+        #expect(CategoryProjection.categories(events: try a.snapshot().events).allSatisfy { $0.parentID == nil })
+    }
+
+    @Test func hierarchyPersistsRejectsCyclesAndPreservesChildrenOnDeletion() throws {
+        let fixture = try CategoryFixture(); defer { fixture.remove() }
+        let store = try fixture.store()
+        _ = try store.setCategory(id: "parent", name: "Travel")
+        let child = try store.setCategory(id: "child", name: "Japan", parentID: "parent", requestID: "child-create")
+        _ = try store.setCategory(id: "leaf", name: "Kyoto", parentID: "child")
+        try store.merge([categoryOccurrence()], enqueue: true)
+        _ = try store.assignCategory(url: categoryURL, categoryID: "leaf", assigned: true)
+        let categories = CategoryProjection.categories(events: try fixture.store().snapshot().events)
+        #expect(CategoryProjection.descendantIDs(of: "parent", in: categories) == ["parent", "child", "leaf"])
+        #expect(CategoryProjection.path(for: categories.first { $0.id == "leaf" }!, in: categories) == "Travel › Japan › Kyoto")
+        #expect(throws: LibraryError.self) { try store.setCategory(id: "parent", name: "Travel", parentID: "leaf") }
+        #expect(throws: LibraryError.self) { try store.setCategory(id: "bad", name: "Bad", parentID: "missing") }
+        _ = try store.deleteCategory(id: "parent")
+        #expect(try store.setCategory(id: "child", name: "Japan", parentID: "parent", requestID: "child-create") == child)
+        let after = CategoryProjection.categories(events: try store.snapshot().events)
+        #expect(after.first { $0.id == "child" }?.parentID == nil)
+        #expect(after.first { $0.id == "leaf" }?.parentID == "child")
+        #expect(CategoryProjection.assignments(events: try store.snapshot().events).count == 1)
+    }
+
+    @Test func concurrentCyclesAndMissingParentsConverge() throws {
+        var a = categoryDefinition("a", categoryID: "a", name: "A")
+        var b = categoryDefinition("b", categoryID: "b", name: "B")
+        a.schemaVersion = 3; a.categoryParentID = "b"
+        b.schemaVersion = 3; b.categoryParentID = "a"
+        try a.validate(); try b.validate()
+        #expect(CategoryProjection.categories(events: [a]).first?.parentID == nil)
+        let forward = CategoryProjection.categories(events: [a, b])
+        #expect(forward == CategoryProjection.categories(events: [b, a]))
+        #expect(forward.allSatisfy { $0.parentID == nil })
+        b.categoryParentID = nil; b.schemaVersion = 2
+        #expect(CategoryProjection.categories(events: [a, b]).first { $0.id == "a" }?.parentID == "b")
+        a.schemaVersion = 2
+        #expect(throws: LibraryError.self) { try a.validate() }
+        a.schemaVersion = 3; a.categoryParentID = "a"
+        #expect(throws: LibraryError.self) { try a.validate() }
+    }
+}
+
 private struct CategoryFixture {
     let root: URL
     var databaseURL: URL { root.appendingPathComponent("library.sqlite3") }

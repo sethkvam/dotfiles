@@ -12,6 +12,7 @@ struct ServiceRequest: Codable, Sendable {
     var conversationID: String?
     var categoryID: String?
     var categoryName: String?
+    var categoryParentID: String?
     var categoryColor: String?
     var assigned: Bool?
     var text: String?
