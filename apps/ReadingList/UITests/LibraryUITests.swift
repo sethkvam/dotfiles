@@ -104,6 +104,18 @@ final class LibraryUITests: XCTestCase {
     private func firstRow(_ app: XCUIApplication) -> XCUIElement {
         surface(app).buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-'")).firstMatch
     }
+    private func savedArticle(in surface: XCUIElement) -> XCUIElement {
+        surface.webViews.staticTexts.matching(NSPredicate(
+            format: "label CONTAINS 'This synthetic article is saved' OR value CONTAINS 'This synthetic article is saved'"
+        )).firstMatch
+    }
+    private func activate(_ element: XCUIElement) {
+#if os(macOS)
+        element.click()
+#else
+        element.tap()
+#endif
+    }
     private func capture(_ app: XCUIApplication, _ name: String) {
         let attachment = XCTAttachment(screenshot: surface(app).screenshot())
         attachment.name = name
@@ -338,9 +350,12 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
         firstRow(app).tap()
         XCTAssertTrue(surface(app).buttons["open-original-button"].waitForExistence(timeout: 5))
+        let download = surface(app).buttons["download-now-button"]
+        XCTAssertTrue(download.waitForExistence(timeout: 5), "Opening an existing link does not fetch it")
+        activate(download)
         let article = surface(app).webViews.firstMatch
         XCTAssertTrue(article.waitForExistence(timeout: 12), app.debugDescription)
-        XCTAssertTrue(article.staticTexts.matching(NSPredicate(format: "label CONTAINS 'This synthetic article is saved'")).firstMatch.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(savedArticle(in: surface(app)).waitForExistence(timeout: 8), app.debugDescription)
         XCTAssertTrue(surface(app).buttons["mark-read-button"].exists, "Viewing an article must leave its decision unread")
         capture(app, "reader-ready")
         app.swipeUp()
@@ -348,7 +363,7 @@ final class LibraryUITests: XCTestCase {
         app.swipeDown()
         let refresh = refreshSavedCopy(in: app)
         XCTAssertTrue(refresh.waitForExistence(timeout: 5))
-        refresh.tap()
+        activate(refresh)
         XCTAssertTrue(article.waitForExistence(timeout: 8))
         XCTAssertTrue(surface(app).buttons["mark-read-button"].exists)
         capture(app, "reader-refreshed")
@@ -357,7 +372,11 @@ final class LibraryUITests: XCTestCase {
         let app = launch(["--reader-unavailable"])
         XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
         firstRow(app).tap()
-        XCTAssertTrue(surface(app).buttons["content-retry-button"].waitForExistence(timeout: 12), app.debugDescription)
+        let download = surface(app).buttons["download-now-button"]
+        XCTAssertTrue(download.waitForExistence(timeout: 5), app.debugDescription)
+        activate(download)
+        XCTAssertTrue(surface(app).staticTexts.matching(NSPredicate(format: "label CONTAINS 'unavailable' OR value CONTAINS 'unavailable'")).firstMatch.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(download.exists, "An unavailable source keeps an explicit retry action")
         XCTAssertTrue(surface(app).buttons["open-original-button"].exists)
         XCTAssertTrue(surface(app).buttons["mark-read-button"].isEnabled)
         capture(app, "reader-unavailable")
@@ -366,13 +385,16 @@ final class LibraryUITests: XCTestCase {
         let app = launch(["--reader-refresh-failure"])
         XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
         firstRow(app).tap()
+        let download = surface(app).buttons["download-now-button"]
+        XCTAssertTrue(download.waitForExistence(timeout: 5))
+        activate(download)
         XCTAssertTrue(surface(app).webViews.firstMatch.waitForExistence(timeout: 12), app.debugDescription)
-        refreshSavedCopy(in: app).tap()
-        let stale = surface(app).staticTexts.matching(NSPredicate(format: "label CONTAINS 'Saved copy · refresh available' OR value CONTAINS 'Saved copy · refresh available'")).firstMatch
-        XCTAssertTrue(stale.waitForExistence(timeout: 12), app.debugDescription)
+        activate(refreshSavedCopy(in: app))
+        // The fixture refresh fails and enters a delayed retry. The existing
+        // article must stay readable during that retry, without a live fallback.
         XCTAssertTrue(surface(app).webViews.firstMatch.exists)
         XCTAssertTrue(surface(app).buttons["mark-read-button"].exists)
-        XCTAssertTrue(surface(app).webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'This synthetic article is saved'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(savedArticle(in: surface(app)).waitForExistence(timeout: 10))
         capture(app, "reader-refresh-failure")
     }
     func testReaderCachedArticleSurvivesRelaunch() {
@@ -380,8 +402,11 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
         let originalID = firstRow(app).identifier
         firstRow(app).tap()
+        let download = surface(app).buttons["download-now-button"]
+        XCTAssertTrue(download.waitForExistence(timeout: 5))
+        activate(download)
         XCTAssertTrue(surface(app).webViews.firstMatch.waitForExistence(timeout: 12))
-        XCTAssertTrue(surface(app).webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'This synthetic article is saved'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(savedArticle(in: surface(app)).waitForExistence(timeout: 10))
         app.terminate()
         // On iPhone this makes a fresh service refuse a download; the saved body must still render.
         app.launchArguments += ["--reader-unavailable"]
@@ -394,9 +419,56 @@ final class LibraryUITests: XCTestCase {
         surface(app).buttons[originalID].tap()
         XCTAssertTrue(surface(app).webViews.firstMatch.waitForExistence(timeout: 12), app.debugDescription)
         XCTAssertTrue(surface(app).buttons["mark-read-button"].exists)
-        XCTAssertFalse(surface(app).buttons["content-retry-button"].exists)
-        XCTAssertTrue(surface(app).webViews.staticTexts.matching(NSPredicate(format: "label CONTAINS 'This synthetic article is saved'")).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(surface(app).buttons["download-now-button"].exists)
+        XCTAssertTrue(savedArticle(in: surface(app)).waitForExistence(timeout: 10))
         capture(app, "reader-cached-relaunch")
+    }
+    func testDownloadControlsKeepFixtureReadingDecision() {
+        let app = launch()
+        let library = surface(app)
+        let row = firstRow(app)
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        let originalID = row.identifier
+        let storage = library.descendants(matching: .any).matching(identifier: "download-storage").firstMatch
+        let bulk = library.descendants(matching: .any).matching(identifier: "download-all-button").firstMatch
+        XCTAssertTrue(storage.waitForExistence(timeout: 5))
+        XCTAssertTrue(bulk.exists)
+        row.tap()
+        XCTAssertTrue(library.buttons["download-now-button"].waitForExistence(timeout: 5),
+                      "Existing fixture links should wait for an explicit download")
+        capture(app, "reader-download-absent")
+        activate(library.buttons["download-now-button"])
+        guard savedArticle(in: library).waitForExistence(timeout: 15) else {
+            XCTFail("Explicit fixture download did not render the saved article: \(app.debugDescription)")
+            return
+        }
+        XCTAssertTrue(library.buttons["mark-read-button"].exists)
+        capture(app, "reader-download-saved")
+#if os(iOS)
+        library.buttons["Reader actions"].tap()
+#endif
+        XCTAssertTrue(library.buttons["remove-download-button"].waitForExistence(timeout: 5))
+        activate(library.buttons["remove-download-button"])
+        XCTAssertTrue(library.buttons["download-now-button"].waitForExistence(timeout: 8))
+        XCTAssertTrue(library.buttons["mark-read-button"].exists)
+        capture(app, "reader-download-removed")
+#if os(iOS)
+        library.buttons["Close reader"].tap()
+#endif
+        XCTAssertTrue(library.buttons[originalID].waitForExistence(timeout: 5),
+                      "Removing the copy keeps the unread library item")
+        activate(bulk)
+        let allSaved = library.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == 'download-storage' AND (label CONTAINS '5 links' OR value CONTAINS '5 links')"
+        )).firstMatch
+        XCTAssertTrue(allSaved.waitForExistence(timeout: 15), "Bulk download should include the History fixture link")
+#if os(macOS)
+        library.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-'")).element(boundBy: 1).tap()
+#endif
+        library.buttons[originalID].tap()
+        XCTAssertTrue(savedArticle(in: library).waitForExistence(timeout: 10),
+                      "Reopening after bulk should show the saved copy")
+        capture(app, "reader-download-bulk")
     }
     func testUndoAndDismiss() {
         let app = launch()

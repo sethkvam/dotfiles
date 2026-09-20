@@ -13,6 +13,7 @@ struct LibraryRootView: View {
     @State private var showingCategoryManager = false
     @State private var categoryFilter: CategoryFilter = .all
     @State private var showingImportConfirmation = false
+    @State private var showingRemoveAllConfirmation = false
 #if os(iOS)
     @State private var showingStatusDetails = false
 #endif
@@ -49,6 +50,8 @@ struct LibraryRootView: View {
             VStack(spacing: 0) {
                 macLayout.frame(maxHeight: .infinity)
                 Divider()
+                downloadControls.padding(.horizontal, 12).padding(.vertical, 6)
+                Divider()
                 CollectionStatusFooter(collection: model.collectionStatus, sync: model.syncStatus,
                     activity: model.collectionActivity, error: model.errorMessage)
                     .fixedSize(horizontal: false, vertical: true)
@@ -58,6 +61,9 @@ struct LibraryRootView: View {
 #endif
         }
         .task { await model.refresh() }
+        .confirmationDialog("Remove all saved downloads from this device?", isPresented: $showingRemoveAllConfirmation) {
+            Button("Remove all downloads", role: .destructive) { Task { await model.downloadAction("removeAllDownloads") } }
+        } message: { Text("Library links and reading history will stay here.") }
         .sheet(isPresented: Binding(get: { creatingText != nil }, set: { if !$0 { creatingText = nil } })) {
             if let isText = creatingText {
                 CreateItemSheet(model: model, isText: isText) { id in
@@ -307,9 +313,65 @@ struct LibraryRootView: View {
         .padding(.vertical, 5)
     }
 #endif
+    private var downloadControls: some View {
+        let summary = model.downloads
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 10) {
+                Label("\(ByteCountFormatter.string(fromByteCount: summary.bytes, countStyle: .file)) saved · \(summary.saved) links", systemImage: "internaldrive")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("download-storage")
+                Button("Remove all downloads", role: .destructive) { showingRemoveAllConfirmation = true }
+                    .font(.caption)
+                    .disabled(summary.saved == 0 || !model.canMutate)
+                    .accessibilityIdentifier("remove-all-downloads-button")
+                Spacer(minLength: 0)
+                if summary.unmetered {
+                    Button("Download all now") { Task { await model.downloadAction("downloadAll") } }
+                        .accessibilityIdentifier("download-all-button")
+                } else {
+                    Menu {
+                        Button("Wait for Wi-Fi") { Task { await model.downloadAction("downloadAll") } }
+                        Button("Download using cellular") { Task { await model.downloadAction("downloadAll", allowsCellular: true) } }
+                            .accessibilityIdentifier("download-cellular-button")
+                    } label: { Text("Download all now") }
+                        .accessibilityIdentifier("download-all-button")
+                }
+            }
+            .buttonStyle(.borderless)
+            if summary.batchTotal > 0 {
+                HStack(spacing: 8) {
+                    ProgressView(value: Double(summary.batchCompleted), total: Double(summary.batchTotal))
+                        .frame(maxWidth: 150)
+                    Text("\(summary.batchCompleted) of \(summary.batchTotal) saved").font(.caption)
+                    if summary.batchCancelled {
+                        Text("Cancelled").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if summary.queued > 0 && !summary.batchCancelled {
+                        Button("Cancel") { Task { await model.downloadAction("cancelDownloads") } }
+                            .accessibilityIdentifier("cancel-downloads-button")
+                    }
+                }
+                .accessibilityElement(children: .contain)
+            }
+            if summary.failed > 0 || summary.storagePaused {
+                HStack(spacing: 8) {
+                    if summary.storagePaused { Text("Downloads paused · storage unavailable").font(.caption).foregroundStyle(.orange) }
+                    if summary.failed > 0 {
+                        Button("Retry failed (\(summary.failed))") { Task { await model.downloadAction("retryFailed") } }
+                            .font(.caption)
+                            .accessibilityIdentifier("retry-failed-button")
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("download-controls")
+    }
+
     private var phoneStatus: some View {
 #if os(iOS)
         VStack(alignment: .leading, spacing: 6) {
+            downloadControls
             Button { showingStatusDetails.toggle() } label: {
                 HStack(spacing: 7) {
                     Image(systemName: model.errorMessage == nil ? "checkmark.circle" : "exclamationmark.triangle")

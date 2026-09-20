@@ -1,5 +1,20 @@
 import Foundation
 import LinkPresentation
+import Network
+
+private final class DownloadNetwork: @unchecked Sendable {
+    static let shared = DownloadNetwork()
+    private let monitor = NWPathMonitor()
+    private let lock = NSLock()
+    private var available = false
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            self?.lock.lock(); self?.available = path.status == .satisfied && !path.isExpensive && !path.isConstrained; self?.lock.unlock()
+        }
+        monitor.start(queue: DispatchQueue(label: "Later.download-network"))
+    }
+    var unmetered: Bool { lock.lock(); defer { lock.unlock() }; return available }
+}
 
 /// Phone owns this actor directly. On Mac only ReadingCollector constructs it.
 actor ReadingService {
@@ -19,11 +34,17 @@ actor ReadingService {
     private var contentOwner: String?
     private var contentGeneration = UUID()
     private var contentJobs: [String: Task<Void, Never>] = [:]
-    init(options: LaunchOptions, sourceDatabaseURL: URL? = nil, enrichMetadata: Bool = true, contentFetcher: any ContentFetching = DefaultContentFetcher()) {
+    private var downloadLoop: Task<Void, Never>?
+    private var storagePaused = false
+    private let networkIsUnmetered: @Sendable () -> Bool
+    init(options: LaunchOptions, sourceDatabaseURL: URL? = nil, enrichMetadata: Bool = true,
+         contentFetcher: any ContentFetching = DefaultContentFetcher(),
+         networkIsUnmetered: @escaping @Sendable () -> Bool = { DownloadNetwork.shared.unmetered }) {
         self.options = options
         self.sourceDatabaseURL = sourceDatabaseURL
         self.enrichMetadata = enrichMetadata
         self.contentFetcher = contentFetcher
+        self.networkIsUnmetered = networkIsUnmetered
     }
 
     private func prepare() async throws {
@@ -43,7 +64,15 @@ actor ReadingService {
         }
         if let contentOwner, contentOwner != store?.accountID || !canMutate {
             contentJobs.values.forEach { $0.cancel() }; contentJobs.removeAll()
-            contentGeneration = UUID(); contentCache = nil; self.contentOwner = nil
+            contentGeneration = UUID(); contentCache = nil; self.contentOwner = nil; storagePaused = false
+        }
+        if canMutate, let store {
+            try ensureContentCache(store)
+            if !storagePaused {
+                do { try discoverContent(store) }
+                catch { if let contentCache { pauseForStorage(contentCache) } }
+            }
+            startDownloadLoop()
         }
     }
     func handle(_ request: ServiceRequest) async -> ServiceReply {
@@ -57,10 +86,23 @@ actor ReadingService {
                 guard let id = request.url else { throw LibraryError.missingOccurrence }
                 return ServiceReply(notes: try store.notes(for: id), canMutate: canMutate, accountID: store.accountID)
             }
-            if request.command == "content" || request.command == "refreshContent" {
+            if ["content", "downloadContent", "refreshContent", "removeContent"].contains(request.command) {
                 guard let url = request.url, try store.snapshot().events.contains(where: { $0.kind == .occurrence && $0.url == url }) else { throw LibraryError.missingOccurrence }
-                let content = try requestContent(url: url, store: store, refresh: request.command == "refreshContent")
-                return ServiceReply(content: content, canMutate: canMutate, accountID: store.accountID)
+                if request.command == "downloadContent" || request.command == "refreshContent" {
+                    try enqueueContent(url: url, store: store, refresh: request.command == "refreshContent", explicit: true)
+                } else if request.command == "removeContent" { try removeContent(url: url) }
+                pumpContent()
+                return ServiceReply(content: try contentCache!.read(url: url), downloads: downloadSummary(), canMutate: canMutate, accountID: store.accountID)
+            }
+            if ["downloadAll", "cancelDownloads", "retryFailed", "removeAllDownloads"].contains(request.command) {
+                switch request.command {
+                case "downloadAll": try downloadAll(store: store, allowsCellular: request.allowsCellular ?? false)
+                case "cancelDownloads": try cancelDownloads()
+                case "retryFailed": try retryFailed()
+                default: try removeAllDownloads()
+                }
+                pumpContent()
+                return ServiceReply(downloads: downloadSummary(), canMutate: canMutate, accountID: store.accountID)
             }
             var createdItemID: String?
             var eventID: String?
@@ -119,6 +161,11 @@ actor ReadingService {
                 if Date().timeIntervalSince(lastSyncAttempt) >= 60 { Task { await self.synchronize() } }
             default: break
             }
+            if !storagePaused {
+                do { try discoverContent(store) }
+                catch { if let contentCache { pauseForStorage(contentCache) } }
+            }
+            pumpContent()
             if ["createItem", "decide", "undo", "setCategory", "deleteCategory", "assignCategory"].contains(request.command) { Task { await self.synchronize() } }
             var reply = try makeReply(store)
             reply.createdItemID = createdItemID
@@ -176,76 +223,198 @@ actor ReadingService {
         else { syncText = "\(cloudStatus?.detail ?? accountStatus ?? "iCloud waiting") · \(snapshot.pendingEventIDs.count) pending" }
         return ServiceReply(categories: CategoryProjection.categories(events: snapshot.events),
                             assignments: CategoryProjection.assignments(events: snapshot.events),
+                            downloads: downloadSummary(),
                             items: (LibraryProjection.items(events: snapshot.events) + (snapshot.localTexts?.items ?? [])).sorted(by: LibraryProjection.newestFirst),
                             collectionStatus: collectionText,
                             syncStatus: syncText, selectedConversationID: snapshot.local["selectedConversation"],
                             canMutate: canMutate, accountID: snapshot.accountID)
     }
-    private func requestContent(url: String, store: LibraryStore, refresh: Bool) throws -> ContentReply {
-        if contentOwner != store.accountID {
-            contentJobs.values.forEach { $0.cancel() }; contentJobs.removeAll()
-            contentGeneration = UUID()
-            contentCache = try ContentCache(url: store.url.appendingPathExtension("content.sqlite3"), accountID: store.accountID)
-            contentOwner = store.accountID
+    private func ensureContentCache(_ store: LibraryStore) throws {
+        guard contentOwner != store.accountID || contentCache == nil else { return }
+        contentJobs.values.forEach { $0.cancel() }; contentJobs.removeAll()
+        contentGeneration = UUID()
+        let cache = try ContentCache(url: store.url.appendingPathExtension("content.sqlite3"), accountID: store.accountID)
+        contentCache = cache; contentOwner = store.accountID
+        storagePaused = (try cache.metadata("storage-paused")) == "1"
+    }
+    private func discoverContent(_ store: LibraryStore) throws {
+        guard let cache = contentCache else { return }
+        let urls = try store.snapshot().events.filter { $0.kind == .occurrence }.map(\.url)
+        _ = try cache.discover(urls)
+    }
+    private func downloadSummary() -> DownloadSummary {
+        var summary = (try? contentCache?.summary()) ?? DownloadSummary()
+        summary.unmetered = options.demo || networkIsUnmetered()
+        summary.storagePaused = storagePaused
+        return summary
+    }
+    private func startDownloadLoop() {
+        guard downloadLoop == nil else { return }
+        downloadLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.pumpContent()
+                try? await Task.sleep(for: .seconds(5))
+            }
         }
-        let cache = contentCache!
+    }
+    private func enqueueContent(url: String, store: LibraryStore, refresh: Bool, explicit: Bool,
+                                batchID: String? = nil, allowsCellular: Bool = false) throws {
+        guard let cache = contentCache, cache.accountID == store.accountID else { throw LibraryError.wrongAccount }
         var value = try cache.read(url: url)
-        let shouldFetch = refresh || (value.snapshot == nil && value.fetch == nil)
-        guard shouldFetch, contentJobs[url] == nil else { return value }
-        if let retryAt = value.fetch?.retryAt, retryAt > Date() { return value }
-        guard contentJobs.count < 2 else {
-            value.fetch = ContentFetch(url: url, status: value.snapshot == nil ? .failure : .stale,
-                retryAt: Date().addingTimeInterval(2), message: "Two downloads are running. Retry shortly.")
-            return value
-        }
-        let attempts = (value.fetch?.attempts ?? 0) + 1
-        value.fetch = ContentFetch(url: url, status: .loading, attempts: attempts)
+        if value.snapshot != nil && !refresh { return }
+        if value.fetch?.status == .loading { return }
+        if value.fetch?.status == .removed && !explicit && batchID == nil { return }
+        value.fetch = ContentFetch(url: url, status: .queued, attempts: 0,
+            batchID: batchID, allowsCellular: allowsCellular, explicit: explicit)
         try cache.save(value)
-        let generation = contentGeneration
-        let fetcher = contentFetcher
-        let demo = options.demo && !options.publicReaderDemo
-        let scenario = options.readerScenario
-        contentJobs[url] = Task { [weak self] in
-            let result: Result<ContentSnapshot, Error>
-            do {
-                let snapshot = try await (demo ? Self.demoContent(url: url, scenario: scenario, attempt: attempts) : fetcher.fetch(url: url))
-                result = .success(snapshot)
-            } catch { result = .failure(error) }
-            await self?.finishContent(url: url, generation: generation, cache: cache, result: result)
+        if explicit && storagePaused {
+            storagePaused = false
+            try? cache.setMetadata("storage-paused", value: "0")
         }
-        return value
+    }
+    private func downloadAll(store: LibraryStore, allowsCellular: Bool) throws {
+        guard let cache = contentCache else { return }
+        let batch = UUID().uuidString
+        try cache.setMetadata("current-batch", value: batch)
+        try cache.setMetadata("batch-cancelled", value: "")
+        let urls = Set(try store.snapshot().events.filter { $0.kind == .occurrence }.map(\.url))
+        for url in urls {
+            let existing = try cache.read(url: url)
+            guard existing.snapshot == nil else { continue }
+            if existing.fetch?.status == .loading {
+                var value = existing
+                value.fetch?.batchID = batch
+                value.fetch?.allowsCellular = allowsCellular
+                try cache.save(value)
+            } else {
+                try enqueueContent(url: url, store: store, refresh: false, explicit: false,
+                                   batchID: batch, allowsCellular: allowsCellular)
+            }
+        }
+        storagePaused = false
+        try cache.setMetadata("storage-paused", value: "0")
+    }
+    private func cancelDownloads() throws {
+        guard let cache = contentCache, let batch = try cache.metadata("current-batch") else { return }
+        try cache.setMetadata("batch-cancelled", value: batch)
+        for var value in try cache.records() where value.fetch?.batchID == batch &&
+            (value.fetch?.status == .queued || value.fetch?.status == .loading) {
+            contentJobs[value.url]?.cancel()
+            value.fetch?.status = .cancelled
+            value.fetch?.retryAt = nil
+            value.fetch?.message = "This batch was cancelled. Download now to resume this link."
+            try cache.save(value)
+        }
+    }
+    private func retryFailed() throws {
+        guard let cache = contentCache else { return }
+        for var value in try cache.records() where value.fetch?.status == .failure || value.fetch?.status == .unavailable || value.fetch?.status == .stale {
+            value.fetch?.status = .queued
+            value.fetch?.attempts = 0
+            value.fetch?.retryAt = nil
+            value.fetch?.message = nil
+            // Retry failed acts on the whole library, so it follows the same
+            // unmetered network rule as other bulk work.
+            value.fetch?.explicit = false
+            value.fetch?.allowsCellular = false
+            try cache.save(value)
+        }
+        storagePaused = false
+        try cache.setMetadata("storage-paused", value: "0")
+    }
+    private func removeContent(url: String) throws {
+        guard let cache = contentCache else { return }
+        contentJobs[url]?.cancel()
+        var value = try cache.read(url: url)
+        value.snapshot = nil
+        value.fetch = ContentFetch(url: url, status: .removed, message: "Download removed from this device.")
+        try cache.save(value)
+    }
+    private func removeAllDownloads() throws {
+        guard let cache = contentCache else { return }
+        for value in try cache.records() {
+            try removeContent(url: value.url)
+        }
+        cache.compactAfterRemoval()
+        storagePaused = false
+        try cache.setMetadata("storage-paused", value: "0")
+    }
+    private func pumpContent() {
+        guard !storagePaused, let cache = contentCache, canMutate else { return }
+        let now = Date()
+        guard let values = try? cache.records() else { return }
+        let pending = values.filter {
+            $0.fetch?.status == .queued && ($0.fetch?.retryAt ?? .distantPast) <= now &&
+            (options.demo || networkIsUnmetered() || $0.fetch?.explicit == true || $0.fetch?.allowsCellular == true)
+        }.sorted {
+            let left = $0.fetch?.explicit == true ? 0 : ($0.fetch?.batchID == nil ? 2 : 1)
+            let right = $1.fetch?.explicit == true ? 0 : ($1.fetch?.batchID == nil ? 2 : 1)
+            return left == right ? $0.url < $1.url : left < right
+        }
+        for var value in pending where contentJobs.count < 2 {
+            let url = value.url
+            guard contentJobs[url] == nil else { continue }
+            let attempt = (value.fetch?.attempts ?? 0) + 1
+            value.fetch?.status = .loading
+            value.fetch?.attempts = attempt
+            value.fetch?.retryAt = nil
+            do { try cache.save(value) }
+            catch { pauseForStorage(cache); return }
+            let generation = contentGeneration
+            let fetcher = contentFetcher
+            let demo = options.demo && !options.publicReaderDemo
+            let scenario = options.readerScenario
+            let allowExpensive = value.fetch?.explicit == true || value.fetch?.allowsCellular == true
+            contentJobs[url] = Task { [weak self] in
+                let result: Result<ContentSnapshot, Error>
+                do {
+                    let snapshot = try await (demo ? Self.demoContent(url: url, scenario: scenario, attempt: attempt) :
+                        fetcher.fetch(url: url, allowExpensive: allowExpensive))
+                    result = .success(snapshot)
+                } catch { result = .failure(error) }
+                await self?.finishContent(url: url, generation: generation, cache: cache, result: result)
+            }
+        }
+    }
+    private func pauseForStorage(_ cache: ContentCache) {
+        storagePaused = true
+        try? cache.setMetadata("storage-paused", value: "1")
     }
     private func finishContent(url: String, generation: UUID, cache: ContentCache, result: Result<ContentSnapshot, Error>) async {
-        defer { if generation == contentGeneration { contentJobs[url] = nil } }
-        // Recheck identity after network suspension. Failure only updates the captured job's safe status.
-        do { try await prepare() }
-        catch { if generation == contentGeneration { failContent(url: url, cache: cache, message: "Account verification was interrupted. Retry when connected.") }; return }
-        guard generation == contentGeneration, store?.accountID == cache.accountID, canMutate else {
-            return // Reopening this account recovers its interrupted rows; never overwrite a newer generation.
-
-        }
-        do {
-            var value = try cache.read(url: url)
-            let attempts = value.fetch?.attempts ?? 1
-            switch result {
-            case .success(let snapshot):
-                guard snapshot.url == url, snapshot.body.utf8.count <= ContentCache.bodyLimit else { throw LibraryError.invalidEvent }
-                value.snapshot = snapshot
-                value.fetch = ContentFetch(url: url, status: .ready, attempts: attempts)
-                try cache.save(value)
-            case .failure(let error):
-                failContent(url: url, cache: cache,
-                    message: (error as? ContentError)?.localizedDescription ?? "The download failed. Retry or open the original website.",
-                    unavailable: (error as? ContentError)?.isUnavailable == true)
+        defer { if generation == contentGeneration { contentJobs[url] = nil; pumpContent() } }
+        do { try await prepare() } catch { return }
+        guard generation == contentGeneration, store?.accountID == cache.accountID, canMutate,
+              var value = try? cache.read(url: url), value.fetch?.status == .loading else { return }
+        switch result {
+        case .success(let snapshot):
+            guard snapshot.url == url, !snapshot.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  snapshot.body.utf8.count <= ContentCache.bodyLimit else {
+                failContent(url: url, cache: cache, message: "The source did not provide readable content.", unavailable: true)
+                return
             }
-        } catch { failContent(url: url, cache: cache, message: "This content could not be saved. Retry or open the original website.") }
+            value.snapshot = snapshot
+            value.fetch?.status = .ready
+            value.fetch?.message = (snapshot.missingMedia ?? 0) > 0 ? "Some media unavailable." : nil
+            do { try cache.save(value) } catch { pauseForStorage(cache) }
+        case .failure(let error):
+            if error is CancellationError { return }
+            failContent(url: url, cache: cache,
+                message: (error as? ContentError)?.localizedDescription ?? "The download failed. Retry or open the original website.",
+                unavailable: (error as? ContentError)?.isUnavailable == true)
+        }
     }
     private func failContent(url: String, cache: ContentCache, message: String, unavailable: Bool = false) {
-        guard var value = try? cache.read(url: url) else { return }
+        guard var value = try? cache.read(url: url), value.fetch?.status == .loading else { return }
         let attempts = value.fetch?.attempts ?? 1
-        value.fetch = ContentFetch(url: url, status: value.snapshot != nil ? .stale : (unavailable ? .unavailable : .failure),
-            attempts: attempts, retryAt: Date().addingTimeInterval(min(300, 30 * Double(attempts))), message: message)
-        try? cache.save(value)
+        if !unavailable && attempts < 3 {
+            value.fetch?.status = .queued
+            value.fetch?.retryAt = Date().addingTimeInterval(pow(3, Double(attempts)) * 5)
+        } else {
+            value.fetch?.status = value.snapshot != nil ? .stale : (unavailable ? .unavailable : .failure)
+            value.fetch?.retryAt = nil
+        }
+        value.fetch?.message = message
+        do { try cache.save(value) } catch { pauseForStorage(cache) }
     }
     private static func demoContent(url: String, scenario: String, attempt: Int) async throws -> ContentSnapshot {
         try await Task.sleep(for: .milliseconds(400))
@@ -268,6 +437,7 @@ actor ReadingService {
     private func synchronize() async {
         lastSyncAttempt = Date()
         if let sync { _ = await sync.run() }
+        if let store, canMutate { try? discoverContent(store); pumpContent() }
     }
     private func enrichTitles() async {
         guard enrichMetadata, !enrichmentRunning, !options.demo, let capturedStore = store, canMutate else { return }

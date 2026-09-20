@@ -4,6 +4,10 @@ import ImageIO
 
 public protocol ContentFetching: Sendable {
     func fetch(url: String) async throws -> ContentSnapshot
+    func fetch(url: String, allowExpensive: Bool) async throws -> ContentSnapshot
+}
+public extension ContentFetching {
+    func fetch(url: String, allowExpensive: Bool) async throws -> ContentSnapshot { try await fetch(url: url) }
 }
 
 public enum ContentError: Error, LocalizedError, Sendable, Equatable {
@@ -36,11 +40,12 @@ public struct DefaultContentFetcher: ContentFetching {
          extract: @escaping @Sendable (String, URL, String) async throws -> ContentSnapshot) {
         self.client = client; self.validateHost = validateHost; self.extract = extract
     }
-    public func fetch(url identity: String) async throws -> ContentSnapshot {
+    public func fetch(url identity: String) async throws -> ContentSnapshot { try await fetch(url: identity, allowExpensive: true) }
+    public func fetch(url identity: String, allowExpensive: Bool) async throws -> ContentSnapshot {
         var url = try PublicArticleURL.validate(identity)
-        if Self.isTweetURL(url) {
-            return ContentSnapshot(url: identity, kind: .tweet, body: identity, extractorVersion: "x-official-embed-reference-1")
-        }
+        let requestedXPost = Self.isTweetURL(url)
+        // X follows the same bounded public-page extraction path. A reference alone
+        // is never recorded as a saved copy.
         let deadline = Date().addingTimeInterval(25)
         do {
             for redirects in 0...Self.maximumRedirects {
@@ -48,7 +53,7 @@ public struct DefaultContentFetcher: ContentFetching {
                 try await validateHost(url)
                 let remaining = deadline.timeIntervalSinceNow
                 guard remaining > 0 else { throw ContentError.timeout }
-                let response = try await client.get(url: url, maximumBytes: Self.maximumBytes, timeout: remaining)
+                let response = try await client.get(url: url, maximumBytes: Self.maximumBytes, timeout: remaining, allowExpensive: allowExpensive)
                 if [301, 302, 303, 307, 308].contains(response.status) {
                     guard redirects < Self.maximumRedirects,
                           let location = response.location,
@@ -58,6 +63,7 @@ public struct DefaultContentFetcher: ContentFetching {
                 }
                 guard (200...299).contains(response.status),
                       ["text/html", "application/xhtml+xml"].contains(response.mimeType.lowercased()) else { throw ContentError.unavailable }
+                if requestedXPost && !Self.isTweetURL(url) { throw ContentError.unavailable }
                 guard response.data.count <= Self.maximumBytes else { throw ContentError.tooLarge }
                 // A few otherwise UTF-8 sites contain malformed bytes. Lossy UTF-8
                 // preserves readable content without failing the entire article.
@@ -66,7 +72,9 @@ public struct DefaultContentFetcher: ContentFetching {
                     html = String(data: response.data, encoding: .windowsCP1252) ?? String(decoding: response.data, as: UTF8.self)
                 } else { html = String(decoding: response.data, as: UTF8.self) }
                 let snapshot = try await extract(html, url, identity)
-                return try await inlineImages(snapshot, deadline: deadline)
+                var saved = try await inlineImages(snapshot, deadline: deadline, allowExpensive: allowExpensive)
+                if requestedXPost { saved.kind = .tweet }
+                return saved
             }
             throw ContentError.unavailable
         } catch is CancellationError { throw CancellationError() }
@@ -76,7 +84,7 @@ public struct DefaultContentFetcher: ContentFetching {
     }
     /// Only this bounded native fetch path may introduce data images. The DOM
     /// sanitizer already removed all source-provided data URIs and active markup.
-    private func inlineImages(_ snapshot: ContentSnapshot, deadline: Date) async throws -> ContentSnapshot {
+    private func inlineImages(_ snapshot: ContentSnapshot, deadline: Date, allowExpensive: Bool) async throws -> ContentSnapshot {
         var snapshot = snapshot
         let tags = try NSRegularExpression(pattern: #"<img\b[^>]*>"#)
         let sources = try NSRegularExpression(pattern: #"\ssrc="([^"]*)""#)
@@ -98,7 +106,7 @@ public struct DefaultContentFetcher: ContentFetching {
             else {
                 attempted += 1
                 do {
-                    let image = try await downloadImage(address, deadline: deadline)
+                    let image = try await downloadImage(address, deadline: deadline, allowExpensive: allowExpensive)
                     replacement = " src=\"data:" + image.mimeType.lowercased() + ";base64," + image.data.base64EncodedString() + "\""
                 } catch is CancellationError { throw CancellationError() }
                 catch { replacement = "" }
@@ -109,9 +117,10 @@ public struct DefaultContentFetcher: ContentFetching {
         let output = NSMutableString(string: snapshot.body)
         for (range, replacement) in replacements.reversed() { output.replaceCharacters(in: range, with: replacement) }
         snapshot.body = output as String
+        snapshot.missingMedia = replacements.filter { $0.1.isEmpty }.count
         return snapshot
     }
-    private func downloadImage(_ address: String, deadline: Date) async throws -> ArticleHTTPResponse {
+    private func downloadImage(_ address: String, deadline: Date, allowExpensive: Bool) async throws -> ArticleHTTPResponse {
         var url = try PublicArticleURL.validate(address)
         for redirects in 0...Self.maximumRedirects {
             try Task.checkCancellation()
@@ -119,7 +128,7 @@ public struct DefaultContentFetcher: ContentFetching {
             try await validateHost(url)
             let remaining = deadline.timeIntervalSinceNow
             guard remaining > 0 else { throw ContentError.timeout }
-            let response = try await client.get(url: url, maximumBytes: 80 * 1024, timeout: min(5, remaining))
+            let response = try await client.get(url: url, maximumBytes: 80 * 1024, timeout: min(5, remaining), allowExpensive: allowExpensive)
             if [301, 302, 303, 307, 308].contains(response.status) {
                 guard redirects < Self.maximumRedirects, let location = response.location,
                       let next = URL(string: location, relativeTo: url)?.absoluteURL else { throw ContentError.unavailable }
@@ -170,13 +179,22 @@ struct ArticleHTTPResponse: Sendable {
 }
 protocol ArticleHTTPClient: Sendable {
     func get(url: URL, maximumBytes: Int, timeout: TimeInterval) async throws -> ArticleHTTPResponse
+    func get(url: URL, maximumBytes: Int, timeout: TimeInterval, allowExpensive: Bool) async throws -> ArticleHTTPResponse
+}
+extension ArticleHTTPClient {
+    func get(url: URL, maximumBytes: Int, timeout: TimeInterval, allowExpensive: Bool) async throws -> ArticleHTTPResponse {
+        try await get(url: url, maximumBytes: maximumBytes, timeout: timeout)
+    }
 }
 struct BoundedArticleHTTPClient: ArticleHTTPClient {
     func get(url: URL, maximumBytes: Int, timeout: TimeInterval) async throws -> ArticleHTTPResponse {
+        try await get(url: url, maximumBytes: maximumBytes, timeout: timeout, allowExpensive: true)
+    }
+    func get(url: URL, maximumBytes: Int, timeout: TimeInterval, allowExpensive: Bool) async throws -> ArticleHTTPResponse {
         let operation = ArticleDownload(maximumBytes: maximumBytes)
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
-            return try await withCheckedThrowingContinuation { operation.start(url: url, timeout: timeout, continuation: $0) }
+            return try await withCheckedThrowingContinuation { operation.start(url: url, timeout: timeout, allowExpensive: allowExpensive, continuation: $0) }
         } onCancel: { operation.finish(.failure(CancellationError())) }
     }
 }
@@ -192,13 +210,15 @@ private final class ArticleDownload: NSObject, URLSessionDataDelegate, @unchecke
     var data = Data()
     var completed = false
     init(maximumBytes: Int) { self.maximumBytes = maximumBytes }
-    func start(url: URL, timeout: TimeInterval, continuation: CheckedContinuation<ArticleHTTPResponse, Error>) {
+    func start(url: URL, timeout: TimeInterval, allowExpensive: Bool, continuation: CheckedContinuation<ArticleHTTPResponse, Error>) {
         lock.lock()
         guard !completed else { lock.unlock(); continuation.resume(throwing: CancellationError()); return }
         self.continuation = continuation
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil; configuration.urlCredentialStorage = nil; configuration.urlCache = nil
         configuration.httpShouldSetCookies = false
+        configuration.allowsExpensiveNetworkAccess = allowExpensive
+        configuration.allowsConstrainedNetworkAccess = allowExpensive
         configuration.timeoutIntervalForRequest = min(15, timeout); configuration.timeoutIntervalForResource = timeout
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)

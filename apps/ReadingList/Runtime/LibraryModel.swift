@@ -14,6 +14,7 @@ import UIKit
     var assignments: [ItemCategory] = []
     var content: ContentReply?
     var contentURL: String?
+    var downloads = DownloadSummary()
     private var contentSelection = UUID()
     var collectionStatus = "Connecting to library…"
     var syncStatus = "Checking saved state…"
@@ -133,6 +134,7 @@ import UIKit
         if !reply.canMutate { clearContent() }
         categories = reply.categories; assignments = reply.assignments
         items = reply.items; collectionStatus = reply.collectionStatus; syncStatus = reply.syncStatus
+        if let downloads = reply.downloads { self.downloads = downloads }
 #if os(macOS)
         if !isDemo && !hasSigningTeam {
             collectionStatus += " · Local build: open Later after login to start collection"
@@ -146,7 +148,17 @@ import UIKit
         guard !refreshing else { return }
         refreshing = true; defer { refreshing = false }
         let generation = accountGeneration
-        do { let reply = try await request(ServiceRequest(command: "snapshot")); if apply(reply, generation: generation) { errorMessage = reply.error } }
+        do {
+            let reply = try await request(ServiceRequest(command: "snapshot"))
+            if apply(reply, generation: generation) {
+                errorMessage = reply.error
+                if let url = contentURL, let account = accountID {
+                    let contentReply = try await request(ServiceRequest(command: "content", url: url))
+                    if generation == accountGeneration, contentURL == url, accountID == account,
+                       contentReply.accountID == account, let value = contentReply.content { content = value }
+                }
+            }
+        }
         catch { guard generation == accountGeneration else { return }; errorMessage = "The collector is unavailable. Retry or reopen Later. Saved links remain on disk." }
     }
     func loadNotes(for item: LibraryItem, expectedGeneration: UInt64) async -> String? {
@@ -201,7 +213,7 @@ import UIKit
     func clearContent() {
         contentSelection = UUID(); contentURL = nil; content = nil
     }
-    func loadContent(for item: LibraryItem, refresh: Bool = false, expectedGeneration: UInt64) async {
+    func loadContent(for item: LibraryItem, refresh: Bool = false, download: Bool = false, expectedGeneration: UInt64) async {
         guard !item.isText, expectedGeneration == accountGeneration, !Task.isCancelled else { return }
         let selection = UUID()
         contentSelection = selection
@@ -212,7 +224,8 @@ import UIKit
         guard let capturedAccount else { return }
         for attempt in 0..<90 {
             do {
-                let reply = try await request(ServiceRequest(command: refresh && attempt == 0 ? "refreshContent" : "content", url: item.url))
+                let command = attempt == 0 ? (refresh ? "refreshContent" : (download ? "downloadContent" : "content")) : "content"
+                let reply = try await request(ServiceRequest(command: command, url: item.url))
                 guard !Task.isCancelled, generation == accountGeneration, selection == contentSelection, capturedAccount == accountID,
                       reply.accountID == capturedAccount else { return }
                 guard let value = reply.content, value.url == item.url, value.accountID == capturedAccount else {
@@ -222,6 +235,7 @@ import UIKit
                     return
                 }
                 content = value
+                if let downloads = reply.downloads { self.downloads = downloads }
                 if reply.content?.fetch?.status != .loading { return }
                 try await Task.sleep(for: .milliseconds(500))
             } catch {
@@ -236,6 +250,24 @@ import UIKit
         content = ContentReply(accountID: capturedAccount, url: item.url, snapshot: content?.snapshot,
             fetch: ContentFetch(url: item.url, status: content?.snapshot == nil ? .failure : .stale,
                 message: "Content is taking too long. Retry shortly or open the original."))
+    }
+    func removeDownload(for item: LibraryItem, expectedGeneration: UInt64) async {
+        guard expectedGeneration == accountGeneration, canMutate else { return }
+        do {
+            let reply = try await request(ServiceRequest(command: "removeContent", url: item.url))
+            guard expectedGeneration == accountGeneration, reply.accountID == accountID else { return }
+            content = reply.content; downloads = reply.downloads ?? downloads; errorMessage = reply.error
+        } catch { if expectedGeneration == accountGeneration { errorMessage = "Download could not be removed. Try again." } }
+    }
+    func downloadAction(_ command: String, allowsCellular: Bool = false) async {
+        guard canMutate, let account = accountID else { return }
+        let generation = accountGeneration
+        do {
+            let reply = try await request(ServiceRequest(command: command, allowsCellular: allowsCellular))
+            guard generation == accountGeneration, reply.accountID == account else { return }
+            downloads = reply.downloads ?? downloads; errorMessage = reply.error
+            if command == "removeAllDownloads" { content = nil }
+        } catch { if generation == accountGeneration { errorMessage = "Download action could not be confirmed. Try again." } }
     }
     func decide(_ item: LibraryItem, state: ReadingState, expectedGeneration: UInt64) async {
         guard expectedGeneration == accountGeneration, !isBusy, canMutate else { return }

@@ -4,6 +4,27 @@ import Testing
 
 @Suite("Local content cache — synthetic fixtures only")
 struct ContentCacheTests {
+    @Test("Demo reader Download now reaches a saved copy", .timeLimit(.minutes(1)))
+    func demoDownloadNow() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("later-demo-download-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let service = ReadingService(options: LaunchOptions(arguments: ["--demo", "--root", root.path]),
+            enrichMetadata: false)
+        let library = await service.handle(ServiceRequest(command: "snapshot"))
+        let url = try #require(library.items.first(where: { !$0.isText })?.url)
+        let started = await service.handle(ServiceRequest(command: "downloadContent", expectedAccountID: "demo", url: url))
+        #expect(started.error == nil)
+        #expect(started.content?.fetch?.status == .loading)
+        for _ in 0..<100 {
+            let reply = await service.handle(ServiceRequest(command: "content", expectedAccountID: "demo", url: url))
+            if reply.content?.fetch?.status == .ready {
+                #expect(reply.content?.snapshot?.body.contains("synthetic article is saved") == true)
+                return
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        Issue.record("Demo download never reached a saved copy")
+    }
     @Test("Interrupted refresh preserves the saved article and recovers after reopening")
     func interruptedRefresh() throws {
         let fixture = try ContentFixture()
@@ -19,13 +40,13 @@ struct ContentCacheTests {
         let recovered = try fixture.cache()
         let saved = try recovered.read(url: article.url)
         #expect(saved.snapshot == article)
-        #expect(saved.fetch?.status == .stale)
+        #expect(saved.fetch?.status == .queued)
         #expect(saved.fetch?.attempts == 2)
         #expect(saved.fetch?.retryAt == nil)
         #expect(saved.fetch?.message?.contains("interrupted") == true)
         let empty = try recovered.read(url: fixture.secondURL)
         #expect(empty.snapshot == nil)
-        #expect(empty.fetch?.status == .failure)
+        #expect(empty.fetch?.status == .queued)
     }
 
     @Test("Account, exact URL and body bounds reject writes without altering saved content")
@@ -71,7 +92,7 @@ struct ContentCacheTests {
         #expect(fixture.cacheURL != fixture.store.url)
     }
 
-    @Test("Age marks an article stale without dropping the body")
+    @Test("Aged saved content remains ready")
     func agedArticle() throws {
         let fixture = try ContentFixture()
         defer { fixture.remove() }
@@ -79,25 +100,25 @@ struct ContentCacheTests {
         let original = fixture.ready()
         try cache.save(original)
         let aged = try cache.read(url: fixture.url, now: original.snapshot!.fetchedAt.addingTimeInterval(8 * 86400))
-        #expect(aged.fetch?.status == .stale)
+        #expect(aged.fetch?.status == .ready)
         #expect(aged.snapshot == original.snapshot)
     }
 
-    @Test("Eviction is bounded and leaves reading decisions unchanged")
+    @Test("All saved copies remain until explicit removal")
     func boundedRows() throws {
         let fixture = try ContentFixture()
         defer { fixture.remove() }
         let cache = try fixture.cache()
-        for index in 0...ContentCache.rowLimit {
+        for index in 0...205 {
             let url = "https://example.test/article?index=\(index)"
             try cache.save(ContentReply(accountID: "local", url: url,
                 snapshot: ContentSnapshot(url: url, body: "<p>Synthetic \(index)</p>", extractorVersion: "test-1")))
         }
         var retained = 0
-        for index in 0...ContentCache.rowLimit {
+        for index in 0...205 {
             if try cache.read(url: "https://example.test/article?index=\(index)").snapshot != nil { retained += 1 }
         }
-        #expect(retained == ContentCache.rowLimit)
+        #expect(retained == 206)
         #expect(try fixture.store.snapshot() == fixture.initialState)
     }
 
@@ -119,7 +140,9 @@ struct ContentCacheTests {
         }
         #expect(await fetcher.requestedURLs().isEmpty)
         let first = await service.handle(fixture.request())
-        #expect(first.content?.fetch?.status == .loading)
+        #expect(first.content?.snapshot == nil)
+        #expect(await fetcher.requestedURLs().isEmpty)
+        _ = await service.handle(fixture.request(download: true))
         try await fetcher.waitForRequests(1)
         #expect(await fetcher.requestedURLs() == [fixture.url])
         _ = await service.handle(fixture.request(refresh: true))
@@ -130,6 +153,8 @@ struct ContentCacheTests {
         // A saved query variant has its own cache entry and request, even on the same host/path.
         let second = await service.handle(fixture.request(url: fixture.secondURL))
         #expect(second.content?.snapshot == nil)
+        #expect(await fetcher.requestedURLs().count == 1)
+        _ = await service.handle(fixture.request(url: fixture.secondURL, download: true))
         try await fetcher.waitForRequests(2)
         #expect(await fetcher.requestedURLs() == [fixture.url, fixture.secondURL])
         await fetcher.complete(url: fixture.secondURL, result: .success(fixture.article(url: fixture.secondURL)))
@@ -143,7 +168,7 @@ struct ContentCacheTests {
         defer { fixture.remove() }
         let fetcher = ControlledContentFetcher()
         let service = fixture.service(fetcher)
-        _ = await service.handle(fixture.request())
+        _ = await service.handle(fixture.request(download: true))
         try await fetcher.waitForRequests(1)
         let decision = await service.handle(ServiceRequest(command: "decide", requestID: "during-download",
             expectedAccountID: "local", url: fixture.url, occurrenceID: "first", state: .dismissed))
@@ -182,10 +207,9 @@ struct ContentCacheTests {
         await fetcher.complete(url: fixture.url, result: .failure(SyntheticDownloadFailure()))
         let failed = try await waitForContent(service, request: fixture.request())
         #expect(failed.snapshot == original.snapshot)
-        #expect(failed.fetch?.status == .stale)
+        #expect(failed.fetch?.status == .queued)
         #expect(failed.fetch?.retryAt != nil)
         #expect(failed.fetch?.message?.contains("secret") == false)
-        _ = await service.handle(fixture.request(refresh: true))
         #expect(await fetcher.requestedURLs().count == 1)
         #expect(try fixture.cache().read(url: fixture.url) == failed)
         #expect(try fixture.store.snapshot() == fixture.initialState)
@@ -207,6 +231,224 @@ struct ContentCacheTests {
         #expect(failed.snapshot == original.snapshot)
         #expect(try fixture.store.snapshot() == fixture.initialState)
     }
+    @Test("Read and reopen saved content without another website request", .timeLimit(.minutes(1)))
+    func savedReopenHasNoFetch() async throws {
+        let fixture = try ContentFixture(); defer { fixture.remove() }
+        let firstFetcher = ControlledContentFetcher()
+        let first = fixture.service(firstFetcher)
+        _ = await first.handle(fixture.request(download: true))
+        try await firstFetcher.waitForRequests(1)
+        await firstFetcher.complete(url: fixture.url, result: .success(fixture.article()))
+        _ = try await waitForStatus(first, request: fixture.request(), status: .ready)
+        let secondFetcher = ControlledContentFetcher()
+        let reopened = fixture.service(secondFetcher)
+        for _ in 0..<3 {
+            let reply = await reopened.handle(fixture.request())
+            #expect(reply.content?.snapshot?.body == fixture.article().body)
+        }
+        #expect(await secondFetcher.requestedURLs().isEmpty)
+        #expect(try fixture.store.snapshot() == fixture.initialState)
+    }
+
+    @Test("Bulk intent survives restart, includes History, and deduplicates running URLs", .timeLimit(.minutes(1)))
+    func bulkRestartAndDeduplication() async throws {
+        let fixture = try ContentFixture(); defer { fixture.remove() }
+        let pausedFetcher = ControlledContentFetcher()
+        let paused = fixture.service(pausedFetcher, unmetered: false)
+        let queued = await paused.handle(ServiceRequest(command: "downloadAll", expectedAccountID: "local"))
+        #expect(queued.downloads?.batchTotal == 2)
+        #expect(queued.downloads?.queued == 2)
+        #expect(await pausedFetcher.requestedURLs().isEmpty)
+        let fetcher = ControlledContentFetcher()
+        let resumed = fixture.service(fetcher)
+        _ = await resumed.handle(ServiceRequest(command: "snapshot"))
+        try await fetcher.waitForRequests(2)
+        _ = await resumed.handle(ServiceRequest(command: "downloadAll", expectedAccountID: "local"))
+        #expect(await fetcher.requestedURLs().count == 2)
+        for url in [fixture.url, fixture.secondURL] {
+            await fetcher.complete(url: url, result: .success(fixture.article(url: url)))
+        }
+        _ = try await waitForStatus(resumed, request: fixture.request(), status: .ready)
+        _ = try await waitForStatus(resumed, request: fixture.request(url: fixture.secondURL), status: .ready)
+        let done = await resumed.handle(ServiceRequest(command: "snapshot"))
+        #expect(done.downloads?.saved == 2)
+        #expect((done.downloads?.bytes ?? 0) > 0)
+        #expect(done.downloads?.batchCompleted == 2)
+        #expect(try fixture.store.snapshot() == fixture.initialState)
+    }
+
+    @Test("Cancellation persists while a later arrival still downloads", .timeLimit(.minutes(1)))
+    func cancelledBatchStaysCancelled() async throws {
+        let fixture = try ContentFixture(); defer { fixture.remove() }
+        let fetcher = ControlledContentFetcher()
+        let service = fixture.service(fetcher)
+        _ = await service.handle(ServiceRequest(command: "downloadAll", expectedAccountID: "local"))
+        try await fetcher.waitForRequests(2)
+        let cancelled = await service.handle(ServiceRequest(command: "cancelDownloads", expectedAccountID: "local"))
+        #expect(cancelled.downloads?.batchCancelled == true)
+        for url in [fixture.url, fixture.secondURL] {
+            await fetcher.complete(url: url, result: .success(fixture.article(url: url)))
+        }
+        let reopenedFetcher = ControlledContentFetcher()
+        let reopened = fixture.service(reopenedFetcher)
+        _ = await reopened.handle(ServiceRequest(command: "snapshot"))
+        #expect(await reopenedFetcher.requestedURLs().isEmpty)
+        #expect(try fixture.cache().read(url: fixture.url).fetch?.status == .cancelled)
+        let newURL = "https://example.test/new-arrival"
+        try fixture.store.merge([ReadingEvent(id: "new", url: newURL, kind: .occurrence,
+            occurrenceID: "new", occurredAt: Date(timeIntervalSince1970: 12))], enqueue: true)
+        let afterArrival = await reopened.handle(ServiceRequest(command: "snapshot"))
+        #expect(afterArrival.error == nil)
+        #expect(afterArrival.downloads?.queued == 1)
+        try await reopenedFetcher.waitForRequests(1)
+        #expect(await reopenedFetcher.requestedURLs() == [newURL])
+        await reopenedFetcher.complete(url: newURL, result: .success(fixture.article(url: newURL)))
+    }
+
+    @Test("Removed and partial copies survive restart and bulk skips partial saves", .timeLimit(.minutes(1)))
+    func removalAndPartial() async throws {
+        let fixture = try ContentFixture(); defer { fixture.remove() }
+        var partial = fixture.article(url: fixture.secondURL)
+        partial.missingMedia = 2
+        try fixture.cache().save(ContentReply(accountID: "local", url: fixture.secondURL,
+            snapshot: partial, fetch: ContentFetch(url: fixture.secondURL, status: .ready)))
+        let service = fixture.service(ControlledContentFetcher())
+        _ = await service.handle(ServiceRequest(command: "removeContent", expectedAccountID: "local", url: fixture.url))
+        let reopenedFetcher = ControlledContentFetcher()
+        let reopened = fixture.service(reopenedFetcher)
+        let removed = await reopened.handle(fixture.request())
+        #expect(removed.content?.fetch?.status == .removed)
+        #expect(await reopenedFetcher.requestedURLs().isEmpty)
+        let batch = await reopened.handle(ServiceRequest(command: "downloadAll", expectedAccountID: "local"))
+        #expect(batch.downloads?.batchTotal == 1)
+        try await reopenedFetcher.waitForRequests(1)
+        #expect(await reopenedFetcher.requestedURLs() == [fixture.url])
+        #expect((await reopened.handle(fixture.request(url: fixture.secondURL))).content?.snapshot?.missingMedia == 2)
+        await reopenedFetcher.complete(url: fixture.url, result: .success(fixture.article()))
+        _ = try await waitForStatus(reopened, request: fixture.request(), status: .ready)
+        _ = await reopened.handle(fixture.request(url: fixture.secondURL, refresh: true))
+        try await reopenedFetcher.waitForRequests(2)
+        await reopenedFetcher.complete(url: fixture.secondURL,
+            result: .success(fixture.article(url: fixture.secondURL)))
+        let refreshed = try await waitForStatus(reopened, request: fixture.request(url: fixture.secondURL), status: .ready)
+        #expect((refreshed.snapshot?.missingMedia ?? 0) == 0)
+    }
+
+    @Test("Third transient failure stops automatic retries until Retry failed", .timeLimit(.minutes(1)))
+    func boundedRetry() async throws {
+        let fixture = try ContentFixture(); defer { fixture.remove() }
+        try fixture.cache().save(ContentReply(accountID: "local", url: fixture.url,
+            fetch: ContentFetch(url: fixture.url, status: .queued, attempts: 2)))
+        let fetcher = ControlledContentFetcher()
+        let service = fixture.service(fetcher)
+        _ = await service.handle(ServiceRequest(command: "snapshot"))
+        try await fetcher.waitForRequests(1)
+        await fetcher.complete(url: fixture.url, result: .failure(ContentError.network))
+        _ = try await waitForStatus(service, request: fixture.request(), status: .failure)
+        #expect(try fixture.cache().read(url: fixture.url).fetch?.attempts == 3)
+        _ = await service.handle(ServiceRequest(command: "snapshot"))
+        #expect(await fetcher.requestedURLs().count == 1)
+        _ = await service.handle(ServiceRequest(command: "retryFailed", expectedAccountID: "local"))
+        try await fetcher.waitForRequests(2)
+        await fetcher.complete(url: fixture.url, result: .success(fixture.article()))
+        _ = try await waitForStatus(service, request: fixture.request(), status: .ready)
+    }
+
+    @Test("Retry failed waits for unmetered access; cellular bulk requires an explicit choice", .timeLimit(.minutes(1)))
+    func cellularBulkChoice() async throws {
+        let fixture = try ContentFixture(); defer { fixture.remove() }
+        try fixture.cache().save(ContentReply(accountID: "local", url: fixture.url,
+            fetch: ContentFetch(url: fixture.url, status: .failure, attempts: 3)))
+        try fixture.cache().save(ContentReply(accountID: "local", url: fixture.secondURL,
+            snapshot: fixture.article(url: fixture.secondURL),
+            fetch: ContentFetch(url: fixture.secondURL, status: .ready)))
+        let fetcher = ControlledContentFetcher()
+        let service = fixture.service(fetcher, unmetered: false)
+        _ = await service.handle(ServiceRequest(command: "retryFailed", expectedAccountID: "local"))
+        #expect((await service.handle(fixture.request())).content?.fetch?.status == .queued)
+        #expect(await fetcher.requestedURLs().isEmpty)
+        _ = await service.handle(ServiceRequest(command: "downloadAll", expectedAccountID: "local", allowsCellular: true))
+        try await fetcher.waitForRequests(1)
+        #expect(await fetcher.requestedURLs() == [fixture.url])
+        await fetcher.complete(url: fixture.url, result: .success(fixture.article()))
+        _ = try await waitForStatus(service, request: fixture.request(), status: .ready)
+    }
+
+    @Test("Transient retry delay grows between attempts", .timeLimit(.minutes(1)))
+    func increasingRetryDelay() async throws {
+        let fixture = try ContentFixture(); defer { fixture.remove() }
+        let fetcher = ControlledContentFetcher()
+        let service = fixture.service(fetcher)
+        _ = await service.handle(fixture.request(download: true))
+        try await fetcher.waitForRequests(1)
+        await fetcher.complete(url: fixture.url, result: .failure(ContentError.network))
+        let first = try await waitForStatus(service, request: fixture.request(), status: .queued)
+        let firstDelay = try #require(first.fetch?.retryAt).timeIntervalSinceNow
+        #expect(first.fetch?.attempts == 1)
+        var accelerated = first
+        accelerated.fetch?.retryAt = .distantPast
+        try fixture.cache().save(accelerated)
+        _ = await service.handle(ServiceRequest(command: "snapshot"))
+        try await fetcher.waitForRequests(2)
+        await fetcher.complete(url: fixture.url, result: .failure(ContentError.network))
+        let second = try await waitForStatus(service, request: fixture.request(), status: .queued)
+        let secondDelay = try #require(second.fetch?.retryAt).timeIntervalSinceNow
+        #expect(second.fetch?.attempts == 2)
+        #expect(secondDelay > firstDelay)
+    }
+
+    @Test("Manual link queues automatically after the upgrade baseline", .timeLimit(.minutes(1)))
+    func manualArrivalQueues() async throws {
+        let fixture = try ContentFixture(); defer { fixture.remove() }
+        let fetcher = ControlledContentFetcher()
+        let service = fixture.service(fetcher)
+        _ = await service.handle(ServiceRequest(command: "snapshot"))
+        #expect(await fetcher.requestedURLs().isEmpty)
+        let added = "https://example.test/manually-added"
+        let result = await service.handle(ServiceRequest(command: "createItem", requestID: UUID().uuidString,
+            expectedAccountID: "local", url: added, notes: "fixture"))
+        #expect(result.error == nil)
+        try await fetcher.waitForRequests(1)
+        #expect(await fetcher.requestedURLs() == [added])
+        await fetcher.complete(url: added, result: .success(fixture.article(url: added)))
+        _ = try await waitForStatus(service, request: fixture.request(url: added), status: .ready)
+    }
+
+    @Test("Remove all keeps library and suppresses automatic redownload", .timeLimit(.minutes(1)))
+    func removeAllKeepsHistory() async throws {
+        let fixture = try ContentFixture(); defer { fixture.remove() }
+        try fixture.cache().save(fixture.ready())
+        let service = fixture.service(ControlledContentFetcher())
+        let removed = await service.handle(ServiceRequest(command: "removeAllDownloads", expectedAccountID: "local"))
+        #expect(removed.downloads?.saved == 0)
+        #expect(try fixture.cache().read(url: fixture.url).fetch?.status == .removed)
+        #expect(try fixture.store.snapshot() == fixture.initialState)
+        let fetcher = ControlledContentFetcher()
+        let reopened = fixture.service(fetcher)
+        _ = await reopened.handle(ServiceRequest(command: "snapshot"))
+        #expect(await fetcher.requestedURLs().isEmpty)
+        let explicit = await reopened.handle(fixture.request(download: true))
+        #expect(explicit.content?.fetch?.status == .loading)
+        try await fetcher.waitForRequests(1)
+        await fetcher.complete(url: fixture.url, result: .success(fixture.article()))
+    }
+
+    @Test("Legacy X embed references are not mistaken for saved posts")
+    func legacyXReferenceMigration() throws {
+        let fixture = try ContentFixture(); defer { fixture.remove() }
+        let url = "https://x.com/example/status/123"
+        do {
+            let cache = try fixture.cache()
+            try cache.save(ContentReply(accountID: "local", url: url,
+                snapshot: ContentSnapshot(url: url, kind: .tweet, body: url,
+                    extractorVersion: "x-official-embed-reference-1"),
+                fetch: ContentFetch(url: url, status: .ready)))
+        }
+        let migrated = try fixture.cache().read(url: url)
+        #expect(migrated.snapshot == nil)
+        #expect(migrated.fetch?.status == .unavailable)
+    }
+
 }
 
 private struct ContentFixture {
@@ -240,12 +482,14 @@ private struct ContentFixture {
     func ready() -> ContentReply {
         ContentReply(accountID: "local", url: url, snapshot: article(), fetch: ContentFetch(url: url, status: .ready, attempts: 1))
     }
-    func service(_ fetcher: ControlledContentFetcher) -> ReadingService {
+    func service(_ fetcher: ControlledContentFetcher, unmetered: Bool = true) -> ReadingService {
         ReadingService(options: LaunchOptions(arguments: ["--root", root.path]),
-            sourceDatabaseURL: root.appendingPathComponent("unused-synthetic-messages.sqlite"), enrichMetadata: false, contentFetcher: fetcher)
+            sourceDatabaseURL: root.appendingPathComponent("unused-synthetic-messages.sqlite"), enrichMetadata: false,
+            contentFetcher: fetcher, networkIsUnmetered: { unmetered })
     }
-    func request(url: String? = nil, refresh: Bool = false) -> ServiceRequest {
-        ServiceRequest(command: refresh ? "refreshContent" : "content", expectedAccountID: "local", url: url ?? self.url)
+    func request(url: String? = nil, refresh: Bool = false, download: Bool = false) -> ServiceRequest {
+        ServiceRequest(command: refresh ? "refreshContent" : (download ? "downloadContent" : "content"),
+            expectedAccountID: "local", url: url ?? self.url)
     }
 }
 
@@ -281,5 +525,16 @@ private func waitForContent(_ service: ReadingService, request: ServiceRequest) 
         try await Task.sleep(for: .milliseconds(10))
     }
     Issue.record("Content did not reach a terminal state")
+    throw SyntheticDownloadFailure()
+}
+
+private func waitForStatus(_ service: ReadingService, request: ServiceRequest, status: ContentStatus) async throws -> ContentReply {
+    for _ in 0..<200 {
+        let reply = await service.handle(request)
+        let content = try #require(reply.content)
+        if content.fetch?.status == status { return content }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    Issue.record("Content did not reach expected status \(status)")
     throw SyntheticDownloadFailure()
 }

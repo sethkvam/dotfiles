@@ -4,8 +4,10 @@ status: accepted
 
 # Cache reading content locally
 
-On 2026-09-19 the owner approved in-app reading and a disposable local content
-cache, superseding the initial exclusion of an article reader. Opening, fetching,
+On 2026-09-19 the owner approved in-app reading and a local content
+cache, superseding the initial exclusion of an article reader.
+[ADR-0009](0009-save-reading-content-before-opening.md) supersedes this decision
+for retention, download timing, retry, bulk download, and X presentation. Opening, fetching,
 refreshing and caching remain independent of occurrence-bound reading decisions.
 Exact saved URLs, including query parameters, remain the identity.
 
@@ -23,21 +25,19 @@ or pending sync work. No article body or fetch job enters CloudKit or a library
 snapshot. A failed refresh preserves the last usable body. Interrupted loading
 rows become retryable failures (or stale saved copies) when the cache reopens.
 
-Selection immediately returns a saved copy and starts a fetch only when there is
-no previous result. Explicit Refresh/Retry starts further bounded attempts, with
-30–300 second failure backoff. There is no unattended retry loop. Copies older
-than seven days display as stale. Cache limits are 512 KiB per sanitized body,
-200 records and 50 MiB of serialized payload; oldest records are evicted first.
-Eviction never removes library links, decisions or source receipts. Up to three bounded raster images are stored inline; unavailable or oversized
-images keep their alternate text. Article rendering makes no remote requests.
+ADR-0009 now governs download timing, retries, retention, storage failure,
+and bulk/removal controls. Selection reads a local snapshot or its download
+status without starting a request. Saved copies remain until explicit removal.
+Bodies still obey the 512 KiB sanitized-body bound and bounded inline raster
+image retrieval.
 
 Mozilla Readability runs against a real DOM inside an isolated WebKit process.
 Bundled JavaScript and a sanitizer avoid a server or an installed Node/Python
 runtime. Source HTML is inert; source scripts never execute. Extracted article
 rendering disables content JavaScript and navigation opens approved web links
-externally. X posts use a separate nonpersistent official embed, explicitly
-labeled as live, and keep only an embed reference locally. Native structured
-rendering through a paid X API remains deferred.
+externally. X posts follow the same bounded public retrieval path. An inaccessible post
+is reported as unavailable; an old embed reference is not a saved copy.
+Video remains an explicit online action through Open original.
 
 Requests and completions bind to account identity. UI selection generations
 reject late results for another link or account. Sign-out clears the visible
@@ -45,6 +45,5 @@ reader and cancels active jobs. Each account retains its own cache and pending
 library events; a new account cannot inherit another account's content.
 
 Recovery: stop the collector before copying its library directory. Keep SQLite
-WAL/SHM files with their database. The content database alone is disposable and
-may be removed while stopped; reopen the app and select a saved link to fetch
-again. Preserve the library database and all account-selection metadata.
+WAL/SHM files with their database. The content database contains durable downloads and queue state. Preserve it
+with the account directory; deleting it removes saved copies and pending work. Preserve the library database and all account-selection metadata.

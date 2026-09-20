@@ -114,21 +114,22 @@ Lead generates Xcode project and builds LaterMac / LaterPhone, launches native
 Mac and iPhone simulator, runs XCUI tests/captures. Cloud membership, signing,
 Messages permissions and physical device validation are owner-only gates.
 
-## Local content (2026-09-19)
+## Local content (2026-09-20)
 
-See ADR-0006 and READER-IMPLEMENTATION.md. ContentSnapshot/ContentFetch live in a
-separate account-owned cache database, never the reading event envelope. Saved
-exact URL admission precedes asynchronous retrieval. Ordinary library socket
-replies contain no content; content/refreshContent replies contain one bounded
-ContentReply. Service requests bind to the shown account. UI selection generations
-reject late replies. Viewing and cache updates never invoke decide or insert an
-occurrence. At most two jobs run; failures retain prior usable content. Restart
-recovers abandoned loading rows. Content is not synchronized to CloudKit.
+ADR-0009 supersedes ADR-0006's on-open fetch, eviction, stale-age, and live
+embed behavior. The account-owned content database stores durable local copies
+and queued work. Opening is read-only. New URLs queue automatically; existing
+library URLs wait for Download all. Bulk includes History and skips saved and
+partial copies. Explicit cancellation persists; interrupted work resumes.
+Transient errors retry up to three attempts. Storage failures pause downloads
+without removing usable content. Removal suppresses automatic redownload.
 
-Readability 0.6.0 and DOMPurify 3.4.15 are bundled; WebKit supplies the DOM.
-Article rendering disables scripts/network and permits only bounded inline raster
-images. Remote official X embeds use separate nonpersistent WebViews. Public
-example fixtures are explicitly opt-in and never read the owner's library.
+Each device owns its content. Ordinary snapshots, CloudKit records, and library
+events contain no article bodies. The service admits only saved exact URLs,
+limits retrieval concurrency to two jobs, verifies account identity after
+asynchronous work, and never creates reading decisions. Sanitized saved HTML
+uses inline images only. Unsupported public sources, including inaccessible X
+posts, show an unavailable state rather than a live embed.
 
 ## Manual categories (2026-09-19)
 

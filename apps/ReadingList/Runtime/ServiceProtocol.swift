@@ -18,6 +18,7 @@ struct ServiceRequest: Codable, Sendable {
     var text: String?
     var notes: String?
     var expectedNotes: String?
+    var allowsCellular: Bool?
 }
 struct ServiceReply: Codable, Sendable {
     var categories: [Category] = []
@@ -25,6 +26,7 @@ struct ServiceReply: Codable, Sendable {
     var notes: String?
     var createdItemID: String?
     var content: ContentReply?
+    var downloads: DownloadSummary?
     var items: [LibraryItem] = []
     var collectionStatus = "Collection has not been set up"
     var syncStatus = "Saved on this device · iCloud is not configured"

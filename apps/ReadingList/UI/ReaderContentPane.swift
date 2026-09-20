@@ -14,7 +14,6 @@ struct ReaderContentPane: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var articleHeight: CGFloat = 520
-    @State private var liveReload = UUID()
 
     private var reply: ContentReply? { model.contentURL == item.url ? model.content : nil }
     private var snapshot: ContentSnapshot? { reply?.snapshot }
@@ -57,15 +56,16 @@ struct ReaderContentPane: View {
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
                 Menu {
-                    if snapshot?.kind == .tweet {
-                        Button("Reload live post", systemImage: "arrow.clockwise") { liveReload = UUID() }
-                            .accessibilityIdentifier("live-reload-button")
-                    } else {
+                    if snapshot != nil {
                         Button("Refresh saved copy", systemImage: "arrow.clockwise") {
                             Task { await model.loadContent(for: item, refresh: true, expectedGeneration: generation) }
                         }
                         .disabled(!model.canMutate || model.isBusy || status == .loading)
                         .accessibilityIdentifier("content-refresh-button")
+                        Button("Remove download", systemImage: "trash", role: .destructive) {
+                            Task { await model.removeDownload(for: item, expectedGeneration: generation) }
+                        }
+                        .accessibilityIdentifier("remove-download-button")
                     }
                 } label: { Image(systemName: "ellipsis.circle") }
                     .accessibilityLabel("Reader actions")
@@ -97,6 +97,14 @@ struct ReaderContentPane: View {
             .tint(Color("ReadingAccent"))
             .accessibilityIdentifier("open-original-button")
             .keyboardShortcut("o", modifiers: .command)
+            #if os(macOS)
+            if snapshot != nil {
+                Button("Remove download", systemImage: "trash", role: .destructive) {
+                    Task { await model.removeDownload(for: item, expectedGeneration: model.accountGeneration) }
+                }
+                .accessibilityIdentifier("remove-download-button")
+            }
+            #endif
         }
     }
 
@@ -108,7 +116,7 @@ struct ReaderContentPane: View {
                 if let publishedDate = snapshot?.publishedDate, !publishedDate.isEmpty {
                     Text("Published \(publishedDate)")
                 }
-                if let fetchedAt = snapshot?.fetchedAt, snapshot?.kind == .article {
+                if let fetchedAt = snapshot?.fetchedAt {
                     Text("Saved copy fetched \(fetchedAt.formatted(date: .abbreviated, time: .shortened))")
                 }
                 if let message = reply?.fetch?.message, !message.isEmpty { Text(message) }
@@ -125,40 +133,48 @@ struct ReaderContentPane: View {
             Text("The reader is paused while your account is unavailable. Reconnect to continue.")
                 .foregroundStyle(.secondary)
         } else if let snapshot {
-            if snapshot.kind == .tweet {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Live embed · loaded from X", systemImage: "dot.radiowaves.left.and.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color("ReadingAccent"))
-                    XEmbedView(urlString: snapshot.url, reloadToken: liveReload)
-                        .frame(minHeight: 220)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .accessibilityIdentifier("x-live-embed")
+            VStack(alignment: .leading, spacing: 10) {
+                if model.downloads.storagePaused {
+                    statusBanner("Downloads paused · storage unavailable", systemImage: "internaldrive", color: .orange)
                 }
-            } else {
-                if status == .stale {
-                    statusBanner("Saved copy · refresh available", systemImage: "clock.arrow.circlepath", color: .orange)
+                if snapshot.kind == .tweet {
+                    Text("Video plays online when you choose Open original.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if (snapshot.missingMedia ?? 0) > 0 {
+                    statusBanner("Some media unavailable · Refresh to retry", systemImage: "photo.badge.exclamationmark", color: .orange)
+                }
+                if status == .queued {
+                    statusBanner("Refresh queued", systemImage: "clock", color: .secondary)
+                } else if status == .stale {
+                    statusBanner("Saved copy · refresh failed", systemImage: "clock.arrow.circlepath", color: .orange)
                 } else if status == .loading {
                     statusBanner("Refreshing saved copy…", systemImage: "arrow.clockwise", color: .secondary)
                 }
                 ArticleWebView(
                     html: ReaderHTML.bodyWithoutDuplicateHeading(snapshot.body, title: snapshot.title ?? item.displayTitle),
-                    baseURL: URL(string: snapshot.url), height: $articleHeight
+                    baseURL: nil, height: $articleHeight
                 )
                     .id(dynamicTypeSize)
                     .frame(height: max(260, articleHeight))
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .accessibilityIdentifier("article-content")
             }
+        } else if model.downloads.storagePaused {
+            contentFailure("Downloads paused · storage unavailable")
         } else {
             switch status {
-            case .loading, nil:
+            case .loading:
                 VStack(spacing: 12) {
                     ProgressView()
-                    Text("Preparing a private reading copy…").foregroundStyle(.secondary)
+                    Text("Downloading a reading copy…").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, minHeight: 260)
                 .accessibilityIdentifier("content-loading")
+            case .queued:
+                contentFailure("Download queued")
+            case nil, .removed, .cancelled:
+                contentFailure(status == .removed ? "Download removed" : "No saved copy yet")
             case .failure:
                 contentFailure("The saved copy could not be loaded.")
             case .unavailable:
@@ -170,18 +186,17 @@ struct ReaderContentPane: View {
     }
 
     private func contentFailure(_ message: String) -> some View {
-        let generation = model.accountGeneration
         return VStack(alignment: .leading, spacing: 12) {
-            Label(message, systemImage: "exclamationmark.triangle")
+            Label(message, systemImage: status == .failure || status == .unavailable ? "exclamationmark.triangle" : "arrow.down.circle")
                 .font(.headline)
-            Text(reply?.fetch?.message ?? "You can retry the download or open the original link.")
+            Text(reply?.fetch?.message ?? "Choose Download now to save a copy, or open the original link.")
                 .foregroundStyle(.secondary)
-            Button { Task { await model.loadContent(for: item, refresh: true, expectedGeneration: generation) } } label: {
-                Label("Retry", systemImage: "arrow.clockwise")
+            Button { Task { await model.loadContent(for: item, download: true, expectedGeneration: model.accountGeneration) } } label: {
+                Label("Download now", systemImage: "arrow.down.circle")
             }
             .buttonStyle(.borderedProminent)
             .tint(Color("ReadingAccent"))
-            .accessibilityIdentifier("content-retry-button")
+            .accessibilityIdentifier("download-now-button")
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)

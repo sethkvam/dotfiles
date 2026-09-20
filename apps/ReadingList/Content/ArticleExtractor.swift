@@ -84,6 +84,9 @@ const base = doc.createElement('base'); base.href = sourceURL; doc.head.prepend(
 // non-content controls before scoring, including the calendar's duplicate hidden dates.
 doc.querySelectorAll('button, [role="button"], [hidden], [aria-hidden="true"], .ai1ec-hidden').forEach(n => n.remove());
 let article;
+const source = new URL(sourceURL);
+const isXPost = ['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com'].includes(source.hostname.toLowerCase())
+    && /^\/[A-Za-z0-9_]{1,15}\/status\/[0-9]+\/?$/.test(source.pathname);
 const event = doc.querySelector('.ai1ec-single-event');
 const descriptions = [];
 if (event) {
@@ -91,7 +94,22 @@ if (event) {
     while (sibling && ['P', 'BLOCKQUOTE'].includes(sibling.tagName)) { descriptions.push(sibling); sibling = sibling.nextElementSibling; }
 }
 const recipe = doc.querySelector('.wprm-print-recipe .wprm-recipe');
-if (recipe && recipe.querySelector('.wprm-recipe-ingredients-container') && recipe.querySelector('.wprm-recipe-instructions-container')) {
+if (isXPost) {
+    // Public post metadata is sometimes available without login. Save only
+    // actual post text, never the generic X application shell or an embed URL.
+    const description = (doc.querySelector('[data-testid="tweetText"]')?.textContent
+        || doc.querySelector('meta[property="og:description"]')?.getAttribute('content')
+        || doc.querySelector('meta[name="twitter:description"]')?.getAttribute('content') || '').trim();
+    if (!description || /^(join x|log in|sign up|see new posts|the latest posts)/i.test(description)) return null;
+    const post = doc.createElement('article');
+    const text = doc.createElement('p'); text.textContent = description; post.append(text);
+    const imageURL = doc.querySelector('meta[property="og:image"]')?.getAttribute('content');
+    if (imageURL && /^https:\/\/pbs\.twimg\.com\/media\//i.test(imageURL)) {
+        const image = doc.createElement('img'); image.src = imageURL; image.alt = 'Post image'; post.append(image);
+    }
+    article = { title: doc.querySelector('meta[property="og:title"]')?.getAttribute('content') || doc.title,
+        content: post.innerHTML };
+} else if (recipe && recipe.querySelector('.wprm-recipe-ingredients-container') && recipe.querySelector('.wprm-recipe-instructions-container')) {
     // WP Recipe Maker's print card is already a structured article. Readability
     // intentionally prunes its dense ingredient lists; preserve these named fields.
     const body = doc.createElement('article');
@@ -131,7 +149,7 @@ const clean = DOMPurify.sanitize(article.content, {
     ALLOWED_ATTR: ['href','src','alt','title','width','height','colspan','rowspan','datetime'],
     ALLOW_DATA_ATTR: false, ALLOW_ARIA_ATTR: false, RETURN_DOM: true
 });
-if ((clean.textContent || '').trim().length < 40) return null;
+if ((clean.textContent || '').trim().length < (isXPost ? 1 : 40)) return null;
 const body = clean.innerHTML;
 if (body.length > 1500000) throw new Error('output limit');
 return { body, title: (article.title || '').slice(0, 1000), byline: (article.byline || '').slice(0, 1000), publishedDate: (article.publishedTime || '').slice(0, 100) };

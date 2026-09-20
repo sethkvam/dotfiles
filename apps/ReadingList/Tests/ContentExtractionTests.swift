@@ -63,14 +63,14 @@ struct ContentExtractionTests {
         let fetcher = DefaultContentFetcher(client: ScriptedArticleClient([response]), extract: stubExtraction)
         await #expect(throws: ContentError.tooLarge) { try await fetcher.fetch(url: "https://example.com/") }
     }
-    @Test func exactStatusURLsAreEmbedReferencesWithoutFetching() async throws {
-        let client = ScriptedArticleClient([])
+    @Test func xPostsRequireRetrievedReadableContentRatherThanAnEmbedReference() async throws {
+        let client = ScriptedArticleClient([.init(status: 200, mimeType: "text/html", data: Data("<p>Saved post text</p>".utf8))])
         let fetcher = DefaultContentFetcher(client: client, extract: stubExtraction)
         let url = "https://x.com/example/status/123456789?s=20"
         let result = try await fetcher.fetch(url: url)
         #expect(result.kind == .tweet)
-        #expect(result.url == url && result.body == url)
-        #expect(await client.requests.isEmpty)
+        #expect(result.url == url && result.body == "<p>Saved post text</p>")
+        #expect(await client.requests.map(\.absoluteString) == [url])
         #expect(!DefaultContentFetcher.isTweetURL(URL(string: "https://x.com/example/status/123/photos/1")!))
         #expect(!DefaultContentFetcher.isTweetURL(URL(string: "https://x.com/example")!))
     }
@@ -107,6 +107,30 @@ struct ContentExtractionTests {
         #expect(result.body.contains("alt=\"A\"") && result.body.contains("alt=\"B\""))
         #expect(await client.requests.count == 3)
         #expect(!DefaultContentFetcher.isSafeRaster(Data("<svg/>".utf8), mimeType: "image/png"))
+    }
+
+    @Test("Public X metadata yields sanitized saved text and a media placeholder", .enabled(if: ProcessInfo.processInfo.environment["LATER_TEST_WEBKIT"] == "1"), .timeLimit(.minutes(1)))
+    @MainActor func publicXMetadata() async throws {
+        #if os(macOS)
+        _ = NSApplication.shared
+        #endif
+        let html = """
+        <html><head><title>Example on X</title>
+        <meta property="og:description" content="A short public post saved for reading.">
+        <meta property="og:image" content="https://pbs.twimg.com/media/fixture.png">
+        </head><body><script>document.body.innerHTML='unsafe'</script></body></html>
+        """
+        let identity = "https://x.com/example/status/123456789?s=20"
+        let client = ScriptedArticleClient([.init(status: 200, mimeType: "text/html", data: Data(html.utf8)),
+                                            .init(status: 404, mimeType: "text/html", data: Data())])
+        let fetcher = DefaultContentFetcher(client: client,
+            extract: { html, source, url in try await HTMLArticleExtractor().extract(html: html, sourceURL: source, identity: url) })
+        let saved = try await fetcher.fetch(url: identity)
+        #expect(saved.kind == .tweet)
+        #expect(saved.body.contains("A short public post saved for reading."))
+        #expect(!saved.body.contains("unsafe"))
+        #expect(saved.missingMedia == 1)
+        #expect(!saved.body.contains("src=\"https:"))
     }
 
     // A host WebKit process is required. These tests use only synthetic HTML and
