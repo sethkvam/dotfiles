@@ -58,6 +58,60 @@ assert_contains "protected branch 'main'" "$test_root/command.out"
 command git -C "$fixture_repo" diff --cached --quiet || fail_test "protected branch staged changes"
 pass "rejects main before staging"
 
+assert_fails "master exception on main" zsh "$ship_script" --repo "$fixture_repo" --all --message "Commit the protected change" --push --allow-master
+command git -C "$fixture_repo" diff --cached --quiet || fail_test "master exception staged changes on main"
+pass "master exception does not allow main"
+
+new_fixture master
+command git -C "$fixture_repo" branch --move master
+command git -C "$fixture_repo" push --quiet --set-upstream origin master
+initial_head=$(command git -C "$fixture_repo" rev-parse HEAD)
+print -- "change" >>"$fixture_repo/README.md"
+assert_fails "master without opt-in" zsh "$ship_script" --repo "$fixture_repo" --all --message "Update master explicitly" --push
+assert_contains "protected branch 'master'" "$test_root/command.out"
+assert_fails "master push-only without opt-in" zsh "$ship_script" --repo "$fixture_repo" --push
+assert_contains "protected branch 'master'" "$test_root/command.out"
+command git -C "$fixture_repo" diff --cached --quiet || fail_test "master refusal staged changes"
+[[ "$(command git -C "$fixture_repo" rev-parse HEAD)" == "$initial_head" ]] || fail_test "master refusal committed changes"
+[[ "$(command git --git-dir="$fixture_remote" rev-parse refs/heads/master)" == "$initial_head" ]] || fail_test "master refusal changed remote"
+pass "master commit-and-push and push-only require opt-in"
+
+assert_fails "master opt-in without push" zsh "$ship_script" --repo "$fixture_repo" --all --message "Update master explicitly" --allow-master
+assert_contains "--allow-master requires --push" "$test_root/command.out"
+command git -C "$fixture_repo" diff --cached --quiet || fail_test "missing push staged changes"
+pass "master opt-in requires push before staging"
+
+zsh "$ship_script" --repo "$fixture_repo" --all --message "Update master explicitly" --push --allow-master >"$test_root/master-commit-push.out"
+local_head=$(command git -C "$fixture_repo" rev-parse HEAD)
+[[ "$local_head" != "$initial_head" ]] || fail_test "master change was not committed"
+[[ "$(command git --git-dir="$fixture_remote" rev-parse refs/heads/master)" == "$local_head" ]] || fail_test "master remote HEAD mismatch"
+[[ -z "$(command git -C "$fixture_repo" status --porcelain)" ]] || fail_test "master commit left changes"
+assert_contains "remote-head=$local_head (verified)" "$test_root/master-commit-push.out"
+pass "explicit master commit-and-push verifies remote parity"
+
+print -- "another change" >>"$fixture_repo/README.md"
+command git -C "$fixture_repo" commit --quiet --all --message "Update master again"
+local_head=$(command git -C "$fixture_repo" rev-parse HEAD)
+zsh "$ship_script" --repo "$fixture_repo" --push --allow-master >"$test_root/master-push-only.out"
+[[ "$(command git -C "$fixture_repo" rev-parse HEAD)" == "$local_head" ]] || fail_test "master push-only created a commit"
+[[ "$(command git --git-dir="$fixture_remote" rev-parse refs/heads/master)" == "$local_head" ]] || fail_test "master push-only remote HEAD mismatch"
+assert_contains "remote-head=$local_head (verified)" "$test_root/master-push-only.out"
+pass "explicit master push-only publishes existing commits"
+
+command git -C "$fixture_repo" switch --quiet --detach
+assert_fails "master opt-in with detached HEAD" zsh "$ship_script" --repo "$fixture_repo" --push --allow-master
+assert_contains "detached HEAD" "$test_root/command.out"
+pass "master opt-in preserves detached HEAD guard"
+
+command git -C "$fixture_repo" switch --quiet master
+print -- "secret" >"$fixture_repo/.env"
+assert_fails "master opt-in with sensitive path" zsh "$ship_script" --repo "$fixture_repo" --all --message "Add the unsafe file" --push --allow-master
+assert_contains "refusing sensitive staged path(s)" "$test_root/command.out"
+command git -C "$fixture_repo" diff --cached --quiet || fail_test "master sensitive refusal left changes staged"
+[[ "$(command git -C "$fixture_repo" rev-parse HEAD)" == "$local_head" ]] || fail_test "master sensitive refusal created a commit"
+[[ "$(command git --git-dir="$fixture_remote" rev-parse refs/heads/master)" == "$local_head" ]] || fail_test "master sensitive refusal changed remote"
+pass "master opt-in preserves sensitive path guard"
+
 new_fixture invalid-message
 command git -C "$fixture_repo" switch --quiet --create feat/invalid-message
 print -- "change" >>"$fixture_repo/README.md"

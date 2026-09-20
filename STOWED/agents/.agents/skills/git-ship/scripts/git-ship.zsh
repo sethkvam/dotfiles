@@ -8,6 +8,7 @@ remote="origin"
 mode=""
 message=""
 push_requested=false
+allow_master=false
 staged_by_script=false
 typeset -a selected_paths
 selected_paths=()
@@ -27,8 +28,8 @@ trap cleanup_message_file EXIT
 usage() {
   cat <<'EOF'
 Usage:
-  git-ship.zsh [--repo PATH] (--all|--tracked|--staged|--path PATH...) --message MESSAGE [--push]
-  git-ship.zsh [--repo PATH] --push [--remote NAME]
+  git-ship.zsh [--repo PATH] (--all|--tracked|--staged|--path PATH...) --message MESSAGE [--push [--allow-master]]
+  git-ship.zsh [--repo PATH] --push [--remote NAME] [--allow-master]
 
 Options:
   --repo PATH       Repository or directory inside it (default: current directory)
@@ -37,7 +38,8 @@ Options:
   --staged          Commit only the existing staged index
   --path PATH       Stage one exact path; repeat for more paths
   --message MESSAGE Exact commit message; required when using a staging mode
-  --push            Push the current feature branch without force
+  --push            Push the current branch without force
+  --allow-master    Allow an explicitly requested push to master; requires --push
   --remote NAME     Push remote (default: origin)
   -h, --help        Show this help
 EOF
@@ -134,6 +136,10 @@ while (( $# > 0 )); do
       push_requested=true
       shift
       ;;
+    --allow-master)
+      allow_master=true
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -156,8 +162,15 @@ cd "$root"
 command git rev-parse --verify HEAD >/dev/null 2>&1 || fail "the repository has no commits yet"
 
 branch=$(command git symbolic-ref --quiet --short HEAD 2>/dev/null) || fail "detached HEAD is not shippable"
+if $allow_master; then
+  $push_requested || fail "--allow-master requires --push"
+  [[ "$branch" == master ]] || fail "--allow-master requires the current branch to be master"
+fi
 case "$branch" in
-  main|master) fail "protected branch '$branch' is not shippable" ;;
+  main) fail "protected branch '$branch' is not shippable" ;;
+  master)
+    $allow_master || fail "protected branch 'master' requires an explicit push request with --push --allow-master"
+    ;;
 esac
 
 for marker in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD; do
