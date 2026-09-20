@@ -21,9 +21,9 @@ again. No phone number is recorded in this guide.
 
 ## Organize with categories
 
-1. Choose **⋯ → Manage categories → New category**. Enter a name; color is optional.
+1. On Mac, choose **Manage categories** in the sidebar below Unread and History, then **New category**. On iPhone, use **⋯ → Manage categories**. Enter a name; color is optional.
 2. Open a saved link and choose **Categories**. Select one or more categories.
-3. Use the category filter above the list. **Uncategorized** finds unassigned links.
+3. On Mac, choose a row in the sidebar’s **Categories** section. On iPhone, use the category filter above the list. **Uncategorized** finds unassigned links; **All links** clears the category filter.
 4. Switch between **Unread** and **History** with the same category filter.
 
 Use Manage categories to rename or delete. Deleting keeps every saved link.

@@ -78,6 +78,18 @@ struct LibraryRootView: View {
                     .accessibilityIdentifier("nav-unread")
                 Label("History", systemImage: "clock.arrow.circlepath").tag(LibraryTab.history)
                     .accessibilityIdentifier("nav-history")
+                Section("Categories") {
+                    categorySidebarRow("All links", systemImage: "square.stack", filter: .all)
+                    categorySidebarRow("Uncategorized", systemImage: "tag.slash", filter: .uncategorized)
+                    ForEach(model.categories) { category in
+                        categorySidebarRow(category.name, systemImage: "tag", filter: .category(category.id))
+                    }
+                    Button { showingCategoryManager = true } label: {
+                        Label("Manage categories", systemImage: "slider.horizontal.3")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("sidebar-manage-categories")
+                }
             }
             .navigationTitle("Library")
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 230)
@@ -112,6 +124,22 @@ struct LibraryRootView: View {
         }
     }
 
+    private func categorySidebarRow(_ title: String, systemImage: String, filter: CategoryFilter) -> some View {
+        Button { categoryFilter = filter } label: {
+            HStack {
+                Label(title, systemImage: systemImage)
+                Spacer(minLength: 4)
+                if categoryFilter == filter {
+                    Image(systemName: "checkmark").foregroundStyle(Color("ReadingAccent"))
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(categoryFilter == filter ? .isSelected : [])
+        .accessibilityIdentifier("sidebar-category-\(title)")
+    }
+
     #endif
     private var phoneLayout: some View {
 #if os(iOS)
@@ -143,8 +171,10 @@ struct LibraryRootView: View {
 
     private var itemList: some View {
         VStack(alignment: .leading, spacing: 0) {
+#if os(iOS)
             CategoryFilterPicker(selection: $categoryFilter, categories: model.categories)
                 .padding(.horizontal, 12).padding(.vertical, 6)
+#endif
             Group {
                 if filteredItems.isEmpty {
                     let categoryIsFiltered = categoryFilter != .all
