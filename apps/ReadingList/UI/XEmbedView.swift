@@ -9,6 +9,7 @@ import UIKit
 /// Official remote embed; never shares a WebView or data store with saved articles.
 struct XEmbedView: View {
     let urlString: String
+    let reloadToken: UUID
     @State private var status = "loading"
     @State private var retry = UUID()
     @State private var height: CGFloat = 520
@@ -18,13 +19,14 @@ struct XEmbedView: View {
             if status == "failed" {
                 Text("X could not display this post. It may be unavailable, restricted, or offline. Open the original to continue.")
                     .foregroundStyle(.secondary).accessibilityIdentifier("embed-failure")
-                Button("Retry live embed") { status = "loading"; retry = UUID() }
+                Button("Reload live post") { status = "loading"; retry = UUID() }
             }
             XEmbedRepresentable(url: urlString, status: $status, height: $height)
                 .id(retry)
                 .frame(height: status == "failed" ? 0 : min(4000, max(220, height)))
                 .opacity(status == "failed" ? 0 : 1)
         }
+        .onChange(of: reloadToken) { _, _ in status = "loading"; retry = UUID() }
     }
 }
 

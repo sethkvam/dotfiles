@@ -11,10 +11,10 @@ struct ReaderContentPane: View {
     @Bindable var model: LibraryModel
     let item: LibraryItem
     let close: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var articleHeight: CGFloat = 520
+    @State private var liveReload = UUID()
 
     private var reply: ContentReply? { model.contentURL == item.url ? model.content : nil }
     private var snapshot: ContentSnapshot? { reply?.snapshot }
@@ -30,8 +30,9 @@ struct ReaderContentPane: View {
                         Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    ItemNotesSection(model: model, item: item)
                     contentSurface
+                    ItemNotesSection(model: model, item: item)
+                    readerDetails
                 }
                 .padding(.horizontal, 28)
                 .padding(.vertical, 24)
@@ -53,56 +54,42 @@ struct ReaderContentPane: View {
         .navigationTitle("Reader")
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Menu {
+                    if snapshot?.kind == .tweet {
+                        Button("Reload live post", systemImage: "arrow.clockwise") { liveReload = UUID() }
+                            .accessibilityIdentifier("live-reload-button")
+                    } else {
+                        Button("Refresh saved copy", systemImage: "arrow.clockwise") {
+                            Task { await model.loadContent(for: item, refresh: true, expectedGeneration: generation) }
+                        }
+                        .disabled(!model.canMutate || model.isBusy || status == .loading)
+                        .accessibilityIdentifier("content-refresh-button")
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel("Reader actions")
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Close") { close() }
+                    .accessibilityLabel("Close reader")
+            }
+        }
         #endif
         .task(id: item.url + "\u{0}" + String(generation)) {
             await model.loadContent(for: item, expectedGeneration: generation)
         }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: status)
     }
 
     private var readerHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(snapshot?.title.flatMap { $0.isEmpty ? nil : $0 } ?? (snapshot?.kind == .tweet && item.title == nil ? "Post on X" : item.displayTitle))
-                        .font(.largeTitle.weight(.bold))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    Text(snapshot?.byline.flatMap { $0.isEmpty ? nil : $0 } ?? item.domain)
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 8)
-                #if os(iOS)
-                Button(action: close) {
-                    Image(systemName: "xmark.circle.fill").font(.title2)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close reader")
-                #endif
-            }
-            HStack(spacing: 12) {
-                Label(item.domain, systemImage: "globe")
-                Text(item.latestDate.formatted(date: .abbreviated, time: .shortened))
-            }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            Text(item.url)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            Text(snapshot?.title.flatMap { $0.isEmpty ? nil : $0 } ?? (snapshot?.kind == .tweet && item.title == nil ? "Post on X" : item.displayTitle))
+                .font(.title.weight(.bold))
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-                .lineLimit(2)
-            if let publishedDate = snapshot?.publishedDate, !publishedDate.isEmpty {
-                Label("Published \(publishedDate)", systemImage: "calendar")
-                    .font(.footnote).foregroundStyle(.secondary)
-            }
-            if let fetchedAt = snapshot?.fetchedAt, snapshot?.kind == .article {
-                Text("Saved copy fetched \(fetchedAt.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if let message = reply?.fetch?.message, !message.isEmpty {
-                Text(message).font(.footnote).foregroundStyle(.secondary)
-            }
+            Text(snapshot?.byline.flatMap { $0.isEmpty ? nil : $0 } ?? item.domain)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             Button { model.open(item) } label: {
                 Label("Open original", systemImage: "safari")
             }
@@ -110,7 +97,26 @@ struct ReaderContentPane: View {
             .tint(Color("ReadingAccent"))
             .accessibilityIdentifier("open-original-button")
             .keyboardShortcut("o", modifiers: .command)
-            CategoryAssignmentMenu(model: model, item: item)
+        }
+    }
+
+    private var readerDetails: some View {
+        DisclosureGroup("Details") {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(item.latestDate.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
+                Text(item.url).textSelection(.enabled)
+                if let publishedDate = snapshot?.publishedDate, !publishedDate.isEmpty {
+                    Text("Published \(publishedDate)")
+                }
+                if let fetchedAt = snapshot?.fetchedAt, snapshot?.kind == .article {
+                    Text("Saved copy fetched \(fetchedAt.formatted(date: .abbreviated, time: .shortened))")
+                }
+                if let message = reply?.fetch?.message, !message.isEmpty { Text(message) }
+                CategoryAssignmentMenu(model: model, item: item)
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .padding(.top, 8)
         }
     }
 
@@ -124,7 +130,7 @@ struct ReaderContentPane: View {
                     Label("Live embed · loaded from X", systemImage: "dot.radiowaves.left.and.right")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(Color("ReadingAccent"))
-                    XEmbedView(urlString: snapshot.url)
+                    XEmbedView(urlString: snapshot.url, reloadToken: liveReload)
                         .frame(minHeight: 220)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                         .accessibilityIdentifier("x-live-embed")
@@ -135,7 +141,10 @@ struct ReaderContentPane: View {
                 } else if status == .loading {
                     statusBanner("Refreshing saved copy…", systemImage: "arrow.clockwise", color: .secondary)
                 }
-                ArticleWebView(html: snapshot.body, baseURL: URL(string: snapshot.url), height: $articleHeight)
+                ArticleWebView(
+                    html: ReaderHTML.bodyWithoutDuplicateHeading(snapshot.body, title: snapshot.title ?? item.displayTitle),
+                    baseURL: URL(string: snapshot.url), height: $articleHeight
+                )
                     .id(dynamicTypeSize)
                     .frame(height: max(260, articleHeight))
                     .clipShape(RoundedRectangle(cornerRadius: 14))
@@ -197,25 +206,14 @@ struct ReaderDecisionControls: View {
     let generation: UInt64
     let close: () -> Void
 
-    private var refreshDisabled: Bool {
-        return !model.canMutate || model.isBusy
-            || (model.contentURL == item.url && model.content?.fetch?.status == .loading)
-    }
-
     var body: some View {
         Group {
 #if os(macOS)
             HStack(spacing: 10) { decisionButtons; Spacer(minLength: 0); refreshButton }
 #else
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { decisionButtons; Spacer(minLength: 0); refreshButton }
-                VStack(spacing: 8) {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 10) { decisionButtons }
-                        VStack(spacing: 8) { decisionButtons }
-                    }
-                    refreshButton
-                }
+                HStack(spacing: 10) { decisionButtons }
+                VStack(spacing: 8) { decisionButtons }
             }
 #endif
         }
@@ -241,7 +239,9 @@ struct ReaderDecisionControls: View {
     @ViewBuilder private var refreshButton: some View {
         if !item.isText { Button { Task { await model.loadContent(for: item, refresh: true, expectedGeneration: generation) } } label: {
             Label("Refresh", systemImage: "arrow.clockwise").fixedSize()
-        }.accessibilityIdentifier("content-refresh-button").disabled(refreshDisabled) }
+        }.accessibilityIdentifier("content-refresh-button")
+            .disabled(!model.canMutate || model.isBusy ||
+                      (model.contentURL == item.url && model.content?.fetch?.status == .loading)) }
     }
 
     private func decide(_ state: ReadingState) {
@@ -307,6 +307,19 @@ private struct ArticleWebViewRepresentable: NSViewRepresentable {
 #endif
 
 private enum ReaderHTML {
+    /// Only remove a plain, leading heading that exactly repeats the reader title.
+    /// Nested markup or any intervening content remains untouched.
+    static func bodyWithoutDuplicateHeading(_ body: String, title: String) -> String {
+        guard let pattern = try? NSRegularExpression(pattern: #"^\s*<h([12])(?:\s[^>]*)?>([^<>]*)</h\1>\s*"#, options: .caseInsensitive),
+              let match = pattern.firstMatch(in: body, range: NSRange(body.startIndex..., in: body)),
+              let headingRange = Range(match.range(at: 2), in: body),
+              body[headingRange].trimmingCharacters(in: .whitespacesAndNewlines) == title.trimmingCharacters(in: .whitespacesAndNewlines),
+              let fullRange = Range(match.range, in: body) else { return body }
+        var result = body
+        result.removeSubrange(fullRange)
+        return result
+    }
+
     static func document(_ body: String) -> String {
         """
         <!doctype html><html><head>

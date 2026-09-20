@@ -9,14 +9,7 @@ struct TextContentPane: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    HStack {
-                        Label("Text", systemImage: "text.bubble").font(.headline).foregroundStyle(.secondary)
-                        Spacer()
-#if os(iOS)
-                        Button(action: close) { Image(systemName: "xmark.circle.fill").font(.title2) }
-                            .buttonStyle(.plain).accessibilityLabel("Close text")
-#endif
-                    }
+                    Label("Text", systemImage: "text.bubble").font(.headline).foregroundStyle(.secondary)
                     Text(verbatim: item.textBody ?? "")
                         .font(.title2).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
@@ -33,6 +26,15 @@ struct TextContentPane: View {
             ReaderDecisionControls(model: model, item: item, generation: model.accountGeneration, close: close)
                 .padding(12).background(.regularMaterial)
         }
+        .navigationTitle("Text")
+#if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Close") { close() }.accessibilityLabel("Close text")
+            }
+        }
+#endif
         .onAppear { model.clearContent() }
     }
 }

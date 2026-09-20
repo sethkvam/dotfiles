@@ -12,8 +12,10 @@ struct LibraryRootView: View {
     @State private var creatingText: Bool?
     @State private var showingCategoryManager = false
     @State private var categoryFilter: CategoryFilter = .all
-    @Environment(\.colorScheme) private var colorScheme
     @State private var showingImportConfirmation = false
+#if os(iOS)
+    @State private var showingStatusDetails = false
+#endif
 
     init(model: LibraryModel) { _model = Bindable(model) }
 
@@ -91,7 +93,9 @@ struct LibraryRootView: View {
         .onChange(of: model.categories.map(\.id)) { _, ids in
             if case .category(let id) = categoryFilter, !ids.contains(id) { categoryFilter = .all }
         }
+#if os(macOS)
         .safeAreaInset(edge: .bottom) { undoBar }
+#endif
     }
 
     #if os(macOS)
@@ -131,7 +135,7 @@ struct LibraryRootView: View {
                 .frame(minWidth: 320)
                 .navigationSplitViewColumnWidth(min: 320, ideal: 370, max: 480)
                 .navigationTitle(tab.title)
-                .searchable(text: $query, placement: .sidebar, prompt: "Search links and texts")
+                .searchable(text: $query, placement: .sidebar, prompt: tab.searchPrompt)
         } detail: {
             if let item = selectedItem {
                 detail(item)
@@ -183,12 +187,13 @@ struct LibraryRootView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 phoneStatus
+                phoneDestinations
+                undoBar
                 itemList
             }
                 .navigationTitle("Library")
-                .searchable(text: $query, prompt: "Search links and texts")
+                .searchable(text: $query, prompt: tab.searchPrompt)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) { tabPicker }
                     ToolbarItem(placement: .topBarTrailing) { createButton }
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
@@ -200,7 +205,10 @@ struct LibraryRootView: View {
                             .accessibilityLabel("Library actions")
                     }
                 }
-                .sheet(item: selectedBinding) { item in detail(item).presentationDetents([.large]) }
+                .sheet(item: selectedBinding) { item in
+                    NavigationStack { detail(item) }
+                        .presentationDetents([.large])
+                }
         }
 #else
         EmptyView()
@@ -216,21 +224,13 @@ struct LibraryRootView: View {
             }
 #endif
             Group {
-                if filteredItems.isEmpty && !tab.isUnread {
-                    let categoryIsFiltered = categoryFilter != .all
-                    ContentUnavailableView(categoryIsFiltered ? "No links in this category" : (query.isEmpty ? tab.emptyTitle : "No matching items"), systemImage: categoryIsFiltered ? "tag" : (query.isEmpty ? (tab.isUnread ? "tray" : "clock.arrow.circlepath") : "magnifyingglass"), description: Text(categoryIsFiltered ? "Choose another category or show all links." : (query.isEmpty ? tab.emptyMessage : "Try different words, a URL, or a domain.")))
-                        .accessibilityIdentifier("empty-state")
+                if filteredItems.isEmpty {
+                    emptyState
                 } else {
                     List(selection: $selectedID) {
                         if tab.isUnread {
                             Section(tab.title) {
                                 itemRows(filteredItems)
-                                if filteredItems.isEmpty {
-                                    Text(tab == .unreadLinks
-                                         ? (query.isEmpty ? "No unread links" : "No matching links")
-                                         : (query.isEmpty ? "No unread texts" : "No matching texts"))
-                                        .foregroundStyle(.secondary)
-                                }
                                 if tab == .unreadTexts {
                                     Text(model.isDemo ? "Synthetic texts · saved on this device" : "Texts stay on the device where they were created or imported. Text sync is off.")
                                         .font(.caption).foregroundStyle(.secondary)
@@ -271,15 +271,67 @@ struct LibraryRootView: View {
     private var selectedItem: LibraryItem? { filteredItems.first { $0.id == selectedID } }
     private var selectedBinding: Binding<LibraryItem?> { Binding(get: { selectedItem }, set: { selectedID = $0?.id }) }
     private func select(_ item: LibraryItem) { selectedID = item.id }
-    private var tabPicker: some View { Picker("View", selection: $tab) { ForEach(LibraryTab.allCases) { Text($0.title).tag($0) } }.pickerStyle(.menu).accessibilityIdentifier("tab-picker") }
+#if os(iOS)
+    private var phoneDestinations: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                ForEach(LibraryTab.allCases) { destination in
+                    Button { tab = destination } label: {
+                        Text(destination.shortTitle)
+                            .font(.subheadline.weight(tab == destination ? .semibold : .regular))
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(tab == destination ? Color("ReadingAccent") : .secondary)
+                    .background(tab == destination ? Color("ReadingAccent").opacity(0.12) : .clear,
+                                in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityAddTraits(tab == destination ? .isSelected : [])
+                    .accessibilityIdentifier("nav-phone-\(destination.rawValue)")
+                }
+            }
+            Picker("View", selection: $tab) {
+                ForEach(LibraryTab.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("tab-picker")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 5)
+    }
+#endif
     private var phoneStatus: some View {
 #if os(iOS)
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) { Image(systemName: "arrow.triangle.2.circlepath"); Text(model.syncStatus).fontWeight(.medium) }
-            Text(model.collectionStatus).font(.caption).foregroundStyle(.secondary)
-            if model.isDemo { Text("Demo data · no personal Messages or cloud access").font(.caption2).foregroundStyle(.secondary) }
-            if let error = model.errorMessage { Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("error-status") }
-        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 18).padding(.vertical, 10).background(.thinMaterial)
+        VStack(alignment: .leading, spacing: 6) {
+            Button { showingStatusDetails.toggle() } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: model.errorMessage == nil ? "checkmark.circle" : "exclamationmark.triangle")
+                    Text(model.syncStatus).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Image(systemName: showingStatusDetails ? "chevron.up" : "chevron.down").font(.caption)
+                }
+                .font(.caption)
+                .foregroundStyle(model.errorMessage == nil ? Color.secondary : Color.red)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("status-details-toggle")
+            if showingStatusDetails {
+                Text(model.collectionStatus).font(.caption).foregroundStyle(.secondary)
+                if model.isDemo { Text("Demo data · no personal Messages or cloud access").font(.caption2).foregroundStyle(.secondary) }
+            }
+            if let error = model.errorMessage {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("error-status")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 18).padding(.vertical, 8)
+        .background(.thinMaterial)
 #else
         EmptyView()
 #endif
@@ -303,7 +355,56 @@ struct LibraryRootView: View {
     }
     private var undoBar: some View {
         let generation = model.accountGeneration
-        return Group { if model.undoEventID != nil { HStack { Text(model.undoMessage ?? "Action completed").font(.subheadline); Spacer(); Button("Undo") { Task { await model.undo(expectedGeneration: generation) } }.buttonStyle(.bordered).accessibilityIdentifier("undo-button"); Button { model.clearUndo() } label: { Image(systemName: "xmark") }.buttonStyle(.plain).accessibilityLabel("Dismiss undo") }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).clipShape(RoundedRectangle(cornerRadius: 14)).padding(.horizontal, 12).shadow(radius: 6, y: 2) } }
+        return Group {
+            if model.undoEventID != nil {
+                HStack(spacing: 10) {
+                    Text(model.undoMessage ?? "Action completed")
+                        .font(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Undo") { Task { await model.undo(expectedGeneration: generation) } }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("undo-button")
+                    Button { model.clearUndo() } label: {
+                        Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Dismiss undo")
+                }
+                .padding(.leading, 16)
+                .padding(.trailing, 4)
+                .padding(.vertical, 4)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 14) {
+            let hasQuery = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let hasCategory = categoryFilter != .all && tab != .unreadTexts
+            ContentUnavailableView(
+                hasQuery ? "No matches" : (hasCategory ? "No links in this category" : tab.emptyTitle),
+                systemImage: hasQuery ? "magnifyingglass" : (hasCategory ? "tag" : tab.emptySymbol),
+                description: Text(hasQuery ? "Try a different title, URL, or domain." :
+                    (hasCategory ? "This category has no items in the current view." : tab.emptyMessage))
+            )
+            if hasQuery {
+                Button("Clear search") { query = "" }.accessibilityIdentifier("clear-search-button")
+            } else if hasCategory {
+                Button("Show all") { categoryFilter = .all }.accessibilityIdentifier("show-all-button")
+            } else if tab.isUnread {
+                Button(tab == .unreadTexts ? "New text" : "New link") {
+                    creatingText = tab == .unreadTexts
+                }
+                .disabled(!model.canMutate || model.isBusy)
+                .accessibilityIdentifier("empty-create-button")
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .accessibilityIdentifier("empty-state")
     }
     @ViewBuilder private var setupSheet: some View {
 #if os(macOS)
@@ -321,13 +422,19 @@ struct LibraryRootView: View {
         }
 #endif
     }
-    private func statusCard(title: String, message: String, color: Color) -> some View { Label { VStack(alignment: .leading) { Text(title).fontWeight(.semibold); Text(message).font(.footnote) } } icon: { Image(systemName: "exclamationmark.triangle.fill") }.foregroundStyle(color).padding().frame(maxWidth: .infinity, alignment: .leading).background(color.opacity(0.1), in: RoundedRectangle(cornerRadius: 12)) }
 }
 
 private enum LibraryTab: String, CaseIterable, Identifiable {
     case unreadLinks, unreadTexts, history
     var id: String { rawValue }
     var isUnread: Bool { self != .history }
+    var shortTitle: String {
+        switch self { case .unreadLinks: "Links"; case .unreadTexts: "Texts"; case .history: "History" }
+    }
+    var searchPrompt: LocalizedStringResource {
+        switch self { case .unreadLinks: "Search unread links"; case .unreadTexts: "Search unread texts"; case .history: "Search history" }
+    }
+    var emptySymbol: String { self == .history ? "clock.arrow.circlepath" : (self == .unreadTexts ? "text.bubble" : "tray") }
     var title: String {
         switch self {
         case .unreadLinks: "Unread Links"
@@ -337,14 +444,47 @@ private enum LibraryTab: String, CaseIterable, Identifiable {
     }
     var emptyTitle: String { isUnread ? "All caught up" : "No history yet" }
     var emptyMessage: String {
-        isUnread ? "New items from your selected conversation will appear here."
-            : "Read and dismissed items stay here so they can be found again."
+        switch self {
+        case .unreadLinks: "Links from your selected conversation or added here will appear here."
+        case .unreadTexts: "Create a text here or collect one on Mac. Texts stay on this device."
+        case .history: "Read and dismissed items stay here so they can be found again."
+        }
     }
 }
 
 private struct LibraryRow: View {
     let item: LibraryItem; let tab: LibraryTab; let isSelected: Bool; let action: () -> Void
-    var body: some View { Button(action: action) { HStack(spacing: 14) { Image(systemName: tab.isUnread ? (item.isText ? "text.bubble" : "book.closed") : (item.state == .read ? "checkmark.circle" : "minus.circle")).font(.title3).foregroundStyle(tab.isUnread ? Color("ReadingAccent") : Color.secondary).frame(width: 28); VStack(alignment: .leading, spacing: 4) { Text(item.displayTitle).font(.headline).lineLimit(2); Text("\(item.domain) · \(item.latestDate.formatted(date: .abbreviated, time: .shortened))").font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }; Spacer(); Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary) }.contentShape(Rectangle()).padding(.vertical, 9).frame(minHeight: 64) }.buttonStyle(RowPressStyle(selected: isSelected)).accessibilityLabel("\(item.displayTitle), \(item.domain)") }
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: tab.isUnread ? (item.isText ? "text.bubble" : "book.closed") :
+                        (item.state == .read ? "checkmark.circle" : "minus.circle"))
+                    .font(.body)
+                    .foregroundStyle(tab.isUnread ? Color("ReadingAccent") : Color.secondary)
+                    .frame(width: 24)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(item.displayTitle).font(.body.weight(.medium)).lineLimit(2)
+                    HStack(spacing: 5) {
+                        Text(item.domain).lineLimit(1)
+                        Text("·")
+                        Text(item.latestDate.formatted(.relative(presentation: .named, unitsStyle: .abbreviated)))
+                            .lineLimit(1)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+#if os(iOS)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+#endif
+            }
+            .contentShape(Rectangle())
+            .padding(.vertical, 9)
+            .frame(minHeight: 64)
+        }
+        .buttonStyle(RowPressStyle(selected: isSelected))
+        .accessibilityLabel("\(item.displayTitle), \(item.domain)")
+    }
 }
 
 private struct RowPressStyle: ButtonStyle {

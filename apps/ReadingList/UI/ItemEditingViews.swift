@@ -6,26 +6,31 @@ struct ItemNotesSection: View {
     let item: LibraryItem
     @State private var notes: String?
     @State private var showingEditor = false
+    @State private var notesExpanded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("Notes").font(.headline)
-                Spacer()
+        DisclosureGroup(isExpanded: $notesExpanded) {
+            VStack(alignment: .leading, spacing: 10) {
+                if let notes, !notes.isEmpty {
+                    Text(verbatim: notes).textSelection(.enabled)
+                        .accessibilityIdentifier("notes-preview")
+                } else if notes == nil && !model.canMutate {
+                    Text("Notes are unavailable until this account reconnects.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
                 if notes != nil {
                     Button(notes?.isEmpty == true ? "Add notes" : "Edit notes") { showingEditor = true }
                         .accessibilityIdentifier("edit-notes")
                         .disabled(!model.canMutate)
-                } else {
+                } else if model.canMutate {
                     Button("Load notes") { Task { await load() } }
-                        .disabled(!model.canMutate)
                 }
+                Text("Notes stay on this device.").font(.caption).foregroundStyle(.secondary)
             }
-            if let notes, !notes.isEmpty {
-                Text(verbatim: notes).textSelection(.enabled).lineLimit(6)
-                    .accessibilityIdentifier("notes-preview")
-            }
-            Text("Notes stay on this device.").font(.caption).foregroundStyle(.secondary)
+            .padding(.top, 8)
+        } label: {
+            Text(notes?.isEmpty == false ? "Notes · Saved" : "Notes")
+                .font(.headline)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: item.id + String(model.accountGeneration)) { notes = nil; await load() }

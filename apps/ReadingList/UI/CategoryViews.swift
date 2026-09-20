@@ -150,7 +150,11 @@ private struct CategoryEditorView: View {
                     Picker("Color", selection: Binding(get: { color ?? "none" }, set: { color = $0 == "none" ? nil : $0 })) {
                         Text("None").tag("none")
                         ForEach(Category.colors, id: \.self) { value in
-                            Label(value.capitalized, systemImage: "circle.fill").tag(value)
+                            HStack(spacing: 8) {
+                                CategorySwatch(color: value)
+                                Text(value.capitalized)
+                            }
+                            .tag(value)
                         }
                     }
                     .accessibilityIdentifier("category-color-picker")
@@ -185,6 +189,7 @@ private struct CategoryEditorView: View {
 struct CategoryAssignmentMenu: View {
     @Bindable var model: LibraryModel
     let item: LibraryItem
+    @State private var showingCategoryEditor = false
 
     private var assignedIDs: Set<String> {
         Set(model.assignments.filter { $0.url == item.url }.map(\.categoryID))
@@ -216,6 +221,8 @@ struct CategoryAssignmentMenu: View {
                 }
             }
             Divider()
+            Button("New category", systemImage: "plus") { showingCategoryEditor = true }
+                .accessibilityIdentifier("assignment-new-category")
             Text("Links can have multiple categories")
                 .font(.caption)
         } label: {
@@ -225,6 +232,9 @@ struct CategoryAssignmentMenu: View {
         .accessibilityIdentifier("category-assignment-menu")
         .accessibilityValue(assignedNames.isEmpty ? "None assigned" : assignedNames.joined(separator: ", "))
         .disabled(model.isBusy || !model.canMutate)
+        .sheet(isPresented: $showingCategoryEditor) {
+            CategoryEditorView(model: model, category: nil, editingGeneration: model.accountGeneration)
+        }
     }
 }
 
