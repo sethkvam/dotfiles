@@ -167,6 +167,28 @@ struct CategoryTests {
         #expect(try store.snapshot() == before)
     }
 
+    @Test(arguments: [ReadingState.unread, .read])
+    func nestedAssignmentAndInverseSurviveReopenWithoutChangingReadingState(state: ReadingState) throws {
+        let fixture = try CategoryFixture(); defer { fixture.remove() }
+        let store = try fixture.store()
+        try store.merge([categoryOccurrence()], enqueue: true)
+        _ = try store.decide(url: categoryURL, occurrenceID: "occurrence", state: state)
+        _ = try store.setCategory(id: "parent", name: "Parent")
+        _ = try store.setCategory(id: "child", name: "Child", parentID: "parent")
+        _ = try store.setCategory(id: "existing", name: "Existing")
+        _ = try store.assignCategory(url: categoryURL, categoryID: "existing", assigned: true)
+        let before = try store.snapshot()
+        _ = try store.assignCategory(url: categoryURL, categoryID: "child", assigned: true)
+        let reopened = try fixture.store().snapshot()
+        #expect(Set(CategoryProjection.assignments(events: reopened.events).map(\.categoryID)) == ["existing", "child"])
+        #expect(LibraryProjection.items(events: reopened.events).first?.state == state)
+        // The UI undo uses the same inverse assignment, preserving all other categories.
+        _ = try store.assignCategory(url: categoryURL, categoryID: "child", assigned: false)
+        let undone = try fixture.store().snapshot()
+        #expect(CategoryProjection.assignments(events: undone.events) == CategoryProjection.assignments(events: before.events))
+        #expect(LibraryProjection.items(events: undone.events) == LibraryProjection.items(events: before.events))
+    }
+
     @Test func assignmentsFollowExactURLAcrossDecisionsUndoAndResends() throws {
         let fixture = try CategoryFixture(); defer { fixture.remove() }; let store = try fixture.store()
         try store.merge([categoryOccurrence(), categoryOccurrence("other", url: categoryOtherURL)], enqueue: true)

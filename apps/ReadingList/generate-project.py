@@ -59,7 +59,7 @@ embed=add('collectorembed','PBXCopyFilesBuildPhase',buildActionMask=2147483647,d
 agentref=add('agentplist','PBXFileReference',lastKnownFileType='text.plist.xml',path='Config/com.sethkvam.Later.collector.plist',sourceTree='<group>')
 agentfile=add('agentembedfile','PBXBuildFile',fileRef=agentref)
 agentembed=add('agentembed','PBXCopyFilesBuildPhase',buildActionMask=2147483647,dstPath='$(CONTENTS_FOLDER_PATH)/Library/LaunchAgents',dstSubfolderSpec=16,files=[agentfile],name='Embed launch agent',runOnlyForDeploymentPostprocessing=0)
-mac=target('LaterMac',['Core','UI','Mac'],base|macsettings|dict(PRODUCT_BUNDLE_IDENTIFIER='com.sethkvam.Later'),dependencies=[dep],extra=[embed,agentembed])
+mac=target('LaterMac',['Core','UI','Mac'],base|macsettings|dict(PRODUCT_BUNDLE_IDENTIFIER='com.sethkvam.Later',INFOPLIST_FILE='Config/Mac-Info.plist'),dependencies=[dep],extra=[embed,agentembed])
 for path in ['Runtime/ServiceProtocol.swift','Runtime/LibraryModel.swift','Runtime/LocalSocket.swift']:
     objects[ident('LaterMacsources')]['files'].append(add('LaterMac:'+path,'PBXBuildFile',fileRef=refs[path]))
 # LocalSocket server needs the service only in collector. App compiles a conditional client.

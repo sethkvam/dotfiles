@@ -99,6 +99,7 @@ struct LibraryRootView: View {
             creatingText = nil
             showingCategoryManager = false; showingSetup = false; showingImportConfirmation = false; categoryFilter = .all
 #if os(macOS)
+            model.endCategoryDrag()
             showingDownloads = false; showingCollection = false
             selectedID = filteredItems.first?.id
 #else
@@ -133,8 +134,9 @@ struct LibraryRootView: View {
                 Section("Categories") {
                     categorySidebarRow("All items", systemImage: "square.stack", filter: .all)
                     categorySidebarRow("Uncategorized", systemImage: "tag.slash", filter: .uncategorized)
-                    CategorySidebarTree(categories: model.categories, parentID: nil) { category in
-                        categorySidebarRow(category.name, systemImage: "tag", filter: .category(category.id), color: category.color)
+                    CategorySidebarTree(categories: model.categories, parentID: nil) { category, expand in
+                        categorySidebarRow(category.name, systemImage: "tag", filter: .category(category.id), color: category.color, expand: expand)
+                            .modifier(CategoryDropTarget(model: model, category: category))
                     }
                     Button { showingCategoryManager = true } label: {
                         Label("Manage categories", systemImage: "slider.horizontal.3")
@@ -143,6 +145,7 @@ struct LibraryRootView: View {
                     .accessibilityIdentifier("sidebar-manage-categories")
                 }
             }
+            .springLoadingBehavior(.disabled)
             .navigationTitle("Library")
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 270)
         } content: {
@@ -190,8 +193,9 @@ struct LibraryRootView: View {
         }
     }
 
-    private func categorySidebarRow(_ title: String, systemImage: String, filter: CategoryFilter, color: String? = nil) -> some View {
+    private func categorySidebarRow(_ title: String, systemImage: String, filter: CategoryFilter, color: String? = nil, expand: (() -> Void)? = nil) -> some View {
         Button {
+            if model.categoryDragActive && NSEvent.pressedMouseButtons != 0 { expand?(); return }
             if tab == .unreadTexts { tab = .unreadLinks }
             categoryFilter = filter
         } label: {
@@ -210,6 +214,7 @@ struct LibraryRootView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .springLoadingBehavior(expand == nil ? .disabled : .enabled)
         .accessibilityAddTraits(tab != .unreadTexts && categoryFilter == filter ? .isSelected : [])
         .accessibilityIdentifier("sidebar-category-\(title)")
     }
@@ -284,6 +289,23 @@ struct LibraryRootView: View {
         ForEach(items) { item in
             LibraryRow(item: item, tab: tab, isSelected: selectedID == item.id) { select(item) }
                 .tag(item.id)
+#if os(macOS)
+                .onDrag {
+                    guard !item.isText, model.canMutate, !model.isBusy else { return NSItemProvider() }
+                    model.beginCategoryDrag()
+                    let payload = CategoryDragPayload(session: model.dragSessionID, generation: model.accountGeneration, itemID: item.id)
+                    let data = (try? JSONEncoder().encode(payload)) ?? Data()
+                    let provider = NSItemProvider()
+                    provider.registerDataRepresentation(forTypeIdentifier: CategoryDragPayload.type, visibility: .ownProcess) { completion in
+                        completion(data, nil)
+                        return nil
+                    }
+                    return provider
+                } preview: {
+                    Label(item.displayTitle, systemImage: "book.closed")
+                        .lineLimit(1).padding(8).frame(maxWidth: 260)
+                }
+#endif
                 .accessibilityIdentifier("library-row-\(item.id)")
         }
     }
@@ -445,15 +467,17 @@ struct LibraryRootView: View {
     private var undoBar: some View {
         let generation = model.accountGeneration
         return Group {
-            if model.undoEventID != nil {
+            if model.hasUndo {
                 HStack(spacing: 10) {
                     Text(model.undoMessage ?? "Action completed")
                         .font(.subheadline)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
-                    Button("Undo") { Task { await model.undo(expectedGeneration: generation) } }
+                    Button(model.undoTitle) { Task { await model.undo(expectedGeneration: generation) } }
                         .buttonStyle(.bordered)
                         .accessibilityIdentifier("undo-button")
+                        .keyboardShortcut("z", modifiers: .command)
+                        .disabled(model.isBusy || !model.canMutate)
                     Button { model.clearUndo() } label: {
                         Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44)
                     }

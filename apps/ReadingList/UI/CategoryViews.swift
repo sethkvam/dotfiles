@@ -302,7 +302,7 @@ func categoryColor(_ value: String?) -> Color {
 struct CategorySidebarTree<Row: View>: View {
     let categories: [Category]
     let parentID: String?
-    @ViewBuilder let row: (Category) -> Row
+    @ViewBuilder let row: (Category, (() -> Void)?) -> Row
 
     var body: some View {
         ForEach(categories.filter { $0.parentID == parentID }) { category in
@@ -314,16 +314,16 @@ struct CategorySidebarTree<Row: View>: View {
 private struct CategorySidebarBranch<Row: View>: View {
     let categories: [Category]
     let category: Category
-    @ViewBuilder let row: (Category) -> Row
+    @ViewBuilder let row: (Category, (() -> Void)?) -> Row
     @State private var expanded = true
 
     var body: some View {
         if categories.contains(where: { $0.parentID == category.id }) {
             DisclosureGroup(isExpanded: $expanded) {
                 CategorySidebarTree(categories: categories, parentID: category.id, row: row)
-            } label: { row(category) }
+            } label: { row(category, { expanded = true }) }
         } else {
-            row(category)
+            row(category, nil)
         }
     }
 }

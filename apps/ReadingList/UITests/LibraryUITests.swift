@@ -2,6 +2,52 @@ import XCTest
 
 final class LibraryUITests: XCTestCase {
 #if os(macOS)
+    func testDragCategoryAssignmentUndoAndRelaunch() {
+        let app = launch()
+        app.buttons["sidebar-manage-categories"].click()
+        let create = app.buttons["category-create-button"]
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        create.click()
+        app.textFields["category-name-field"].typeText("Parent")
+        app.buttons["category-save-button"].click()
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        create.click()
+        app.textFields["category-name-field"].typeText("Child")
+        app.popUpButtons["category-parent-picker"].click()
+        app.menuItems["Parent"].click()
+        app.buttons["category-save-button"].click()
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        app.buttons["Done"].click()
+        let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-' AND label CONTAINS 'quieter'")).firstMatch
+        let child = app.buttons["sidebar-category-Child"]
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        XCTAssertTrue(child.waitForExistence(timeout: 5))
+        source.click()
+        XCTAssertTrue(app.buttons["mark-read-button"].exists)
+        source.press(forDuration: 0.5, thenDragTo: child)
+        let undo = app.buttons["undo-button"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(undo.label.contains("Category Assignment"))
+        child.click()
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        undo.click()
+        XCTAssertTrue(source.waitForNonExistence(timeout: 5))
+        app.buttons["sidebar-category-Uncategorized"].click()
+        XCTAssertTrue(source.waitForExistence(timeout: 5))
+        source.press(forDuration: 0.5, thenDragTo: child)
+        XCTAssertTrue(source.waitForNonExistence(timeout: 5), "Successful assignment immediately updates Uncategorized")
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(child.waitForExistence(timeout: 8))
+        child.click()
+        XCTAssertTrue(source.waitForExistence(timeout: 5), "Assignment survives relaunch")
+        source.click()
+        XCTAssertTrue(app.buttons["mark-read-button"].exists, "Assignment preserves unread status")
+        source.press(forDuration: 0.5, thenDragTo: child)
+        XCTAssertFalse(app.buttons["undo-button"].exists, "An already assigned destination creates no new undo")
+        capture(app, "Nested category assignment after relaunch")
+    }
+
     func testCompactCategoryDraftSurvivesParentMenu() {
         let app = launch()
         app.buttons["sidebar-manage-categories"].click()

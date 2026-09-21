@@ -22,6 +22,9 @@ import UIKit
     var errorMessage: String?
     var undoEventID: String?
     var undoMessage: String?
+    private var categoryUndo: ServiceRequest?
+    var hasUndo: Bool { undoEventID != nil || categoryUndo != nil }
+    var undoTitle: String { categoryUndo == nil ? "Undo" : "Undo Category Assignment" }
     var isBusy = false
     var collectionActivity: String?
     var isDemo: Bool { options.demo }
@@ -35,6 +38,24 @@ import UIKit
     private var refreshTask: Task<Void, Never>?
     private var refreshing = false
 #if os(macOS)
+    let dragSessionID = UUID().uuidString
+    var categoryDragActive = false
+    private var categoryDragMonitor: Any?
+    func beginCategoryDrag() {
+        endCategoryDrag()
+        categoryDragActive = true
+        // Native drop exit clears target feedback. Escape or the next input clears
+        // source bookkeeping even when the drag ends outside this window.
+        categoryDragMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .keyDown]) { [weak self] event in
+            self?.endCategoryDrag()
+            return event
+        }
+    }
+    func endCategoryDrag() {
+        categoryDragActive = false
+        if let categoryDragMonitor { NSEvent.removeMonitor(categoryDragMonitor) }
+        categoryDragMonitor = nil
+    }
     private var launchedHelper = false
     private var attemptedBackgroundRepair = false
     private let hasSigningTeam = LibraryModel.signingTeamAvailable()
@@ -231,8 +252,27 @@ import UIKit
     func deleteCategory(_ category: Category, expectedGeneration: UInt64) async {
         await mutateCategory(ServiceRequest(command: "deleteCategory", categoryID: category.id), expectedGeneration: expectedGeneration)
     }
-    func assignCategory(_ category: Category, to item: LibraryItem, assigned: Bool, expectedGeneration: UInt64) async {
-        await mutateCategory(ServiceRequest(command: "assignCategory", url: item.url, categoryID: category.id, assigned: assigned), expectedGeneration: expectedGeneration)
+    @discardableResult
+    func assignCategory(_ category: Category, to item: LibraryItem, assigned: Bool, expectedGeneration: UInt64) async -> Bool {
+        guard expectedGeneration == accountGeneration, !isBusy, canMutate, !item.isText,
+              items.contains(where: { $0.id == item.id }),
+              categories.contains(where: { $0.id == category.id }) else { return false }
+        let previous = assignments.contains { $0.url == item.url && $0.categoryID == category.id }
+        guard previous != assigned else { return false }
+        // Publish only the persisted snapshot. A failed write leaves the prior UI state intact.
+        isBusy = true; defer { isBusy = false }
+        do {
+            let reply = try await request(ServiceRequest(command: "assignCategory", url: item.url, categoryID: category.id, assigned: assigned))
+            guard apply(reply, generation: expectedGeneration), expectedGeneration == accountGeneration, canMutate, reply.error == nil else { return false }
+            clearUndo()
+            categoryUndo = ServiceRequest(command: "assignCategory", url: item.url, categoryID: category.id, assigned: previous)
+            undoMessage = assigned ? "Added to \(category.name)" : "Removed from \(category.name)"
+            errorMessage = nil
+            return true
+        } catch {
+            if expectedGeneration == accountGeneration { errorMessage = "Category assignment could not be confirmed. Refresh before retrying." }
+            return false
+        }
     }
     private func mutateCategory(_ command: ServiceRequest, expectedGeneration: UInt64) async {
         guard expectedGeneration == accountGeneration, !isBusy, canMutate else { return }
@@ -307,19 +347,21 @@ import UIKit
         do {
             let reply = try await request(ServiceRequest(command: "decide", url: item.url, occurrenceID: item.occurrenceID, state: state))
             guard apply(reply, generation: generation) else { return }
-            if reply.error == nil { undoEventID = reply.eventID; undoMessage = state == .read ? "Marked read" : state == .dismissed ? "Dismissed" : "Restored to unread"; errorMessage = nil }
+            if reply.error == nil { clearUndo(); undoEventID = reply.eventID; undoMessage = state == .read ? "Marked read" : state == .dismissed ? "Dismissed" : "Restored to unread"; errorMessage = nil }
         } catch { guard generation == accountGeneration else { return }; errorMessage = "The decision could not be confirmed. Refresh before retrying." }
     }
     func undo(expectedGeneration: UInt64) async {
-        guard expectedGeneration == accountGeneration, canMutate, let id = undoEventID else { return }
+        guard expectedGeneration == accountGeneration, canMutate, !isBusy, hasUndo else { return }
+        isBusy = true; defer { isBusy = false }
+        let command = categoryUndo ?? ServiceRequest(command: "undo", eventID: undoEventID)
         let generation = accountGeneration
         do {
-            let reply = try await request(ServiceRequest(command: "undo", eventID: id))
+            let reply = try await request(command)
             guard apply(reply, generation: generation) else { return }
             if reply.error == nil { clearUndo() }
         } catch { guard generation == accountGeneration else { return }; errorMessage = "Undo could not be confirmed. Try again." }
     }
-    func clearUndo() { undoEventID = nil; undoMessage = nil }
+    func clearUndo() { undoEventID = nil; categoryUndo = nil; undoMessage = nil }
     private func perform(_ command: String, conversationID: String? = nil) async {
         guard !isBusy else { return }
         isBusy = true
