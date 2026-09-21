@@ -11,7 +11,8 @@ notes, credentials, settings, and usage records never enter title events.
 Publisher `title` remains separate from `summaryTitle`. Pending work displays the
 publisher title, then domain/URL. Unavailable evidence or unsuccessful generation
 adds “Summary unavailable”; a failed regeneration retains the previous usable
-title. The reader keeps the original publisher heading.
+title. The reader heading also displays the summary or owner title, falling back to the
+original title while pending. Details preserves the original publisher title.
 
 Edit title accepts one trimmed line of at most 180 characters. Explicit wording
 wins over automatic results, including late/offline results with larger clocks.
@@ -71,6 +72,20 @@ repair, with the original model/rates and original public source, no previous
 response content. Network errors, refusals, incomplete responses, and exhausted
 budgets do not trigger model escalation or automatic transport retries. Explicit
 regeneration can retry later; uncertain earlier charges remain reserved.
+
+HTTP provider failures now expose an allowlisted category, status, and recognized
+parameter in Settings. Raw error messages never enter the UI, logs, or ledger:
+they can contain credentials or echoed source text. A provider failure stops the
+Mac queue durably instead of repeating across the library. After correcting API
+access, funding, limits, or connectivity, choose **Retry failed titles**. This
+clears the stop and current-account attempt receipts, retaining all historical
+charges/reservations and owner title events. Successful and edited titles stay
+stable; only eligible pending/unavailable titles run again within the allowance.
+
+A structured HTTP 400/401/403/404/422/429 rejection confirms generation did not
+start and settles that attempt at zero cost. Opaque errors, server failures,
+timeouts, and earlier discarded error responses remain unresolved. No historical
+reservation is released merely because a later request receives a rejection.
 
 ## Mac settings, credential and ledger
 

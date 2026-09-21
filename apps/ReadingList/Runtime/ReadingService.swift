@@ -147,6 +147,17 @@ actor ReadingService {
             var eventID: String?
             var conversations: [ConversationChoice] = []
             switch request.command {
+            case "retrySummaries":
+#if os(macOS)
+                guard summaryJob == nil, let summaryLedger else { throw SummaryError.ledger }
+                // Explicit retries keep the old attempt costs/reservations.
+                // Clearing local receipts never changes owner title events.
+                try store.transaction { state in
+                    state.local = state.local.filter { !$0.key.hasPrefix("summary-attempt:") }
+                }
+                try summaryLedger.clearFailure()
+                summaryStatus = nil
+#endif
             case "editTitle":
                 guard let url = request.url, let text = request.text else { throw LibraryError.invalidEvent }
                 _ = try store.setSummary(url: url, value: SummaryTitle(kind: .edited, text: text), requestID: request.requestID)
@@ -525,6 +536,7 @@ actor ReadingService {
         usage.credentialConfigured = (try? summaryCredential?.read()) != nil
         if let summaryStatus { usage.status = summaryStatus }
         else if !usage.settings.enabled { usage.status = "Summaries paused" }
+        else if let failure = try? summaryLedger?.state().failure { usage.status = failure.message }
         else if !usage.credentialConfigured { usage.status = "Set up an API key to generate summaries" }
         else if usage.remaining == 0 { usage.status = "Summaries paused · monthly budget is reserved or spent" }
         else { usage.status = summaryJob == nil ? "Ready · saved content is checked automatically" : "Generating a summary…" }
@@ -540,8 +552,9 @@ actor ReadingService {
 #if os(macOS)
         guard summaryJob == nil, canMutate, let store, let cache = contentCache, let ledger = summaryLedger else { return }
         do {
-            let settings = try ledger.state().settings
-            guard settings.enabled, let key = try summaryCredential?.read(),
+            let ledgerState = try ledger.state()
+            let settings = ledgerState.settings
+            guard ledgerState.failure == nil, settings.enabled, let key = try summaryCredential?.read(),
                   let rate = SummaryRate.supported.first(where: { $0.model == settings.model }) else { return }
             let state = try store.snapshot()
             let records = try cache.records()
@@ -610,13 +623,16 @@ actor ReadingService {
         for attempt in 0..<2 {
             let result: SummaryProviderReply
             do { result = try await summaryProvider.generate(body: body, key: key, requestID: id, model: rate.model) }
-            catch { result = SummaryProviderReply() }
+            catch { result = SummaryProviderReply(failure: SummaryFailure(kind: .connection)) }
             do {
                 // Refresh the account before accepting any callback, including a format repair.
                 try await prepare()
                 let current = try summaryIsCurrent(snapshot: snapshot, title: title, store: captured, cache: cache, generation: generation)
                 try ledger.finish(id: id, outcome: result.valid && result.title != nil ? .discarded : .failed,
-                                  tokens: result.tokens, responseID: result.responseID, priced: result.priced)
+                                  tokens: result.tokens, responseID: result.responseID, priced: result.priced, failure: result.failure)
+                // Provider failures stop the Mac queue, including across restart.
+                // Never turn an account-wide error into unavailable sources.
+                if let failure = result.failure { summaryStatus = failure.message; return }
                 guard current else {
                     // Allow a new saved revision to be considered, without reusing this attempt.
                     try captured.transaction { $0.local.removeValue(forKey: receipt) }

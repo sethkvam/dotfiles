@@ -95,6 +95,11 @@ struct SummarySettingsView: View {
                     }
                     Text("Model changes apply to future requests. Existing titles and in-flight prices stay fixed. A zero budget pauses generation.")
                         .font(.caption).foregroundStyle(.secondary)
+                    Button("Retry failed titles") { Task { await model.retrySummaryTitles() } }
+                        .disabled(model.isBusy || !model.canMutate || !usage.settings.enabled || !usage.credentialConfigured)
+                        .accessibilityIdentifier("retry-summary-titles-button")
+                    Text("After fixing an API error, retry to resume saved titles. Earlier uncertain charges keep their reservations.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("OpenAI API key") {
                     Text(usage.credentialConfigured ? "Key configured in this Mac's Keychain" : "No API key configured")

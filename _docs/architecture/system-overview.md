@@ -317,7 +317,9 @@ flowchart TD
     %% source[apps_ReadingList_Core_SummaryLedger_swift]: apps/ReadingList/Core/SummaryLedger.swift
     %% source[apps_ReadingList_Core_SummaryCredential_swift]: apps/ReadingList/Core/SummaryCredential.swift
     %% source[apps_ReadingList_Tests_SummaryTests_swift]: apps/ReadingList/Tests/SummaryTests.swift
-    apps_ReadingList_Content_SummaryProvider_swift["Bounded public summary requests"] -->|collector only; live unverified| readingOpenAI["OpenAI Responses API"]
+    apps_ReadingList_Content_SummaryProvider_swift["Bounded public summary requests"] -->|collector only; API billing required| readingOpenAI["OpenAI Responses API"]
+    %% source[apps_ReadingList_UI_XEmbedView_swift]: apps/ReadingList/UI/XEmbedView.swift
+    apps_ReadingList_UI_XEmbedView_swift["Separate live X post view"] -->|on view or live reload| readingPublicX["Official X embed service"]
     apps_ReadingList_Core_SummaryLedger_swift["Versioned API rates and durable reservations"] -->|local transactions| readingSummaryLedger["Mac summary settings and usage SQLite"]
     apps_ReadingList_Core_SummaryCredential_swift["Collector credential storage"] -->|non-synchronizing secret| readingSummaryKeychain["Mac Keychain"]
     readingMac -->|summary requests and accounting| readingSummaryLedger

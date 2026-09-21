@@ -179,6 +179,9 @@ import UIKit
     func removeSummaryKey() async {
         _ = await changeSummaryConfiguration(ServiceRequest(command: "removeSummaryKey"))
     }
+    func retrySummaryTitles() async {
+        _ = await editItem(ServiceRequest(command: "retrySummaries"), expectedGeneration: accountGeneration)
+    }
     private func changeSummaryConfiguration(_ command: ServiceRequest) async -> Bool {
         guard !isBusy else { return false }
         isBusy = true; defer { isBusy = false }

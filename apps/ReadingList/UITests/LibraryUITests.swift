@@ -2,6 +2,37 @@ import XCTest
 
 final class LibraryUITests: XCTestCase {
 #if os(macOS)
+    func testCompactCategoryDraftSurvivesParentMenu() {
+        let app = launch()
+        app.buttons["sidebar-manage-categories"].click()
+        let create = app.buttons["category-create-button"]
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        create.click()
+        let name = app.textFields["category-name-field"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        // Typing without clicking verifies initial focus when replacing manager content.
+        app.typeText("Parent")
+        XCTAssertEqual(name.value as? String, "Parent")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        create.click()
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        app.typeText("Child")
+        let parent = app.popUpButtons["category-parent-picker"]
+        parent.click()
+        app.menuItems["Parent"].click()
+        XCTAssertEqual(name.value as? String, "Child", "Native menu dismissal must preserve the draft")
+        XCTAssertEqual(parent.value as? String, "Parent")
+        app.typeKey(.return, modifierFlags: [])
+        XCTAssertTrue(create.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value == 'Parent › Child' OR label == 'Parent › Child'")).firstMatch.exists)
+        create.click()
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(create.waitForExistence(timeout: 5), "Cancel returns to the manager in the same sheet")
+        capture(app, "Compact category manager after keyboard editing")
+    }
+
     func testCollectionStatusSurvivesHiddenSidebar() {
         let app = launch(["--empty-demo", "--failure-demo"])
         let window = app.windows.firstMatch
@@ -10,7 +41,7 @@ final class LibraryUITests: XCTestCase {
         let toggle = window.buttons["Hide Sidebar"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 8), app.debugDescription)
         toggle.click()
-        let status = window.staticTexts["collection-status"]
+        let status = window.buttons["collection-status-button"]
         XCTAssertTrue(status.waitForExistence(timeout: 5))
         XCTAssertGreaterThan(status.frame.height, 0)
         XCTAssertTrue(window.frame.contains(status.frame), "The status must stay inside the visible window")
@@ -19,15 +50,14 @@ final class LibraryUITests: XCTestCase {
     func testCollectionCommandsShowAnOutcome() {
         let app = launch(["--empty-demo"])
         let window = app.windows.firstMatch
-        let menu = window.menuButtons["ellipsis.circle"]
+        let menu = window.menuButtons["library-actions"]
         XCTAssertTrue(menu.waitForExistence(timeout: 8), app.debugDescription)
-        menu.click()
-        app.menuItems["Collect now"].click()
-        let status = window.staticTexts["collection-status"]
+        window.buttons["collect-now"].click()
+        let status = window.buttons["collection-status-button"]
         XCTAssertTrue(status.waitForExistence(timeout: 5))
-        XCTAssertTrue(status.value as? String == "Synthetic library · collection is off")
+        XCTAssertTrue(status.label.contains("Synthetic library · collection is off"))
         menu.click()
-        app.menuItems["Import previous month"].click()
+        app.menuItems["Import previous month…"].click()
         let confirmation = app.sheets.firstMatch
         XCTAssertTrue(confirmation.buttons["Import"].waitForExistence(timeout: 3))
         confirmation.buttons["Import"].click()
@@ -40,10 +70,10 @@ final class LibraryUITests: XCTestCase {
     }
     func testLargeConversationPickerStaysBoundedAndSelectable() {
         let app = launch()
-        let menu = app.menuButtons["ellipsis.circle"]
+        let menu = app.menuButtons["library-actions"]
         XCTAssertTrue(menu.waitForExistence(timeout: 8), app.debugDescription)
         menu.click()
-        app.menuItems["Set up collection"].click()
+        app.menuItems["Collection setup…"].click()
         app.buttons["load-conversations"].click()
         let last = app.buttons["conversation-synthetic-self"]
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "value == '301 conversations'")).firstMatch.waitForExistence(timeout: 8))
@@ -67,7 +97,7 @@ final class LibraryUITests: XCTestCase {
         let window = surface(app)
         let action = window.buttons["mark-read-button"]
         XCTAssertTrue(action.waitForExistence(timeout: 10))
-        let status = window.staticTexts["collection-status"]
+        let status = window.buttons["collection-status-button"]
         XCTAssertTrue(window.frame.contains(action.frame))
         XCTAssertLessThanOrEqual(action.frame.maxY, status.frame.minY)
         XCTAssertTrue(action.isHittable)
@@ -96,7 +126,7 @@ final class LibraryUITests: XCTestCase {
 #if os(macOS)
         // Choose the library window by its persistent status, not an arbitrary
         // restored, closed, or auxiliary window.
-        return app.windows.containing(.staticText, identifier: "collection-status").firstMatch
+        return app.windows.containing(.button, identifier: "collection-status-button").firstMatch
 #else
         return app
 #endif
@@ -140,6 +170,42 @@ final class LibraryUITests: XCTestCase {
 #endif
     }
 #if os(iOS)
+    /// Explicit live-provider check; ordinary UI runs stay synthetic and offline.
+    func testPublicXDownloadedCopyAndLiveEmbed() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["LATER_PUBLIC_READER_UI"] == "1",
+                          "Requires explicit opt-in to the repository's public X example")
+        let app = launch(["--public-reader-demo"])
+        let row = firstRow(app)
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        let originalID = row.identifier
+        row.tap()
+        let download = app.buttons["download-now-button"]
+        XCTAssertTrue(download.waitForExistence(timeout: 5))
+        download.tap()
+        let saved = app.staticTexts["x-downloaded-copy"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 20), app.debugDescription)
+        let livePost = app.links["Visit this post on X"].firstMatch
+        XCTAssertTrue(livePost.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertGreaterThanOrEqual(app.webViews.count, 2, "Saved content and the official live embed have separate web views")
+        XCTAssertTrue(app.buttons["mark-read-button"].exists)
+        capture(app, "reader-x-saved-and-live")
+        let reload = app.buttons["Reload live post"].firstMatch
+        for _ in 0..<4 {
+            if reload.isHittable { break }
+            app.swipeUp()
+        }
+        XCTAssertTrue(reload.isHittable)
+        reload.tap()
+        XCTAssertTrue(livePost.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(saved.exists)
+        XCTAssertTrue(app.buttons["mark-read-button"].exists)
+        app.swipeUp()
+        capture(app, "reader-x-live-reloaded")
+        app.buttons["Close reader"].tap()
+        XCTAssertTrue(app.buttons[originalID].waitForExistence(timeout: 5), "Downloading and reloading keep the post unread")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-'")).count, 4)
+    }
+
     func testSummaryTitleEditingPreservesSourceAndUnreadDecision() {
         let app = launch()
         let row = firstRow(app)
@@ -164,7 +230,7 @@ final class LibraryUITests: XCTestCase {
         capture(app, "reader-summary-title-editor")
         app.buttons["save-summary-title-button"].tap()
         XCTAssertTrue(app.buttons["edit-title-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(sourceTitle.exists, "Owner wording must not replace the publisher title in the reader")
+        XCTAssertEqual(app.staticTexts["reader-title"].label, ownerTitle, "The reader follows the list title immediately")
         XCTAssertTrue(app.buttons["mark-read-button"].exists)
         app.buttons["regenerate-title-button"].tap()
         let regenerate = app.buttons.matching(NSPredicate(
@@ -181,6 +247,11 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(edited.label.contains(ownerTitle), "Pending regeneration keeps the usable owner title")
         XCTAssertFalse(edited.label.contains("A quieter corner of the internet"), "The owner title replaces the list title")
         capture(app, "reader-summary-edited-list")
+        edited.tap()
+        app.swipeUp()
+        app.buttons["Details"].tap()
+        XCTAssertTrue(sourceTitle.waitForExistence(timeout: 5), "Details preserves the publisher title")
+        app.buttons["Close reader"].tap()
         showUnreadTexts(app)
         firstRow(app).tap()
         XCTAssertTrue(app.staticTexts["text-content"].waitForExistence(timeout: 5))

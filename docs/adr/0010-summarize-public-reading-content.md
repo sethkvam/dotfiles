@@ -133,3 +133,10 @@ Sources: [model and supported reasoning settings](https://developers.openai.com/
 The owner accepted all recommendations. Follow the
 [implementation prompt](../../_docs/later-summary-titles-implementation-prompt.md)
 when starting the implementation task.
+
+## Owner amendment — 2026-09-20
+
+The content-pane heading uses the same generated or edited title as the list.
+Until a summary exists, it keeps the original heading. Preserve the publisher
+title in the reader’s Details section. This changes presentation only; source
+content, title ownership, and reading decisions remain separate.

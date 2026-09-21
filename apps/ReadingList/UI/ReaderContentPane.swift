@@ -14,6 +14,7 @@ struct ReaderContentPane: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var articleHeight: CGFloat = 520
+    @State private var embedReload = UUID()
 
     private var reply: ContentReply? { model.contentURL == item.url ? model.content : nil }
     private var snapshot: ContentSnapshot? { reply?.snapshot }
@@ -31,6 +32,21 @@ struct ReaderContentPane: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     contentSurface
+                    if model.canMutate, XEmbedDocument.postID(item.url) != nil {
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack {
+                                Label("Live post · loaded from X", systemImage: "dot.radiowaves.left.and.right")
+                                    .font(.headline)
+                                Spacer()
+                                Button("Reload live post") { embedReload = UUID() }
+                            }
+                            Text("Requires internet. Your downloaded copy stays available above.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            XEmbedView(urlString: item.url, reloadToken: embedReload)
+                                .id(item.url + "\u{0}" + String(generation))
+                                .accessibilityIdentifier("x-live-embed")
+                        }
+                    }
                     ItemNotesSection(model: model, item: item)
                     readerDetails
                 }
@@ -82,9 +98,14 @@ struct ReaderContentPane: View {
         }
     }
 
+    private var originalTitle: String {
+        snapshot?.title.flatMap { $0.isEmpty ? nil : $0 } ?? (snapshot?.kind == .tweet && item.title == nil ? "Post on X" : item.sourceTitle)
+    }
+
     private var readerHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(snapshot?.title.flatMap { $0.isEmpty ? nil : $0 } ?? (snapshot?.kind == .tweet && item.title == nil ? "Post on X" : item.sourceTitle))
+            Text(item.summaryTitle ?? originalTitle)
+                .accessibilityIdentifier("reader-title")
                 .font(.title.weight(.bold))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -112,6 +133,9 @@ struct ReaderContentPane: View {
     private var readerDetails: some View {
         DisclosureGroup("Details") {
             VStack(alignment: .leading, spacing: 10) {
+                LabeledContent("Source title", value: originalTitle)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("reader-source-title")
                 Label(item.latestDate.formatted(date: .abbreviated, time: .shortened), systemImage: "calendar")
                 Text(item.url).textSelection(.enabled)
                 if let publishedDate = snapshot?.publishedDate, !publishedDate.isEmpty {
@@ -139,8 +163,8 @@ struct ReaderContentPane: View {
                     statusBanner("Downloads paused · storage unavailable", systemImage: "internaldrive", color: .orange)
                 }
                 if snapshot.kind == .tweet {
-                    Text("Video plays online when you choose Open original.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Label("Downloaded copy", systemImage: "arrow.down.circle.fill")
+                        .font(.headline).accessibilityIdentifier("x-downloaded-copy")
                 }
                 if (snapshot.missingMedia ?? 0) > 0 {
                     statusBanner("Some media unavailable · Refresh to retry", systemImage: "photo.badge.exclamationmark", color: .orange)
@@ -157,7 +181,7 @@ struct ReaderContentPane: View {
                     baseURL: nil, height: $articleHeight
                 )
                     .id(dynamicTypeSize)
-                    .frame(height: max(260, articleHeight))
+                    .frame(height: max(snapshot.kind == .tweet ? 100 : 260, articleHeight))
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .accessibilityIdentifier("article-content")
             }
@@ -293,7 +317,7 @@ private struct ArticleWebViewRepresentable: UIViewRepresentable {
         var expectedBaseURL: URL?
         var height: Binding<CGFloat>?
         func loadIfNeeded(html: String, baseURL: URL?, in view: WKWebView) { if loadedHTML != html { loadedHTML = html; expectedBaseURL = baseURL; view.loadHTMLString(html, baseURL: baseURL) } }
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { webView.evaluateJavaScript("document.documentElement.scrollHeight") { [weak self] value, _ in if let height = value as? Double { self?.height?.wrappedValue = CGFloat(height) } } }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { webView.evaluateJavaScript("Math.ceil(document.body.getBoundingClientRect().height)") { [weak self] value, _ in if let height = value as? Double { self?.height?.wrappedValue = CGFloat(height) } } }
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) { if action.navigationType == .linkActivated, let url = action.request.url, ["http", "https"].contains(url.scheme?.lowercased()) { UIApplication.shared.open(url); decisionHandler(.cancel) } else { decisionHandler((action.navigationType == .other && (action.request.url?.absoluteString == "about:blank" || action.request.url == expectedBaseURL)) ? .allow : .cancel) } }
     }
 }
@@ -316,7 +340,7 @@ private struct ArticleWebViewRepresentable: NSViewRepresentable {
         var expectedBaseURL: URL?
         var height: Binding<CGFloat>?
         func loadIfNeeded(html: String, baseURL: URL?, in view: WKWebView) { if loadedHTML != html { loadedHTML = html; expectedBaseURL = baseURL; view.loadHTMLString(html, baseURL: baseURL) } }
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { webView.evaluateJavaScript("document.documentElement.scrollHeight") { [weak self] value, _ in if let height = value as? Double { self?.height?.wrappedValue = CGFloat(height) } } }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { webView.evaluateJavaScript("Math.ceil(document.body.getBoundingClientRect().height)") { [weak self] value, _ in if let height = value as? Double { self?.height?.wrappedValue = CGFloat(height) } } }
         func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) { if action.navigationType == .linkActivated, let url = action.request.url, ["http", "https"].contains(url.scheme?.lowercased()) { NSWorkspace.shared.open(url); decisionHandler(.cancel) } else { decisionHandler((action.navigationType == .other && (action.request.url?.absoluteString == "about:blank" || action.request.url == expectedBaseURL)) ? .allow : .cancel) } }
     }
 }

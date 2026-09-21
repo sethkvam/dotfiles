@@ -65,6 +65,17 @@ remain in force.
 
 ## Pre-implementation evidence
 
+### 2026-09-20 owner amendment: live X alongside saved content
+
+The owner requested the Twitter/X embed back in addition to downloaded content.
+Opening a supported public X post now loads a separately labeled live embed below
+the saved-copy area. It does not replace the downloaded text, mark the link read,
+change download state, or supply summary-generation input. Reload live post affects
+only the online embed. This explicitly supersedes the no-opening-request rule for
+the separate X embed; ordinary article viewing remains local-only.
+
+### Original baseline
+
 Ordinary articles already reuse saved snapshots. ContentCache silently evicts
 older records beyond 200 rows or 50 MiB. X snapshots contain only a reference,
 and the reader loads a live embed each time. The existing service deduplicates

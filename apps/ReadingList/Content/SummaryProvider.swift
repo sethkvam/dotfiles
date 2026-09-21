@@ -38,6 +38,7 @@ struct SummaryProviderReply: Sendable {
     var tokens: SummaryTokens?
     var responseID: String?
     var priced = false
+    var failure: SummaryFailure?
 }
 protocol SummaryProviding: Sendable {
     func generate(body: Data, key: String, requestID: String, model: String) async throws -> SummaryProviderReply
@@ -70,21 +71,43 @@ struct OpenAISummaryProvider: SummaryProviding {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(requestID, forHTTPHeaderField: "X-Client-Request-Id")
         let (bytes, response) = try await session.bytes(for: request)
-        guard let response = response as? HTTPURLResponse, (200...299).contains(response.statusCode) else { throw SummaryError.network }
+        guard let response = response as? HTTPURLResponse else { throw SummaryError.network }
         var data = Data()
         for try await byte in bytes {
             guard data.count < 64 * 1024 else { throw SummaryError.malformed }
             data.append(byte)
         }
-        return Self.decode(data, model: model)
+        return Self.decode(data, model: model, status: response.statusCode)
     }
     private static func counter(_ value: Any?) -> Int64? {
         guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
               number.doubleValue.isFinite else { return nil }
         return Int64(exactly: number.doubleValue)
     }
-    static func decode(_ data: Data, model: String) -> SummaryProviderReply {
+    static func decode(_ data: Data, model: String, status: Int = 200) -> SummaryProviderReply {
         var result = SummaryProviderReply()
+        if !(200...299).contains(status) {
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+            let error = json?["error"] as? [String: Any]
+            let code = error?["code"] as? String
+            let parameter = error?["param"] as? String
+            let kind: SummaryFailure.Kind
+            if status == 401 { kind = .authentication }
+            else if status == 403 { kind = .permission }
+            else if code == "model_not_found" || (status == 404 && parameter == "model") { kind = .model }
+            else if ["insufficient_quota", "credit_balance_exhausted", "organization_spend_limit_exceeded", "project_spend_limit_exceeded", "organization_usage_limit_exceeded"].contains(code ?? "") { kind = .billing }
+            else if status == 429 { kind = .rateLimit }
+            else if status >= 500 { kind = .server }
+            else { kind = .request }
+            let supportedParameters: [String] = ["model", "reasoning.effort", "service_tier", "max_output_tokens", "text.format", "tools", "store"]
+            let safeParameter = supportedParameters.first { $0 == parameter }
+            let rejected = error != nil && [400, 401, 403, 404, 422, 429].contains(status)
+            result.failure = SummaryFailure(kind: kind, status: status, parameter: safeParameter, rejectedBeforeGeneration: rejected)
+            // A structured request rejection never starts generation. Opaque
+            // gateway errors and interrupted requests retain their reservation.
+            if rejected { result.tokens = .init(input: 0, cached: 0, cacheWrite: 0, output: 0); result.priced = true }
+            return result
+        }
         guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return result }
         result.responseID = json["id"] as? String
         if let usage = json["usage"] as? [String: Any], let input = counter(usage["input_tokens"]),

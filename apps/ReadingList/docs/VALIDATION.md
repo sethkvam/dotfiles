@@ -1,3 +1,91 @@
+# Reader heading follows summary — 2026-09-20
+
+The owner requested the generated or edited list title in the content-pane
+heading. The shared Mac/iPhone reader now uses `summaryTitle`, falling back to
+the existing source heading; Details preserves the publisher title. Source-body
+heading removal still uses the publisher title. No accounting or event schema
+changes were needed.
+
+- Mac build passed in 9.93s; iPhone simulator build passed in 5.96s.
+- Native Mac isolated demo: editing immediately updates the visible heading;
+  expanded Details retains the source title and all four items remain unread.
+  Evidence: [rendered reader](evidence/2026-09-20-heading/mac-edited-heading-source-details.png).
+- Focused iPhone UI test passed: 1 test, zero failures in 64.389s (110.188s
+  test session). It checks immediate heading replacement, publisher title in
+  Details, retained title while regeneration is pending, and unread decisions.
+- Scoped standards/spec review of the heading, Details, and UI test changes
+  against the owner amendment to ADR 0010 found no supported issues.
+  `git diff --check` passed. Existing summary-repair changes were preserved.
+- Installed and reopened the verified Mac build; installation took 1.16s.
+  Previous app retained as `LaterMac.pre-heading-20260920T204811.app`.
+  This presentation change does not make any additional API request.
+
+# Summary error recovery and live X restoration — 2026-09-20
+
+The owner reported zero successful summaries and repeated failures, and requested
+the live Twitter/X embed alongside saved content. The installed collector reproduced
+an OpenAI HTTP 429 billing/quota rejection. The old provider discarded non-2xx
+responses, so it hid the cause, retained unknown reservations, and repeated the
+failure across eligible sources. API funding/limits remain an external blocker;
+no successful model-generated title is claimed in this run.
+
+The repair preserves safe error categories/status, durably stops the summary queue
+after a provider failure, and adds **Retry failed titles**. Explicit retries retain
+old costs and unresolved reservations. Structured pre-generation rejections settle
+at zero; server/transport uncertainty stays reserved. Provider messages, credentials,
+and source text never enter error metadata. The real rejection appears in Settings
+after retrying through the installed collector. That known rejection costs zero;
+earlier opaque failures keep their reservations.
+
+The reader again displays a separate official live X embed below its downloaded
+copy, including reload and exact selected-post identity. It never replaces saved
+text or changes reading decisions. The saved article height measures the body
+instead of the viewport, removing the blank space above short posts' live embeds.
+The owner amendment is recorded in ADR 0009.
+
+| Check | Result |
+| --- | --- |
+| Provider-error regression before fix | Failed with five expected assertions; 10.33s |
+| Final package with host WebKit | 13 XCTest + 109 Swift Testing cases passed; 26.47s total, Swift Testing 2.080s |
+| Mac repair build | Passed, 8.64s |
+| iPhone build for testing | Passed, 6.91s |
+| Opt-in iPhone live X test | Final pass 32.228s test / 59.864s session; full live-card screenshots inspected |
+| Native Mac X checks | Public saved copy, live post, reload, selection replacement, unread preservation passed; approximately 2m plus height recheck |
+| Actual installed provider call | HTTP 429 billing/quota rejection; queue stopped, safe status persisted |
+| Architecture Mermaid | Passed, 14.87s |
+
+Tests verify safe model-access errors, unknown server errors, durable queue stopping,
+explicit retry, preserved old reservations, and recovery of eligible titles without
+changing owner wording or reading state. [Native evidence](evidence/2026-09-20-summary-repair/README.md)
+records the Mac and separately opted-in iPhone checks. Ordinary UI tests do not
+depend on live X availability.
+
+Logs: `/tmp/later-summary-error-red.log`, `/tmp/later-summary-repair-tests-final.log`,
+`/tmp/later-summary-repair-mac.log`, `/tmp/later-summary-repair-mermaid.log`.
+The repaired app replaced the installed build after a stopped opaque library backup.
+Signature verification and matching executable/debug-library/collector hashes passed;
+replacement took 0.28s. The old app and whole library remain in dated local
+`pre-summary-repair` rollback copies. No personal library screenshot was taken.
+The installed ledger remained at the same attempt count on a later check,
+confirming that the persisted billing stop prevents continued backfill attempts.
+
+## Standards
+
+Reviewed the scoped uncommitted repair against `f977c4aa`, using `git diff HEAD --
+apps/ReadingList _docs/architecture/system-overview.md
+docs/adr/0009-save-reading-content-before-opening.md`, plus its untracked evidence.
+No outstanding supported standards findings. The repair reuses the existing
+collector/ledger and existing X embed, with no new provider or framework.
+
+## Spec
+
+Reviewed against ADR 0010 and the owner's explicit X-embed amendment to ADR 0009.
+No outstanding supported implementation findings. Successful API generation remains
+blocked by billing/quota; native X evidence does not establish API title quality,
+CloudKit delivery, physical-device behavior, or every X media type.
+
+Review totals: Standards 0; Spec 0. No remaining finding within either axis.
+
 # Summary titles and Mac settings — 2026-09-20
 
 Implements the accepted [ADR 0010](../../../docs/adr/0010-summarize-public-reading-content.md).

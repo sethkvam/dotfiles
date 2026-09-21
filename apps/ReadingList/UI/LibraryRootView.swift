@@ -14,6 +14,10 @@ struct LibraryRootView: View {
     @State private var categoryFilter: CategoryFilter = .all
     @State private var showingImportConfirmation = false
     @State private var showingRemoveAllConfirmation = false
+#if os(macOS)
+    @State private var showingDownloads = false
+    @State private var showingCollection = false
+#endif
 #if os(iOS)
     @State private var showingStatusDetails = false
 #endif
@@ -50,11 +54,10 @@ struct LibraryRootView: View {
             VStack(spacing: 0) {
                 macLayout.frame(maxHeight: .infinity)
                 Divider()
-                downloadControls.padding(.horizontal, 12).padding(.vertical, 6)
-                Divider()
-                CollectionStatusFooter(collection: model.collectionStatus, sync: model.syncStatus,
-                    activity: model.collectionActivity, error: model.errorMessage)
-                    .fixedSize(horizontal: false, vertical: true)
+                MacLibraryStatus(model: model, showingDownloads: $showingDownloads,
+                    showingCollection: $showingCollection,
+                    setup: { showingSetup = true }, importMonth: { showingImportConfirmation = true },
+                    removeDownloads: { showingRemoveAllConfirmation = true })
             }
 #else
             phoneLayout
@@ -96,6 +99,7 @@ struct LibraryRootView: View {
             creatingText = nil
             showingCategoryManager = false; showingSetup = false; showingImportConfirmation = false; categoryFilter = .all
 #if os(macOS)
+            showingDownloads = false; showingCollection = false
             selectedID = filteredItems.first?.id
 #else
             selectedID = nil
@@ -130,7 +134,7 @@ struct LibraryRootView: View {
                     categorySidebarRow("All items", systemImage: "square.stack", filter: .all)
                     categorySidebarRow("Uncategorized", systemImage: "tag.slash", filter: .uncategorized)
                     CategorySidebarTree(categories: model.categories, parentID: nil) { category in
-                        categorySidebarRow(category.name, systemImage: "tag", filter: .category(category.id))
+                        categorySidebarRow(category.name, systemImage: "tag", filter: .category(category.id), color: category.color)
                     }
                     Button { showingCategoryManager = true } label: {
                         Label("Manage categories", systemImage: "slider.horizontal.3")
@@ -158,13 +162,26 @@ struct LibraryRootView: View {
         .navigationSplitViewStyle(.balanced)
         .toolbar {
             ToolbarItem(placement: .primaryAction) { createButton }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Collect", systemImage: "arrow.clockwise") { Task { await model.collectNow() } }
+                    .labelStyle(.titleAndIcon)
+                    .disabled(model.isBusy || !model.canMutate)
+                    .accessibilityIdentifier("collect-now")
+            }
             ToolbarItem(placement: .automatic) {
                 Menu {
-                    setupActions
-                    Divider()
-                    Button("Manage categories", systemImage: "tag") { showingCategoryManager = true }
-                        .accessibilityIdentifier("manage-categories-button")
+                    Section("Collection") {
+                        Button("Collection setup…", systemImage: "person.crop.circle.badge.plus") { showingSetup = true }
+                        Button("Import previous month…", systemImage: "calendar.badge.plus") { showingImportConfirmation = true }
+                            .disabled(model.isBusy || !model.canMutate)
+                            .accessibilityIdentifier("import-previous-month")
+                    }
+                    Section("Status") {
+                        Button("Downloads…", systemImage: "arrow.down.circle") { showingCollection = false; showingDownloads = true }
+                        Button("Collection…", systemImage: "arrow.clockwise") { showingDownloads = false; showingCollection = true }
+                    }
                 } label: { Label("Library actions", systemImage: "ellipsis.circle") }
+                .accessibilityIdentifier("library-actions")
             }
         }
         .task { selectedID = selectedID ?? filteredItems.first?.id }
@@ -173,13 +190,18 @@ struct LibraryRootView: View {
         }
     }
 
-    private func categorySidebarRow(_ title: String, systemImage: String, filter: CategoryFilter) -> some View {
+    private func categorySidebarRow(_ title: String, systemImage: String, filter: CategoryFilter, color: String? = nil) -> some View {
         Button {
             if tab == .unreadTexts { tab = .unreadLinks }
             categoryFilter = filter
         } label: {
             HStack {
-                Label(title, systemImage: systemImage)
+                Label {
+                    Text(title)
+                } icon: {
+                    if case .category = filter { CategorySwatch(color: color) }
+                    else { Image(systemName: systemImage) }
+                }
                 Spacer(minLength: 4)
                 if tab != .unreadTexts && categoryFilter == filter {
                     Image(systemName: "checkmark").foregroundStyle(Color("ReadingAccent"))
@@ -565,34 +587,225 @@ private struct RowPressStyle: ButtonStyle {
 #if os(macOS)
 /// Keep status outside NavigationSplitView: sidebar collapse and sidebar List
 /// layout must not hide collection results or errors.
-private struct CollectionStatusFooter: View {
-    let collection: String
-    let sync: String
-    let activity: String?
-    let error: String?
+#if os(macOS)
+/// Keep the complete service result in details. Only known diagnostic clauses
+/// are condensed; unknown and actionable service messages remain visible.
+private struct CollectionStatusPresentation {
+    let result: String
+    var summary: String {
+        let parts = result.components(separatedBy: " · ")
+        if result.hasPrefix("Collection failed") { return "Collection failed" }
+        guard parts.first?.contains(" new link") == true else {
+            return parts.filter { !$0.hasPrefix("Local build:") }.joined(separator: " · ")
+        }
+        return parts.filter {
+            !$0.hasSuffix(" messages") && !$0.hasSuffix(" message") &&
+            !$0.contains(" sent by you") && !$0.contains(" links found") && !$0.contains(" link found") &&
+            !$0.contains("not fully decoded") && !$0.hasPrefix("Local build:")
+        }.joined(separator: " · ")
+    }
+    var unresolved: String? {
+        guard let clause = result.components(separatedBy: " · ").first(where: { $0.contains("not fully decoded") }),
+              let count = clause.split(separator: " ").first, Int(count) != nil else { return nil }
+        return "\(count) unresolved messages"
+    }
+    var attention: String? {
+        let parts = result.components(separatedBy: " · ")
+        if result.hasPrefix("Collection failed") { return parts.dropFirst().joined(separator: " · ") }
+        // Preserve the collector's suggested next step even when counts are condensed.
+        if let range = result.range(of: "Check ") { return String(result[range.lowerBound...]) }
+        return nil
+    }
+}
+
+private struct MacLibraryStatus: View {
+    @Bindable var model: LibraryModel
+    @Binding var showingDownloads: Bool
+    @Binding var showingCollection: Bool
+    let setup: () -> Void
+    let importMonth: () -> Void
+    let removeDownloads: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            if let activity {
-                ProgressView(activity).controlSize(.small).font(.callout)
+        let collection = CollectionStatusPresentation(result: model.collectionStatus)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 18) {
+                Button { showingDownloads = false; showingCollection.toggle() } label: {
+                    HStack(spacing: 6) {
+                        if model.collectionActivity != nil { ProgressView().controlSize(.mini).accessibilityHidden(true) }
+                        else { Image(systemName: collection.attention == nil ? "arrow.clockwise" : "exclamationmark.triangle") }
+                        Text(model.collectionActivity ?? collection.summary)
+                        if let unresolved = collection.unresolved {
+                            Text(unresolved).foregroundStyle(.orange)
+                        }
+                    }
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityLabel("Collection: \(model.collectionActivity ?? collection.summary)\(collection.unresolved.map { " · " + $0 } ?? "")")
+                .accessibilityIdentifier("collection-status-button")
+                .popover(isPresented: $showingCollection, arrowEdge: .top) {
+                    CollectionDetails(model: model,
+                        setup: { showingCollection = false; setup() },
+                        importMonth: { showingCollection = false; importMonth() })
+                }
+                Spacer(minLength: 0)
+                Button { showingCollection = false; showingDownloads.toggle() } label: {
+                    DownloadStatusLabel(summary: model.downloads)
+                }
+                .accessibilityIdentifier("downloads-status-button")
+                .popover(isPresented: $showingDownloads, arrowEdge: .top) {
+                    DownloadDetails(model: model) { showingDownloads = false; removeDownloads() }
+                }
             }
-            Text(collection).font(.callout).fontWeight(.medium)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled).accessibilityIdentifier("collection-status")
-            Text(sync).font(.caption).foregroundStyle(.secondary)
-            if let error {
-                Label(error, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(.red)
+            .buttonStyle(.borderless)
+            if let issue = model.errorMessage ?? collection.attention {
+                Label(issue, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("error-status")
             }
+            if !model.canMutate || model.syncStatus.contains("setup required") {
+                Text(model.syncStatus).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if model.collectionStatus.contains("Local build:") {
+                Text("Open Later after login to start collection.").foregroundStyle(.secondary)
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16).padding(.vertical, 10)
+        .font(.callout)
+        .padding(.horizontal, 16).padding(.vertical, 8)
         .background(.bar)
     }
 }
+
+private struct DownloadStatusLabel: View {
+    let summary: DownloadSummary
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.down.circle")
+            if summary.batchTotal > 0 {
+                if summary.queued > 0 && !summary.batchCancelled && !summary.storagePaused {
+                    ProgressView(value: Double(summary.batchCompleted), total: Double(summary.batchTotal))
+                        .frame(width: 65)
+                        .accessibilityHidden(true)
+                }
+                Text("\(summary.batchCompleted)/\(summary.batchTotal) saved in batch")
+            } else { Text("\(summary.saved) saved copies") }
+            if summary.queued > 0 { Text("\(summary.queued) queued") }
+            if summary.batchCancelled { Text("Batch cancelled") }
+            if summary.storagePaused { Text("Storage unavailable").foregroundStyle(.orange) }
+            if summary.failed > 0 { Text("\(summary.failed) failed").foregroundStyle(.orange) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .multilineTextAlignment(.leading)
+    }
+}
+
+private struct DownloadDetails: View {
+    @Bindable var model: LibraryModel
+    let removeDownloads: () -> Void
+    var body: some View {
+        let summary = model.downloads
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Downloads").font(.title2.bold())
+                if summary.batchTotal > 0 {
+                    ProgressView(value: Double(summary.batchCompleted), total: Double(summary.batchTotal))
+                    Text("\(summary.batchCompleted) of \(summary.batchTotal) saved in this batch")
+                    if summary.batchCancelled { Text("Batch cancelled").foregroundStyle(.secondary) }
+                }
+                Text("\(summary.queued) queued · \(summary.failed) failed")
+                if summary.storagePaused {
+                    Label("Downloads paused. Storage is unavailable.", systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                }
+                if summary.queued > 0 {
+                    Button("Cancel downloads") { Task { await model.downloadAction("cancelDownloads") } }
+                        .accessibilityIdentifier("cancel-downloads-button")
+                        .disabled(!model.canMutate)
+                }
+                if summary.failed > 0 {
+                    Button("Retry failed (\(summary.failed))") { Task { await model.downloadAction("retryFailed") } }
+                        .accessibilityIdentifier("retry-failed-button")
+                        .disabled(!model.canMutate)
+                }
+                if summary.unmetered {
+                    Button("Download all now") { Task { await model.downloadAction("downloadAll") } }
+                        .accessibilityIdentifier("download-all-button")
+                        .disabled(!model.canMutate)
+                } else {
+                    Menu("Download all now") {
+                        Button("Wait for Wi-Fi") { Task { await model.downloadAction("downloadAll") } }
+                        Button("Download using cellular") { Task { await model.downloadAction("downloadAll", allowsCellular: true) } }
+                    }
+                    .accessibilityIdentifier("download-all-button")
+                    .disabled(!model.canMutate)
+                }
+                Divider()
+                Text("On this Mac").font(.headline)
+                Text("\(summary.saved) saved copies · \(ByteCountFormatter.string(fromByteCount: summary.bytes, countStyle: .file))")
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("download-storage")
+                Button("Remove all downloads…", role: .destructive, action: removeDownloads)
+                    .disabled(summary.saved == 0 || !model.canMutate)
+                    .accessibilityIdentifier("remove-all-downloads-button")
+                Text("Removing downloads keeps your library links and reading history.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: 360, height: 360)
+    }
+}
+
+private struct CollectionDetails: View {
+    @Bindable var model: LibraryModel
+    let setup: () -> Void
+    let importMonth: () -> Void
+    var body: some View {
+        let presentation = CollectionStatusPresentation(result: model.collectionStatus)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Collection").font(.title2.bold())
+                if let activity = model.collectionActivity { ProgressView(activity).controlSize(.small) }
+                Text(presentation.summary)
+                    .textSelection(.enabled)
+                    .accessibilityIdentifier("collection-status")
+                if let unresolved = presentation.unresolved { Text(unresolved).foregroundStyle(.orange) }
+                if let error = model.errorMessage ?? presentation.attention {
+                    Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
+                Button("Collect now", systemImage: "arrow.clockwise") { Task { await model.collectNow() } }
+                    .disabled(model.isBusy || !model.canMutate)
+                    .accessibilityIdentifier("collection-detail-collect")
+                Divider()
+                Button("Import previous month…", systemImage: "calendar.badge.plus", action: importMonth)
+                    .disabled(model.isBusy || !model.canMutate)
+                Button("Collection setup…", systemImage: "person.crop.circle.badge.plus", action: setup)
+                DisclosureGroup("Diagnostics") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(model.collectionStatus)
+                        Text(model.syncStatus)
+                        Text(model.isDemo ? "Demo data · no personal Messages or cloud access" : "Collection reads only the selected self-conversation on this Mac.")
+                    }
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 8)
+                    .textSelection(.enabled)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: 390, height: 360)
+    }
+}
+#endif
 
 /// Keep controls outside the scrolling region so large address books cannot
 /// determine the sheet's height or hide its dismissal and search controls.

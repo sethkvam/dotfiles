@@ -173,8 +173,18 @@ A restore safety state that blocks new promotion operations until the operator
 reconciles preserved post-backup history. Ambiguous deliveries remain quarantined.
 
 **Reading content snapshot**:
-A sanitized article copy or live-embed reference cached locally for one exact
-saved URL. It never changes a reading decision or creates a reading occurrence.
+A saved readable copy of public content for one exact saved URL, including
+retrievable text and images. Each device owns its copy; saving or viewing it
+never changes a reading decision or creates a reading occurrence.
+
+**Live reading embed**:
+A view that retrieves content from its source website when displayed. A stored
+reference to an embed is not a reading content snapshot.
+
+**Download all**:
+An owner-requested download of missing reading content snapshots for all links
+on the current device, including reading history. It skips existing saved
+copies and supports progress, cancellation, and retry.
 
 **Reading category**:
 An owner-created label with a stable ID, name and optional color. A reading link
@@ -187,3 +197,16 @@ It survives Read, Dismiss, Restore, Undo and later self-texts of that URL.
 
 **Reading text item**:
 One nonempty trimmed physical line from an outgoing non-link message in the reading source conversation, or one manually authored text with its paragraphs intact. Imported items use the source message and line position as their stable identity; manual items use a creation request identity. Text content, notes, and independent reading decisions stay on their owning device until specific sync approval.
+
+**Partial reading snapshot**:
+A saved readable copy whose text is available but some media could not be
+saved. It counts as downloaded and identifies the unavailable media.
+
+**Removed reading download**:
+A reading content snapshot explicitly removed by the owner while its library
+entry and reading history remain. It stays absent until an explicit download.
+
+**Summary title**:
+A concise description of a reading link's main point, grounded in its retrieved
+public content and used as its list heading. It is distinct from the source's
+original title and from the owner's private text or notes.

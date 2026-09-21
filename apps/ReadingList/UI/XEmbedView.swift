@@ -108,10 +108,16 @@ private struct XEmbedRepresentable: UIViewRepresentable {
 #endif
 
 enum XEmbedDocument {
+    static func postID(_ url: String) -> String? {
+        guard let parsed = URL(string: url), ["http", "https"].contains(parsed.scheme?.lowercased() ?? ""),
+              parsed.user == nil, parsed.password == nil,
+              ["x.com","www.x.com","twitter.com","www.twitter.com"].contains(parsed.host?.lowercased() ?? "") else { return nil }
+        let parts = parsed.path.split(separator: "/")
+        guard parts.count == 3, parts[1] == "status", parts[2].allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        return String(parts[2])
+    }
     static func html(_ url: String) -> String {
-        guard let parsed = URL(string: url), ["x.com","www.x.com","twitter.com","www.twitter.com"].contains(parsed.host?.lowercased() ?? ""),
-              parsed.pathComponents.count == 4, parsed.pathComponents[2] == "status",
-              let id = parsed.pathComponents.last, !id.isEmpty, id.allSatisfy({ $0.isASCII && $0.isNumber }) else { return "" }
+        guard let id = postID(url) else { return "" }
         let nonce = UUID().uuidString
         return """
         <!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">

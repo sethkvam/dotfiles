@@ -99,6 +99,19 @@ struct SummaryTests {
         }
     }
 
+    @Test func providerErrorsExposeSafeActionAndKnownRejections() throws {
+        let body = Data(#"{"error":{"code":"model_not_found","param":"model","message":"PRIVATE SOURCE sk-secret not permitted"}}"#.utf8)
+        let reply = OpenAISummaryProvider.decode(body, model: "gpt-5.6-luna", status: 404)
+        #expect(reply.failure?.kind == .model)
+        #expect(reply.failure?.rejectedBeforeGeneration == true)
+        #expect(reply.tokens == SummaryTokens(input: 0, cached: 0, cacheWrite: 0, output: 0))
+        #expect(reply.priced && !reply.repairable)
+        let visible = reply.failure?.message ?? ""
+        #expect(!visible.contains("PRIVATE") && !visible.contains("sk-secret"))
+        let unknown = OpenAISummaryProvider.decode(Data("gateway failed".utf8), model: "gpt-5.6-luna", status: 502)
+        #expect(unknown.failure?.kind == .server && unknown.tokens == nil && !unknown.priced)
+    }
+
     @Test func reservationsSurviveRestartDeduplicateAndUsePinnedRates() throws {
         let root = try SummaryFixture(); defer { root.remove() }
         let path = root.root.appendingPathComponent("usage.sqlite3")
@@ -185,6 +198,43 @@ private struct SummaryFixture {
 @Suite("Mac summary service races — synthetic providers only", .timeLimit(.minutes(1)))
 struct SummaryServiceTests {
     let title = "Researchers report improved battery lifetime in a small laboratory study"
+
+    @Test func providerFailureStopsBackfillAndExplicitRetryKeepsAccounting() async throws {
+        let fixture = try SummaryFixture(); defer { fixture.remove() }
+        try saved(fixture)
+        let ledger = try fixture.ledger()
+        let old = try ledger.reserve(id: "old-unknown", rate: SummaryRate.supported[0], inputBound: 1000, outputBound: 160)
+        try ledger.finish(id: old.id, outcome: .failed, tokens: nil, responseID: nil, priced: false)
+        let secondURL = "https://example.com/second"
+        try fixture.store.merge([ReadingEvent(id: "second", url: secondURL, kind: .occurrence, occurrenceID: "second", occurredAt: Date().addingTimeInterval(-10))], enqueue: false)
+        var article = fixture.article; article.url = secondURL
+        try fixture.cache().save(.init(accountID: "local", url: secondURL, snapshot: article))
+        let provider = ControlledSummaryProvider()
+        let service = service(fixture, provider: provider)
+        _ = await service.handle(.init(command: "snapshot"))
+        _ = await provider.nextRequest()
+        let error = Data(#"{"error":{"code":"model_not_found","param":"model"}}"#.utf8)
+        await provider.complete(OpenAISummaryProvider.decode(error, model: "gpt-5.6-luna", status: 404))
+        try await waitUntil { try fixture.ledger().state().failure != nil }
+        let paused = await service.handle(.init(command: "snapshot"))
+        #expect(paused.summaryUsage?.status.contains("model is unavailable") == true)
+        #expect(await provider.count == 1)
+        #expect(try fixture.ledger().usage().reserved == old.reservation)
+        #expect(try fixture.ledger().usage().current.failures == 2)
+        #expect(paused.items.allSatisfy { $0.state == .unread && $0.summaryTitle == nil })
+        // Reopening the ledger keeps the circuit open; no global error becomes
+        // a source-unavailable event or a loop across the remaining library.
+        #expect(try fixture.ledger().state().failure?.kind == .model)
+        _ = await service.handle(.init(command: "retrySummaries", expectedAccountID: "local"))
+        let retry = await provider.nextRequest()
+        await provider.complete(reply(title: title, id: retry.id))
+        let remaining = await provider.nextRequest()
+        await provider.complete(reply(title: title, id: remaining.id))
+        try await waitUntil { try fixture.ledger().usage().current.successes == 2 }
+        #expect(try fixture.ledger().usage().current.failures == 2)
+        #expect(try fixture.ledger().usage().reserved == old.reservation)
+        #expect(try fixture.ledger().state().attempts.count == 4)
+    }
 
     @Test func backfillHistoryAndManualEditRacePreserveReadingAndPrivateNotes() async throws {
         let fixture = try SummaryFixture(); defer { fixture.remove() }

@@ -118,7 +118,7 @@ Messages permissions and physical device validation are owner-only gates.
 
 ADR-0009 supersedes ADR-0006's on-open fetch, eviction, stale-age, and live
 embed behavior. The account-owned content database stores durable local copies
-and queued work. Opening is read-only. New URLs queue automatically; existing
+and queued work. Opening never changes a reading decision. New URLs queue automatically; existing
 library URLs wait for Download all. Bulk includes History and skips saved and
 partial copies. Explicit cancellation persists; interrupted work resumes.
 Transient errors retry up to three attempts. Storage failures pause downloads
@@ -129,7 +129,11 @@ events contain no article bodies. The service admits only saved exact URLs,
 limits retrieval concurrency to two jobs, verifies account identity after
 asynchronous work, and never creates reading decisions. Sanitized saved HTML
 uses inline images only. Unsupported public sources, including inaccessible X
-posts, show an unavailable state rather than a live embed.
+posts, show an unavailable download state. Under the owner's 2026-09-20 amendment,
+supported X post URLs additionally load a separately labeled live embed. The
+existing saved copy remains above it. Live reload changes no reading/download
+state; failed online embeds leave saved text available. The two WebViews use
+separate nonpersistent contexts, and summary requests use saved text only.
 
 ## Manual categories (2026-09-19)
 

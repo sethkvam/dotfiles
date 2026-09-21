@@ -1,5 +1,28 @@
 import Foundation
 
+/// Safe categories only: provider messages can echo credentials or source text.
+public struct SummaryFailure: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case authentication, permission, model, request, billing, rateLimit, server, connection }
+    public var kind: Kind
+    public var status: Int?
+    public var parameter: String?
+    public var rejectedBeforeGeneration = false
+    public var message: String {
+        let reason: String
+        switch kind {
+        case .authentication: reason = "OpenAI rejected the API key. Check the key and its project."
+        case .permission: reason = "The API key lacks permission. Enable Responses Write and Model capabilities Request."
+        case .model: reason = "The selected model is unavailable to this API project. Check model access or choose another model."
+        case .request: reason = "OpenAI rejected the request" + (parameter.map { " (\($0))" } ?? "") + ". Check model and project compatibility."
+        case .billing: reason = "OpenAI billing or a project limit blocks requests. Check the API project's credits and limits."
+        case .rateLimit: reason = "OpenAI rate-limited requests. Wait before retrying."
+        case .server: reason = "OpenAI could not complete the request. Retry later."
+        case .connection: reason = "The request could not be confirmed. Check the connection; its reservation is retained."
+        }
+        return "Summaries stopped · " + reason + (status.map { " HTTP \($0)." } ?? "")
+    }
+}
+
 public struct SummarySettings: Codable, Equatable, Sendable {
     public var model = "gpt-5.6-luna"
     public var budgetNanodollars: Int64 = 1_000_000_000
@@ -50,11 +73,13 @@ public struct SummaryAttempt: Codable, Equatable, Sendable, Identifiable {
     public var tokens: SummaryTokens?
     public var cost: Int64?
     public var responseID: String?
+    public var failure: SummaryFailure?
     public var unresolved: Bool { cost == nil }
 }
 public struct SummaryLedgerState: Codable, Equatable, Sendable {
     public var settings = SummarySettings()
     public var attempts: [SummaryAttempt] = []
+    public var failure: SummaryFailure?
     public init() {}
 }
 public struct SummaryTotals: Codable, Equatable, Sendable, Identifiable {
@@ -149,7 +174,7 @@ public final class SummaryLedger: @unchecked Sendable {
             return attempt
         }
     }
-    public func finish(id: String, outcome: SummaryOutcome, tokens: SummaryTokens?, responseID: String?, priced: Bool) throws {
+    public func finish(id: String, outcome: SummaryOutcome, tokens: SummaryTokens?, responseID: String?, priced: Bool, failure: SummaryFailure? = nil) throws {
         try store.transaction { state in
             guard var ledger = state.summaryLedger, let index = ledger.attempts.firstIndex(where: { $0.id == id }) else { throw SummaryError.ledger }
             var attempt = ledger.attempts[index]
@@ -159,7 +184,15 @@ public final class SummaryLedger: @unchecked Sendable {
             attempt.responseID = responseID.map { String($0.prefix(256)) }
             attempt.cost = priced ? attempt.tokens.flatMap { attempt.rate.price($0) } : nil
             attempt.outcome = outcome
+            attempt.failure = failure
+            if let failure { ledger.failure = failure }
             ledger.attempts[index] = attempt; state.summaryLedger = ledger
+        }
+    }
+    public func clearFailure() throws {
+        try store.transaction { state in
+            var ledger = state.summaryLedger ?? SummaryLedgerState()
+            ledger.failure = nil; state.summaryLedger = ledger
         }
     }
     public func markSuccessful(id: String) throws {

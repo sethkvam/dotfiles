@@ -263,6 +263,12 @@ change models. Pause summaries or set a zero budget to stop new requests; in-fli
 requests still finish. Increasing the budget or the next calendar month permits
 queued work. Missing credentials pause generation while reading continues.
 
+If Settings reports **Summaries stopped**, correct the displayed API issue and
+choose **Retry failed titles**. HTTP 429 billing/quota errors require checking the
+API project's credits and spending limits; changing key permissions does not
+resolve a funding limit. Confirmed pre-generation rejections cost zero. Earlier
+unknown charges retain their reservations, including when you retry.
+
 Use **Edit title** in a link's reader for your own wording. **Regenerate title**
 requests a replacement on the Mac, preserving the current usable title until it
 succeeds. iPhone queues these actions through private iCloud; a saved Mac copy is

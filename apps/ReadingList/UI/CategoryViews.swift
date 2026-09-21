@@ -27,6 +27,17 @@ struct CategoryFilterPicker: View {
 
 struct CategoryManagerView: View {
     @Bindable var model: LibraryModel
+    var body: some View {
+#if os(macOS)
+        CompactCategoryManager(model: model)
+#else
+        PhoneCategoryManager(model: model)
+#endif
+    }
+}
+
+private struct PhoneCategoryManager: View {
+    @Bindable var model: LibraryModel
     @Environment(\.dismiss) private var dismiss
     @State private var showingEditor = false
     @State private var editingCategory: Category?
@@ -115,6 +126,19 @@ struct CategoryManagerView: View {
 }
 
 private struct CategoryEditorView: View {
+    @Bindable var model: LibraryModel
+    let category: Category?
+    let editingGeneration: UInt64
+    var body: some View {
+#if os(macOS)
+        CompactCategoryEditor(model: model, category: category, editingGeneration: editingGeneration)
+#else
+        PhoneCategoryEditor(model: model, category: category, editingGeneration: editingGeneration)
+#endif
+    }
+}
+
+private struct PhoneCategoryEditor: View {
     @Bindable var model: LibraryModel
     let category: Category?
     @Environment(\.dismiss) private var dismiss
@@ -303,3 +327,269 @@ private struct CategorySidebarBranch<Row: View>: View {
         }
     }
 }
+
+#if os(macOS)
+/// The manager and its editor share a single presentation and account lifetime.
+private struct CompactCategoryManager: View {
+    @Bindable var model: LibraryModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var editing = false
+    @State private var category: Category?
+    @State private var generation: UInt64 = 0
+
+    var body: some View {
+        Group {
+            if editing {
+                CompactCategoryEditor(model: model, category: category, editingGeneration: generation) {
+                    editing = false
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Categories").font(.title2.bold())
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            if let error = model.errorMessage {
+                                Label(error, systemImage: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(.red)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .accessibilityIdentifier("category-manager-error")
+                            }
+                            if model.categories.isEmpty {
+                                Text("Create a category to organize saved links.")
+                                    .foregroundStyle(.secondary)
+                                    .padding(.vertical, 16)
+                            }
+                            ForEach(model.categories.sorted {
+                                CategoryProjection.path(for: $0, in: model.categories)
+                                    < CategoryProjection.path(for: $1, in: model.categories)
+                            }) { category in
+                                HStack(spacing: 10) {
+                                    CategorySwatch(color: category.color)
+                                    Text(CategoryProjection.path(for: category, in: model.categories))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 12)
+                                    Button("Edit") { edit(category) }
+                                        .accessibilityLabel("Edit \(category.name)")
+                                        .accessibilityIdentifier("category-edit-\(category.id)")
+                                        .disabled(model.isBusy || !model.canMutate)
+                                }
+                                .padding(.vertical, 3)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(idealHeight: min(300, CGFloat(max(1, model.categories.count)) * 44 + 24), maxHeight: 300)
+                    Divider()
+                    HStack {
+                        Button("New category", systemImage: "plus") { edit(nil) }
+                            .disabled(model.isBusy || !model.canMutate)
+                            .accessibilityIdentifier("category-create-button")
+                        Spacer()
+                        Button("Done") { dismiss() }
+                            .keyboardShortcut(.cancelAction)
+                    }
+                }
+                .padding(20)
+                .frame(width: 440)
+            }
+        }
+        .onChange(of: model.accountGeneration) { _, _ in dismiss() }
+    }
+
+    private func edit(_ value: Category?) {
+        category = value
+        generation = model.accountGeneration
+        editing = true
+    }
+}
+
+private struct CompactCategoryEditor: View {
+    @Bindable var model: LibraryModel
+    let category: Category?
+    let editingGeneration: UInt64
+    var onFinish: (() -> Void)? = nil
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var nameFocused: Bool
+    @State private var name = ""
+    @State private var color: String?
+    @State private var parentID: String?
+    @State private var confirmingDelete = false
+    @State private var saving = false
+
+    init(model: LibraryModel, category: Category?, editingGeneration: UInt64, onFinish: (() -> Void)? = nil) {
+        self.model = model
+        self.category = category
+        self.editingGeneration = editingGeneration
+        self.onFinish = onFinish
+        _name = State(initialValue: category?.name ?? "")
+        _color = State(initialValue: category?.color)
+        _parentID = State(initialValue: category?.parentID)
+    }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var nameTooLong: Bool { trimmedName.utf8.count > 160 }
+    private var disabled: Bool { saving || model.isBusy || !model.canMutate || model.accountGeneration != editingGeneration }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(category == nil ? "New category" : "Edit category").font(.title2.bold())
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Name")
+                        TextField("", text: $name)
+                            .textFieldStyle(.roundedBorder)
+                            .accessibilityLabel("Name")
+                            .accessibilityIdentifier("category-name-field")
+                            .focused($nameFocused)
+                        if nameTooLong {
+                            Text("Shorten the name before saving.")
+                                .font(.callout).foregroundStyle(.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Picker("Inside", selection: $parentID) {
+                            Text("Top level").tag(nil as String?)
+                            ForEach(model.categories.filter {
+                                !CategoryProjection.descendantIDs(of: category?.id ?? "", in: model.categories).contains($0.id)
+                            }) { parent in
+                                Text(CategoryProjection.path(for: parent, in: model.categories)).tag(Optional(parent.id))
+                            }
+                        }
+                        .accessibilityIdentifier("category-parent-picker")
+                        Text("Parent categories include their subcategories’ links.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    CategoryColorChoices(selection: $color)
+                    CategorySidebarPreview(name: trimmedName, color: color,
+                        parent: model.categories.first { $0.id == parentID }.map {
+                            CategoryProjection.path(for: $0, in: model.categories)
+                        })
+                }
+                .padding(2)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(idealHeight: 300, maxHeight: 340)
+            if let error = model.errorMessage {
+                ScrollView {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 70)
+                .accessibilityIdentifier("category-editor-error")
+            }
+            Divider()
+            HStack {
+                if let category {
+                    Button("Delete…", role: .destructive) { confirmingDelete = true }
+                        .disabled(disabled)
+                        .accessibilityIdentifier("category-delete-\(category.id)")
+                }
+                Spacer()
+                Button("Cancel") { finish() }
+                Button(category == nil ? "Create" : "Save") { save() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(trimmedName.isEmpty || nameTooLong || disabled)
+                    .accessibilityIdentifier("category-save-button")
+            }
+        }
+        .padding(20)
+        .frame(width: 440)
+        .onExitCommand(perform: finish)
+        .defaultFocus($nameFocused, true)
+        .task {
+            // The manager's button releases focus after replacing its content.
+            await Task.yield()
+            nameFocused = true
+        }
+        .onChange(of: model.accountGeneration) { _, _ in dismiss() }
+        .alert("Delete category?", isPresented: $confirmingDelete) {
+            Button("Delete", role: .destructive) {
+                guard let category, !disabled else { return }
+                saving = true
+                Task {
+                    await model.deleteCategory(category, expectedGeneration: editingGeneration)
+                    saving = false
+                    if model.accountGeneration == editingGeneration && model.errorMessage == nil { finish() }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Links stay in your library. Subcategories move to the top level and keep their assigned links. Deleting this category cannot be undone.")
+        }
+    }
+
+    private func finish() {
+        if let onFinish { onFinish() } else { dismiss() }
+    }
+
+    private func save() {
+        guard !trimmedName.isEmpty, !nameTooLong, !disabled else { return }
+        saving = true
+        Task {
+            await model.setCategory(id: category?.id ?? UUID().uuidString, name: trimmedName,
+                color: color, parentID: parentID, expectedGeneration: editingGeneration)
+            saving = false
+            if model.accountGeneration == editingGeneration && model.errorMessage == nil { finish() }
+        }
+    }
+}
+
+private struct CategoryColorChoices: View {
+    @Binding var selection: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Color")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 112), alignment: .leading)], alignment: .leading, spacing: 8) {
+                ForEach(["none"] + Category.colors, id: \.self) { value in
+                    let color = value == "none" ? nil : value
+                    let selected = selection == color
+                    Button { selection = color } label: {
+                        HStack(spacing: 6) {
+                            CategorySwatch(color: color)
+                            Text(value.capitalized)
+                            Spacer(minLength: 0)
+                            Image(systemName: "checkmark").opacity(selected ? 1 : 0)
+                        }
+                        .padding(.vertical, 3)
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(selected ? Color.accentColor : .secondary)
+                    .accessibilityLabel(value.capitalized)
+                    .accessibilityValue(selected ? "Selected" : "Not selected")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                    .accessibilityIdentifier("category-color-\(value)")
+                }
+            }
+        }
+    }
+}
+
+private struct CategorySidebarPreview: View {
+    let name: String
+    let color: String?
+    let parent: String?
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Sidebar preview").font(.caption).foregroundStyle(.secondary)
+            if let parent { Text(parent).font(.caption).foregroundStyle(.secondary) }
+            HStack(spacing: 8) {
+                CategorySwatch(color: color)
+                Text(name.isEmpty ? "New category" : name)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, parent == nil ? 0 : 16)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("category-sidebar-preview")
+    }
+}
+#endif

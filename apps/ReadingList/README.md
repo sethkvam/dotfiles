@@ -1,5 +1,7 @@
 # Later — native self-text reading library
 
+The selected native Mac utility direction is [Variant A — Compact dialogs](docs/COMPACT-DIALOGS.md).
+
 A native SwiftUI Library for Mac and iPhone with Unread Links and Unread Texts. Texts stay on the Mac; the iPhone text section awaits specific sync approval. Open visits the original website and
 keeps a link unread. Mark read and Dismiss move it to searchable History; Restore
 and immediate Undo recover it. A later self-text resurfaces the exact URL.
