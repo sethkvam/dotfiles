@@ -11,9 +11,10 @@ Use synthetic demo data until you perform the owner setup and live checks.
 
 ## Build and launch
 
-The previously verified local Mac build is installed at
-`~/Applications/LaterMac.app` with ad-hoc signing. The September 20 summary-title
-implementation is a local source/build change and has not replaced that app.
+The verified `b32b0149` Mac build is installed at
+`~/Applications/LaterMac.app` with ad-hoc signing. Follow the
+[Mac update runbook](docs/UPDATE-MAC.md) to build, back up, replace, and verify
+future versions.
 Launch the installed app's synthetic library:
 `open ~/Applications/LaterMac.app --args --demo`.
 The final phone build is also installed on the iPhone 18 Pro simulator.
