@@ -33,6 +33,18 @@ open /tmp/reading-build/Build/Products/Debug/LaterMac.app --args --demo
 apps/ReadingList/scripts/build.sh phone
 ```
 
+For focused core checks, pass Swift test arguments, for example
+`bash apps/ReadingList/scripts/build.sh test --filter ContentExtractionTests`.
+Builds and tests print a compact result with elapsed seconds and a unique absolute
+path to the full local stdout/stderr log. Failures preserve the command exit status
+and show a bounded diagnostic excerpt. See [validation guidance](AGENTS.md) for
+choosing checks and enabling host WebKit tests.
+
+For focused Mac UI tests, use the [Mac XCTest execution workflow](docs/VALIDATION.md#mac-xctest-execution-workflow)
+through narrowly approved host execution in Codex or local Terminal/Xcode.
+The recorded host run passed one synthetic test; the sandbox blocked test-service
+communication. Full-suite coverage remains separate.
+
 For iPhone simulator, open `apps/ReadingList/ReadingList.xcodeproj`, choose
 **LaterPhone** and an installed iPhone simulator. Add `--demo` under Scheme > Run >
 Arguments. Run. To install the command-line build into a booted simulator:

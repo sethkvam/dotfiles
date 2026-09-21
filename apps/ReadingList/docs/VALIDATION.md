@@ -1,3 +1,72 @@
+# Mac XCTest execution workflow
+
+## Confirmed execution boundary — 2026-09-21
+
+Later's Mac UI automation works on the host. The diagnostic comparison below
+confirmed that Codex's sandbox prevented the test runner from communicating with
+`com.apple.testmanagerd.control`. This updates the execution workflow; earlier
+entries remain historical records of their individual runs.
+
+| Execution | Observed result | Overall elapsed time |
+| --- | --- | --- |
+| Approved host `xcodebuild test` | `LaterMacUITests/LibraryUITests/testEmptyLibrary` passed: 1 test, zero failures | 14.00s |
+| Sandboxed `test-without-building` using the built runner | Test service connection failed with error 159, “Sandbox restriction”; no passing test | 1.16s |
+
+Local diagnostic artifacts (not checked into the repository):
+
+- [Host pass, line 280](/private/tmp/later-xctest-diagnosis-20260921.log:280);
+  result bundle: `/tmp/later-xctest-diagnosis-20260921.xcresult`.
+- [Sandbox failure, line 123](/private/tmp/later-xctest-sandbox-runner-20260921.log:123);
+  result bundle: `/tmp/later-xctest-sandbox-runner-20260921.xcresult`.
+
+This verifies automation startup and one synthetic UI test. The full Mac suite
+remains unverified by this comparison. Earlier logs include a 60-second
+automation-mode timeout; this comparison establishes a working execution path
+without proving that every historical timeout had the same cause. No app source
+or security-setting changes were needed for this repair.
+
+## Run focused Mac UI tests
+
+In Codex, request narrowly approved host execution for the specific test command
+and run the entire invocation on the host. Alternatively, run it in local Terminal
+or select the case in Xcode. A logging wrapper does not grant host access.
+Use the existing check logger to retain full output and report status, elapsed
+time, and bounded failure diagnostics. From the repository root, run this snippet
+with Bash (`bash` in Terminal, or a Bash command in Codex):
+
+```sh
+source apps/ReadingList/scripts/check-log.sh
+later_check 'Later Mac UI: testEmptyLibrary' \
+  env DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer \
+  xcodebuild \
+    -project apps/ReadingList/ReadingList.xcodeproj \
+    -scheme LaterMac -configuration Debug \
+    -destination 'platform=macOS,arch=arm64' \
+    -derivedDataPath /tmp/reading-build \
+    CODE_SIGN_IDENTITY=- \
+    -parallel-testing-enabled NO \
+    -only-testing:LaterMacUITests/LibraryUITests/testEmptyLibrary \
+    test
+```
+
+Replace `-only-testing` with the case(s) relevant to the changed behavior. Keep
+the existing synthetic UI-test setup; inspect the full log to confirm the intended
+test count and result. `testEmptyLibrary` establishes startup and the empty-state
+interaction only, so choose additional cases when validating other behavior.
+
+Set `DEVELOPER_DIR` explicitly: the diagnostic host's default `xcode-select -p`
+points to `/Library/Developer/CommandLineTools`. This command selects full Xcode
+without changing the machine-wide developer directory. If macOS requests XCTest
+authorization, the operator approves it interactively; see Apple's
+[Xcode 13 testing authorization guidance](https://developer.apple.com/documentation/xcode-release-notes/xcode-13-release-notes).
+
+After a sandbox test-service failure, switching to approved host execution is a
+concrete environment change that justifies a retry. If host execution is
+unavailable, use available native inspection and report the remaining XCTest gap.
+Retain the source, signing, and security settings; this failure calls for correcting
+the execution boundary. Diagnose other failures from their own logs rather than
+assuming that every automation timeout is a sandbox restriction.
+
 # Reader heading follows summary — 2026-09-20
 
 The owner requested the generated or edited list title in the content-pane
