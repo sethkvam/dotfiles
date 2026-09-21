@@ -4,6 +4,21 @@ Run these steps in your local Terminal. They build the current checkout and
 replace `~/Applications/LaterMac.app`. Installing does not commit or push code.
 Use full Xcode at `/Applications/Xcode.app`.
 
+For a single-command update **without backups**, run:
+
+```sh
+bash ~/.dotfiles/apps/ReadingList/scripts/update-mac.sh
+```
+
+The script builds, verifies, stops this installation's app and collector,
+copies the app, verifies the installed bundle, reopens it, and attempts to open
+System Settings > Privacy & Security > Full Disk Access so you can enable the
+updated collector yourself. If Settings cannot open, it prints the manual path.
+Library data is
+left in place. If a collector remains or restarts, it stops before copying.
+The library and collection checks in step 4 still need to be done in the app.
+The manual procedure below includes an optional backup.
+
 ## 1. Review and build
 
 ```sh

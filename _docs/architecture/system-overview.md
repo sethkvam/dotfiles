@@ -291,6 +291,9 @@ flowchart TD
     %% source[apps_ReadingList_docs_OWNER_SETUP_md]: apps/ReadingList/docs/OWNER-SETUP.md
     apps_ReadingList_generate_project_py["ReadingList native source + project generator"] -->|manual generation| readingXcode["Xcode native build"]
     apps_ReadingList_scripts_build_sh["ReadingList build and fixture checks"] -->|local validation| readingXcode
+    %% source[apps_ReadingList_scripts_update_mac_sh]: apps/ReadingList/scripts/update-mac.sh
+    apps_ReadingList_scripts_update_mac_sh["Manual Mac update script"] -->|build and verify| readingXcode
+    apps_ReadingList_scripts_update_mac_sh -->|install without backup and reopen| readingMac
     %% source[apps_ReadingList_scripts_mac_startup_smoke_py]: apps/ReadingList/scripts/mac-startup-smoke.py
     apps_ReadingList_scripts_mac_startup_smoke_py["Synthetic Mac startup check"] -->|stale socket recovery| readingMac
     apps_ReadingList_Config_collector_plist["Bundled collector LaunchAgent"] -->|owner registers| readingMac["Later Mac app + one collector writer"]
