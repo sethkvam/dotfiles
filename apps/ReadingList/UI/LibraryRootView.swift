@@ -15,6 +15,13 @@ struct LibraryRootView: View {
     @State private var showingImportConfirmation = false
     @State private var showingRemoveAllConfirmation = false
 #if os(macOS)
+    @State private var readerOccurrence: String?
+    @State private var showingQuickFind = false
+    @State private var scrollID: String?
+    @FocusState private var focusedRow: String?
+    @State private var returnFocusID: String?
+    @State private var revealID: String?
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var showingDownloads = false
     @State private var showingCollection = false
 #endif
@@ -41,10 +48,15 @@ struct LibraryRootView: View {
                 }
             }()
             let kindMatch = tab == .history || (tab == .unreadTexts ? item.isText : !item.isText)
+#if os(macOS)
+            let categoryQueryMatch = !needle.isEmpty && categoryNames(for: item).contains { $0.localizedCaseInsensitiveContains(needle) }
+#else
+            let categoryQueryMatch = false
+#endif
             return wanted.contains(item.state) && kindMatch && categoryMatch && (needle.isEmpty ||
                 item.displayTitle.lowercased().contains(needle) ||
                 item.url.lowercased().contains(needle) ||
-                item.domain.lowercased().contains(needle))
+                item.domain.lowercased().contains(needle) || categoryQueryMatch)
         }
     }
 
@@ -73,7 +85,7 @@ struct LibraryRootView: View {
                     tab = isText ? .unreadTexts : .unreadLinks
                     categoryFilter = .all; query = ""
 #if os(macOS)
-                    selectedID = id
+                    revealItem(id)
 #else
                     selectedID = nil
 #endif
@@ -89,7 +101,9 @@ struct LibraryRootView: View {
         .onChange(of: tab) { _, tab in
             if tab == .unreadTexts { categoryFilter = .all }
 #if os(macOS)
-            selectedID = filteredItems.first?.id
+            readerOccurrence = nil
+            if let revealID { selectedID = revealID }
+            else { selectedID = nil; scrollID = nil; focusedRow = nil }
 #else
             selectedID = nil
 #endif
@@ -101,7 +115,8 @@ struct LibraryRootView: View {
 #if os(macOS)
             model.endCategoryDrag()
             showingDownloads = false; showingCollection = false
-            selectedID = filteredItems.first?.id
+            readerOccurrence = nil; showingQuickFind = false
+            selectedID = nil; scrollID = nil; focusedRow = nil; revealID = nil; returnFocusID = nil
 #else
             selectedID = nil
 #endif
@@ -116,9 +131,9 @@ struct LibraryRootView: View {
 
     #if os(macOS)
     private var macLayout: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: Binding<LibraryTab?>(
-                get: { tab }, set: { if let selection = $0 { tab = selection } }
+                get: { tab }, set: { if let selection = $0 { readerOccurrence = nil; tab = selection } }
             )) {
                 NavigationLink(value: LibraryTab.unreadLinks) {
                     Label("Unread Links", systemImage: "tray.full")
@@ -148,28 +163,49 @@ struct LibraryRootView: View {
             .springLoadingBehavior(.disabled)
             .navigationTitle("Library")
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 270)
-        } content: {
-            itemList
-                .frame(minWidth: 320)
-                .navigationSplitViewColumnWidth(min: 320, ideal: 370, max: 480)
-                .navigationTitle(tab.title)
-                .searchable(text: $query, placement: .sidebar, prompt: tab.searchPrompt)
         } detail: {
-            if let item = selectedItem {
-                detail(item)
-                    .id(item.url + "\u{0}" + item.occurrenceID)
-            } else {
-                ContentUnavailableView("Select an item", systemImage: "book.closed", description: Text("Choose an item to see its details."))
+            ZStack {
+                macItemList
+                    .opacity(readerOccurrence == nil ? 1 : 0)
+                    .allowsHitTesting(readerOccurrence == nil)
+                    .accessibilityHidden(readerOccurrence != nil)
+                    .disabled(readerOccurrence != nil)
+                if readerOccurrence != nil, let item = selectedItem {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Button("Back to list", systemImage: "chevron.left") { returnToList() }
+                                .accessibilityIdentifier("back-to-list")
+                                .keyboardShortcut("[", modifiers: .command)
+                            Spacer()
+                            Text(tab.title).font(.callout).foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 24).padding(.vertical, 10)
+                        Divider()
+                        detail(item).id(item.id + "\u{0}" + item.occurrenceID)
+                    }
+                    .background(Color(nsColor: .windowBackgroundColor))
+                }
             }
+            .frame(minWidth: 420)
+            .navigationTitle(tab.title)
         }
         .navigationSplitViewStyle(.balanced)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { createButton }
             ToolbarItem(placement: .primaryAction) {
-                Button("Collect", systemImage: "arrow.clockwise") { Task { await model.collectNow() } }
-                    .labelStyle(.titleAndIcon)
-                    .disabled(model.isBusy || !model.canMutate)
-                    .accessibilityIdentifier("collect-now")
+                Button("Quick Find", systemImage: "magnifyingglass") {
+                    returnFocusID = focusedRow ?? selectedID
+                    showingQuickFind = true
+                }
+                .keyboardShortcut("k", modifiers: .command)
+                .accessibilityIdentifier("quick-find")
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button("New link") { creatingText = false }
+                    Button("New text") { creatingText = true }
+                } label: { Label("Add item", systemImage: "plus") }
+                .accessibilityIdentifier("create-new-item")
+                .disabled(!model.canMutate || model.isBusy)
             }
             ToolbarItem(placement: .automatic) {
                 Menu {
@@ -187,16 +223,133 @@ struct LibraryRootView: View {
                 .accessibilityIdentifier("library-actions")
             }
         }
-        .task { selectedID = selectedID ?? filteredItems.first?.id }
-        .onChange(of: filteredItems.map(\.id)) { _, ids in
-            if selectedID == nil || !ids.contains(selectedID!) { self.selectedID = ids.first }
+        .sheet(isPresented: $showingQuickFind, onDismiss: {
+            if let revealID {
+                selectedID = revealID; scrollID = revealID; focusedRow = revealID
+                self.revealID = nil
+            } else if readerOccurrence == nil { focusedRow = returnFocusID }
+        }) {
+            MacQuickFind(model: model, initialQuery: query, choose: { item in
+                revealItem(item.id)
+                showingQuickFind = false
+            }, filter: { value in
+                query = value; readerOccurrence = nil; showingQuickFind = false
+            })
         }
+        .onChange(of: filteredItems.map(\.id)) { old, ids in
+            guard let selectedID, !ids.contains(selectedID) else { return }
+            // Keep the next surviving identity in the old order, even when new
+            // occurrences have been inserted above the owner's reading position.
+            let following = old.drop(while: { $0 != selectedID }).dropFirst()
+            self.selectedID = following.first(where: { ids.contains($0) }) ?? ids.last
+            readerOccurrence = nil
+            focusedRow = self.selectedID
+            if let scrollID, !ids.contains(scrollID) { self.scrollID = self.selectedID }
+        }
+        .onChange(of: selectedItem?.occurrenceID) { _, occurrence in
+            if let readerOccurrence, occurrence != readerOccurrence { returnToList() }
+        }
+    }
+
+    private func returnToList() {
+        readerOccurrence = nil
+        focusedRow = selectedID
+    }
+
+    private func revealItem(_ id: String) {
+        guard let item = model.items.first(where: { $0.id == id }) else { return }
+        revealID = id
+        readerOccurrence = nil
+        tab = item.state == .unread ? (item.isText ? .unreadTexts : .unreadLinks) : .history
+        categoryFilter = .all; query = ""
+        selectedID = id; scrollID = id
+        // The destination change is processed before this task yields focus.
+        Task { @MainActor in
+            await Task.yield()
+            guard selectedID == id else { return }
+            focusedRow = id
+            if !showingQuickFind { revealID = nil }
+        }
+    }
+
+    private func categoryNames(for item: LibraryItem) -> [String] {
+        guard !item.isText else { return [] }
+        let ids = Set(model.assignments.filter { $0.url == item.url }.map(\.categoryID))
+        return model.categories.filter { ids.contains($0.id) }.map(\.name)
+    }
+
+    private var macItemList: some View {
+        let items = filteredItems
+        let firstToday = items.first { Calendar.current.isDateInToday($0.latestDate) }?.id
+        let firstEarlier = items.first { !Calendar.current.isDateInToday($0.latestDate) }?.id
+        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(tab.title).font(.largeTitle.weight(.semibold))
+                HStack {
+                    Text(items.count == 1 ? "1 item" : "\(items.count) items").foregroundStyle(.secondary)
+                    if categoryFilter != .all {
+                        Text("·")
+                        Text(categoryFilter == .uncategorized ? "Uncategorized" :
+                            model.categories.first { CategoryFilter.category($0.id) == categoryFilter }?.name ?? "Category")
+                    }
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Label(query, systemImage: "xmark.circle") }
+                            .accessibilityLabel("Clear search: \(query)")
+                            .accessibilityIdentifier("clear-search-button")
+                    }
+                }.font(.callout)
+                if tab == .unreadTexts {
+                    Text("Texts stay on this device · text sync is off").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 16)
+            if items.isEmpty { emptyState }
+            else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 4) {
+                        ForEach(items) { item in
+                            VStack(alignment: .leading, spacing: 8) {
+                                if item.id == firstToday || item.id == firstEarlier {
+                                    Text(Calendar.current.isDateInToday(item.latestDate) ? "Today" : "Earlier")
+                                        .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                                        .padding(.top, 14).padding(.bottom, 6).padding(.horizontal, 14)
+                                        .accessibilityAddTraits(.isHeader)
+                                }
+                                MacQuietRow(model: model, item: item, expanded: selectedID == item.id,
+                                    focused: $focusedRow, toggle: {
+                                        selectedID = selectedID == item.id ? nil : item.id
+                                        focusedRow = item.id
+                                    }, read: {
+                                        readerOccurrence = item.occurrenceID
+                                        focusedRow = nil
+                                    }, decided: { returnToList() })
+                            }.id(item.id)
+                        }
+                    }
+                    .scrollTargetLayout()
+                    .padding(.horizontal, 18).padding(.bottom, 24)
+                    .frame(maxWidth: 900).frame(maxWidth: .infinity)
+                }
+                .scrollPosition(id: $scrollID)
+                .onMoveCommand { direction in
+                    guard direction == .up || direction == .down else { return }
+                    let ids = items.map(\.id)
+                    let current = ids.firstIndex(of: focusedRow ?? selectedID ?? "")
+                    let index = min(max((current ?? (direction == .down ? -1 : ids.count)) + (direction == .down ? 1 : -1), 0), ids.count - 1)
+                    guard ids.indices.contains(index) else { return }
+                    selectedID = ids[index]; focusedRow = ids[index]; scrollID = ids[index]
+                }
+                .onExitCommand { selectedID = nil }
+            }
+        }
+        .background(Color(nsColor: .underPageBackgroundColor).opacity(0.35))
     }
 
     private func categorySidebarRow(_ title: String, systemImage: String, filter: CategoryFilter, color: String? = nil, expand: (() -> Void)? = nil) -> some View {
         Button {
             if model.categoryDragActive && NSEvent.pressedMouseButtons != 0 { expand?(); return }
             if tab == .unreadTexts { tab = .unreadLinks }
+            readerOccurrence = nil; selectedID = nil; scrollID = nil
             categoryFilter = filter
         } label: {
             HStack {
@@ -314,11 +467,23 @@ struct LibraryRootView: View {
         let generation = model.accountGeneration
         if item.isText {
             TextContentPane(model: model, item: item) {
-                if generation == model.accountGeneration { selectedID = nil }
+                if generation == model.accountGeneration {
+#if os(macOS)
+                    returnToList()
+#else
+                    selectedID = nil
+#endif
+                }
             }
         } else {
             ReaderContentPane(model: model, item: item) {
-                if generation == model.accountGeneration { selectedID = nil }
+                if generation == model.accountGeneration {
+#if os(macOS)
+                    returnToList()
+#else
+                    selectedID = nil
+#endif
+                }
             }
         }
     }
@@ -653,7 +818,10 @@ private struct MacLibraryStatus: View {
     var body: some View {
         let collection = CollectionStatusPresentation(result: model.collectionStatus)
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 18) {
+            HStack(spacing: 12) {
+                Button("Collect", systemImage: "arrow.clockwise") { Task { await model.collectNow() } }
+                    .disabled(model.isBusy || !model.canMutate)
+                    .accessibilityIdentifier("collect-now")
                 Button { showingDownloads = false; showingCollection.toggle() } label: {
                     HStack(spacing: 6) {
                         if model.collectionActivity != nil { ProgressView().controlSize(.mini).accessibilityHidden(true) }

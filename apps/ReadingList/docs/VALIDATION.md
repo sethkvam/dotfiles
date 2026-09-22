@@ -1,5 +1,10 @@
 # Mac XCTest execution workflow
 
+Quiet-list implementation and focused native results are recorded in the
+[2026-09-21 quiet-list evidence](evidence/2026-09-21-quiet-list/README.md),
+including light/dark screenshots, command scope, timings, and remaining
+accessibility acceptance boundaries.
+
 ## Confirmed execution boundary — 2026-09-21
 
 Later's Mac UI automation works on the host. The diagnostic comparison below
