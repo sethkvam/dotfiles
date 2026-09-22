@@ -1,5 +1,7 @@
 # Later — native self-text reading library
 
+For a local, one-row-per-link SQLite copy, see [analytics](analytics/README.md).
+
 The selected native Mac utility direction is [Variant A — Compact dialogs](docs/COMPACT-DIALOGS.md).
 
 A native SwiftUI Library for Mac and iPhone with Unread Links and Unread Texts. Texts stay on the Mac; the iPhone text section awaits specific sync approval. Open visits the original website and

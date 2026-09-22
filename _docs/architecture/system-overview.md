@@ -316,6 +316,15 @@ flowchart TD
     apps_ReadingList_Content_ContentFetcher_swift["Bundled bounded reader extraction"] -->|download or refresh| readingPublicWeb["Public original sites"]
     readingMac -->|local content requests| readingContentCache
     readingPhone -->|local content requests| readingContentCache
+    %% source[apps_ReadingList_analytics_refresh_py]: apps/ReadingList/analytics/refresh.py
+    %% source[apps_ReadingList_analytics_links_sqlite3]: apps/ReadingList/analytics/schema.sql
+    %% source[readingLibraryStore]: apps/ReadingList/Core/LibraryStore.swift
+    apps_ReadingList_analytics_refresh_py["Manual link analytics copy"] -->|read-only snapshots| readingLibraryStore["Device-local library SQLite"]
+    apps_ReadingList_analytics_refresh_py -->|read-only snapshot| readingContentCache
+    apps_ReadingList_analytics_refresh_py -->|transactional refresh| apps_ReadingList_analytics_links_sqlite3["Local analytics SQLite; ignored by Git"]
+    %% source[apps_ReadingList_analytics_enrich_x_py]: apps/ReadingList/analytics/enrich_x.py
+    apps_ReadingList_analytics_enrich_x_py["Manual bounded enrichment batches"] -->|bounded read; paid credits| readingXAPI["Official X API"]
+    apps_ReadingList_analytics_enrich_x_py -->|evidence and verified fields| apps_ReadingList_analytics_links_sqlite3
     %% source[apps_ReadingList_Content_SummaryProvider_swift]: apps/ReadingList/Content/SummaryProvider.swift
     %% source[apps_ReadingList_Core_SummaryLedger_swift]: apps/ReadingList/Core/SummaryLedger.swift
     %% source[apps_ReadingList_Core_SummaryCredential_swift]: apps/ReadingList/Core/SummaryCredential.swift
