@@ -4,6 +4,7 @@ import SwiftUI
 struct ItemNotesSection: View {
     @Bindable var model: LibraryModel
     let item: LibraryItem
+    var expandRequest: UUID? = nil
     @State private var notes: String?
     @State private var showingEditor = false
     @State private var notesExpanded = false
@@ -34,6 +35,7 @@ struct ItemNotesSection: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: item.id + String(model.accountGeneration)) { notes = nil; await load() }
+        .onChange(of: expandRequest) { _, request in if request != nil { notesExpanded = true } }
         .onChange(of: model.accountGeneration) { _, _ in showingEditor = false; notes = nil }
         .sheet(isPresented: $showingEditor) {
             NotesEditor(model: model, item: item, original: notes ?? "") { notes = $0 }

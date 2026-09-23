@@ -228,6 +228,7 @@ private struct PhoneCategoryEditor: View {
 struct CategoryAssignmentMenu: View {
     @Bindable var model: LibraryModel
     let item: LibraryItem
+    var compactLabel = false
     @State private var showingCategoryEditor = false
 
     private var assignedIDs: Set<String> {
@@ -265,7 +266,11 @@ struct CategoryAssignmentMenu: View {
             Text("Links can have multiple categories")
                 .font(.caption)
         } label: {
-            Label(assignedNames.isEmpty ? "Categories" : "Categories (\(assignedNames.count))", systemImage: "tag")
+            if compactLabel {
+                Image(systemName: "tag").accessibilityLabel("Categories")
+            } else {
+                Label(assignedNames.isEmpty ? "Categories" : "Categories (\(assignedNames.count))", systemImage: "tag")
+            }
         }
         .buttonStyle(.bordered)
         .accessibilityIdentifier("category-assignment-menu")

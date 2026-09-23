@@ -5,12 +5,9 @@ final class LibraryUITests: XCTestCase {
     func testSummaryTitleEditingPreservesSourceAndUnreadDecision() {
         let app = launch()
         let window = surface(app)
-        XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
-        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
-        let compact = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 718, dy: 498))
-        corner.click(forDuration: 0.1, thenDragTo: compact)
-        openReader(app, row: firstRow(app))
-        XCTAssertTrue(window.buttons["back-to-list"].isHittable)
+        let row = firstRow(app)
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        openReader(app, row: row)
         XCTAssertTrue(window.buttons["mark-read-button"].isHittable)
         XCTAssertTrue(window.frame.contains(window.buttons["collection-status-button"].frame))
         app.buttons["edit-title-button"].click()
@@ -20,58 +17,40 @@ final class LibraryUITests: XCTestCase {
         let title = "A deliberately quieter online reading habit with a long title that remains readable in a compact window"
         field.typeText(title)
         app.buttons["save-summary-title-button"].click()
-        XCTAssertTrue(app.buttons["edit-title-button"].waitForExistence(timeout: 5))
-        let updatedTitle = NSPredicate { _, _ in
-            // Selectable SwiftUI Text exposes its current text on the native child.
+        let updated = NSPredicate { _, _ in
             let heading = app.staticTexts["reader-title"].staticTexts.firstMatch
             return heading.label.contains(title) || (heading.value as? String ?? "").contains(title)
         }
-        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: updatedTitle, object: nil)], timeout: 5), .completed, "Title label: \(app.staticTexts["reader-title"].label); value: \(String(describing: app.staticTexts["reader-title"].value))")
-        capture(app, "reader-title-immediately-after-save")
-        XCTAssertTrue(app.buttons["mark-read-button"].isEnabled)
-        app.buttons["back-to-list"].click()
-        XCTAssertTrue(firstRow(app).label.contains(title))
-        capture(app, "reader-quiet-compact-list")
-        openReader(app, row: firstRow(app))
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: updated, object: nil)], timeout: 5), .completed)
+        XCTAssertTrue(row.label.contains(title), "The list and reader share the owner title")
+        XCTAssertTrue(app.buttons["mark-read-button"].isEnabled, "Editing leaves it unread")
         window.scrollViews.element(boundBy: 1).scroll(byDeltaX: 0, deltaY: -800)
         app.disclosureTriangles["Details"].coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 24, dy: 8)).click()
         XCTAssertTrue(app.staticTexts["reader-source-title"].waitForExistence(timeout: 5))
-        XCTAssertTrue(window.buttons["back-to-list"].isHittable)
-        XCTAssertTrue(window.buttons["mark-read-button"].isHittable)
-        capture(app, "reader-quiet-compact-details")
+        capture(app, "reading-desk-title-details")
     }
 
-    func testQuietListExpansionReaderReturnAndQuickFind() {
+    func testReadingDeskSelectionQuickFindAndCompletion() {
         let app = launch()
         let row = firstRow(app)
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         let original = row.identifier
         row.click()
-        XCTAssertEqual(row.value as? String, "Expanded")
-        XCTAssertFalse(app.buttons["back-to-list"].exists)
-        XCTAssertFalse(app.webViews.firstMatch.exists, "A preview never creates a web surface")
-        row.click()
-        XCTAssertEqual(row.value as? String, "Collapsed")
+        XCTAssertEqual(row.value as? String, "Selected")
+        XCTAssertTrue(app.buttons["mark-read-button"].waitForExistence(timeout: 5))
+        XCTAssertTrue(row.exists, "The list remains beside the reader")
         XCTAssertFalse(app.buttons["read-item"].exists)
         let second = surface(app).buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-'")).element(boundBy: 1)
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertEqual(second.value as? String, "Selected", "Down selects the adjacent visible item")
+        app.typeKey(.return, modifierFlags: [])
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertEqual(second.value as? String, "Selected", "Reader keys do not move list selection")
         second.click()
-        XCTAssertEqual(second.value as? String, "Expanded")
+        XCTAssertEqual(second.value as? String, "Selected")
+        XCTAssertNotEqual(row.value as? String, "Selected")
         row.click()
-        XCTAssertEqual(second.value as? String, "Collapsed")
-        let position = row.frame.minY
-        openReader(app, row: row)
         XCTAssertTrue(app.buttons["download-now-button"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["mark-read-button"].isEnabled)
-        XCTAssertFalse(row.exists, "The retained list is hidden from accessibility while reading")
-        capture(app, "reader-quiet-full")
-        app.buttons["back-to-list"].click()
-        XCTAssertTrue(row.waitForExistence(timeout: 5))
-        XCTAssertEqual(row.frame.minY, position, accuracy: 2)
-        XCTAssertEqual(row.value as? String, "Expanded")
-        app.typeKey(.space, modifierFlags: [])
-        XCTAssertEqual(row.value as? String, "Collapsed", "Back restores keyboard activation to the row")
-        app.typeKey(.space, modifierFlags: [])
-        XCTAssertEqual(row.value as? String, "Expanded")
         app.typeKey("k", modifierFlags: .command)
         let search = app.textFields["quick-find-query"]
         XCTAssertTrue(search.waitForExistence(timeout: 5))
@@ -79,28 +58,106 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No matches"].waitForExistence(timeout: 5))
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(search.waitForNonExistence(timeout: 5))
-        app.typeKey(.space, modifierFlags: [])
-        XCTAssertEqual(row.value as? String, "Collapsed", "Escape restores focus without altering list context")
+        XCTAssertEqual(row.value as? String, "Selected")
         app.buttons["quick-find"].click()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.typeText("room for reading")
         let result = app.buttons["quick-find-result-https://example.com/reading"]
         XCTAssertTrue(result.waitForExistence(timeout: 5))
-        XCTAssertTrue(result.label.contains("History"))
-        app.typeKey(.return, modifierFlags: [])
+        result.click()
         XCTAssertTrue(app.buttons["restore-button"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["back-to-list"].exists, "Quick Find expands before full reading")
         app.buttons["quick-find"].click()
+        XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.typeText("batteries")
         let textResult = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'quick-find-result-' AND label CONTAINS 'Buy batteries'")).firstMatch
         XCTAssertTrue(textResult.waitForExistence(timeout: 5))
-        XCTAssertTrue(textResult.label.contains("Unread Texts"))
         textResult.click()
-        XCTAssertTrue(app.buttons["read-item"].waitForExistence(timeout: 5))
-        app.buttons["read-item"].click()
         XCTAssertTrue(app.staticTexts["text-content"].waitForExistence(timeout: 5))
-        app.buttons["back-to-list"].click()
+        XCTAssertTrue(app.buttons["mark-read-at-end"].exists)
         XCTAssertFalse(app.buttons[original].exists)
-        capture(app, "reader-quiet-text-list")
+        capture(app, "reading-desk-text")
+    }
+
+    func testCompactDeskRetainsReaderAndStatus() {
+        let app = launch()
+        let window = surface(app)
+        XCTAssertTrue(firstRow(app).waitForExistence(timeout: 8))
+        let corner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1)).withOffset(CGVector(dx: -2, dy: -2))
+        let compact = window.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 718, dy: 498))
+        corner.click(forDuration: 0.1, thenDragTo: compact)
+        firstRow(app).click()
+        XCTAssertTrue(app.staticTexts["reader-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["mark-read-button"].isHittable)
+        XCTAssertTrue(window.buttons["collection-status-button"].isHittable)
+        capture(app, "reading-desk-compact")
+        let compactCorner = window.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 1))
+            .withOffset(CGVector(dx: -2, dy: -2))
+        let wide = window.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: 1098, dy: 718))
+        compactCorner.click(forDuration: 0.1, thenDragTo: wide)
+        XCTAssertTrue(firstRow(app).waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["reader-title"].isHittable)
+        XCTAssertTrue(window.buttons["collection-status-button"].isHittable)
+    }
+
+    func testReadingDeskLightAppearance() {
+        let app = launch(["--ui-light"])
+        let row = firstRow(app)
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        row.click()
+        XCTAssertTrue(app.staticTexts["reader-title"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["collection-status-button"].exists)
+        capture(app, "reading-desk-light")
+    }
+
+    func testReaderPositionRestoresAfterBrowsingAnotherItem() {
+        let app = launch()
+        let rows = surface(app).buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-'"))
+        let first = rows.element(boundBy: 0)
+        let second = rows.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 8))
+        first.click()
+        app.buttons["download-now-button"].click()
+        XCTAssertTrue(savedArticle(in: surface(app)).waitForExistence(timeout: 12))
+        let title = app.staticTexts["reader-title"]
+        let initialY = title.frame.minY
+        let reader = app.scrollViews["reader-pane"]
+        XCTAssertTrue(reader.waitForExistence(timeout: 5))
+        reader.scroll(byDeltaX: 0, deltaY: -600)
+        let scrolledY = title.frame.minY
+        XCTAssertLessThan(scrolledY, initialY - 100)
+        second.click()
+        first.click()
+        XCTAssertTrue(savedArticle(in: surface(app)).waitForExistence(timeout: 8))
+        XCTAssertEqual(title.frame.minY, scrolledY, accuracy: 35)
+        XCTAssertTrue(app.buttons["mark-read-button"].isEnabled)
+        capture(app, "reading-desk-restored-position")
+    }
+
+    func testListDividerWidthRestoresAfterRelaunch() {
+        let app = launch()
+        let divider = surface(app).splitters.element(boundBy: 1)
+        XCTAssertTrue(divider.waitForExistence(timeout: 8), app.debugDescription)
+        let before = divider.frame.minX
+        let sidebarDivider = surface(app).splitters.element(boundBy: 0).frame.minX
+        let delta: CGFloat = before - sidebarDivider > 385 ? -65 : 65
+        let start = divider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        start.click(forDuration: 0.2, thenDragTo: start.withOffset(CGVector(dx: delta, dy: 0)))
+        let preferred = divider.frame.minX
+        XCTAssertGreaterThan(abs(preferred - before), 25, "The list/reader divider should resize")
+        app.terminate()
+        app.launch(); app.activate()
+        if !surface(app).waitForExistence(timeout: 5) {
+            app.typeKey("n", modifierFlags: .command)
+        }
+        let restored = surface(app).splitters.element(boundBy: 1)
+        guard restored.waitForExistence(timeout: 8) else {
+            XCTFail("The library window did not reopen: \(app.debugDescription)")
+            return
+        }
+        XCTAssertEqual(restored.frame.minX, preferred, accuracy: 12, "The preferred width should survive relaunch")
+        let reset = restored.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        reset.click(forDuration: 0.2, thenDragTo: reset.withOffset(CGVector(dx: -delta, dy: 0)))
     }
 
     func testCategoryCreateAssignFilterHistoryAndDelete() {
@@ -115,7 +172,7 @@ final class LibraryUITests: XCTestCase {
         firstRow(app).click()
         app.menuButtons["category-assignment-menu"].click()
         app.menuItems.matching(NSPredicate(format: "identifier BEGINSWITH 'category-toggle-'")).firstMatch.click()
-        XCTAssertFalse(app.buttons["back-to-list"].exists, "Assignment performs only its own action")
+        XCTAssertEqual(firstRow(app).value as? String, "Selected", "Assignment keeps the reader selection")
         app.buttons["sidebar-category-Weekend"].click()
         let row = app.buttons[original]
         XCTAssertTrue(row.waitForExistence(timeout: 5))
@@ -125,10 +182,9 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(app.buttons["quick-find-result-https://example.com/a-quieter-internet"].waitForExistence(timeout: 5))
         app.buttons["quick-find-filter"].click()
         openReader(app, row: row)
-        app.buttons["back-to-list"].click()
         XCTAssertTrue(row.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["clear-search-button"].exists, "Back keeps the query")
-        XCTAssertTrue(app.buttons["sidebar-category-Weekend"].isSelected, "Back keeps the category")
+        XCTAssertTrue(app.buttons["clear-search-button"].exists, "The search remains available")
+        XCTAssertTrue(app.buttons["sidebar-category-Weekend"].isSelected, "The category remains selected")
         app.buttons["mark-read-button"].click()
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))
         XCTAssertTrue(app.buttons["undo-button"].waitForExistence(timeout: 5))
@@ -162,11 +218,10 @@ final class LibraryUITests: XCTestCase {
         notes.click(); notes.typeText("Synthetic first paragraph.\n\nSecond paragraph stays intact.")
         app.buttons["confirm-create-item"].click()
         XCTAssertTrue(firstRow(app).waitForExistence(timeout: 5))
-        XCTAssertEqual(firstRow(app).value as? String, "Expanded", "Creation reveals the saved item")
+        XCTAssertEqual(firstRow(app).value as? String, "Selected", "Creation reveals the saved item")
         openReader(app, row: firstRow(app))
         XCTAssertTrue(savedArticle(in: surface(app)).waitForExistence(timeout: 12))
-        surface(app).scrollViews.element(boundBy: 1).scroll(byDeltaX: 0, deltaY: -1500)
-        app.disclosureTriangles.matching(NSPredicate(format: "label BEGINSWITH 'Notes'")).firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 24, dy: 8)).click()
+        app.buttons["reader-notes-button"].click()
         XCTAssertTrue(app.buttons["edit-notes"].waitForExistence(timeout: 5))
         app.buttons["edit-notes"].click()
         let editor = app.textViews["notes-editor"]
@@ -183,7 +238,6 @@ final class LibraryUITests: XCTestCase {
         capture(app, "reader-notes-immediately-after-save")
         XCTAssertTrue(savedNotes.label.contains("Second paragraph") || (savedNotes.value as? String ?? "").contains("Second paragraph"))
         XCTAssertTrue(app.buttons["mark-read-button"].exists)
-        app.buttons["back-to-list"].click()
         add.click(); app.menuItems["New text"].click()
         let text = app.textViews["new-text"]
         XCTAssertTrue(text.waitForExistence(timeout: 5))
@@ -191,10 +245,11 @@ final class LibraryUITests: XCTestCase {
         notes.click(); notes.typeText("Notes for the synthetic text.")
         app.buttons["confirm-create-item"].click()
         XCTAssertTrue(firstRow(app).waitForExistence(timeout: 5))
-        XCTAssertEqual(firstRow(app).value as? String, "Expanded")
+        XCTAssertEqual(firstRow(app).value as? String, "Selected")
         openReader(app, row: firstRow(app))
         XCTAssertTrue(app.staticTexts["text-content"].waitForExistence(timeout: 5))
-        app.disclosureTriangles.matching(NSPredicate(format: "label BEGINSWITH 'Notes'")).firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 24, dy: 8)).click()
+        app.buttons["reader-notes-button"].click()
+        XCTAssertTrue(app.buttons["edit-notes"].waitForExistence(timeout: 5))
         app.buttons["edit-notes"].click()
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.click(); editor.typeText(" Unsaved draft")
@@ -223,7 +278,7 @@ final class LibraryUITests: XCTestCase {
         let child = app.buttons["sidebar-category-Child"]
         XCTAssertTrue(source.waitForExistence(timeout: 5))
         XCTAssertTrue(child.waitForExistence(timeout: 5))
-        if source.value as? String != "Expanded" { source.click() }
+        if source.value as? String != "Selected" { source.click() }
         XCTAssertTrue(app.buttons["mark-read-button"].exists)
         source.click(forDuration: 0.5, thenDragTo: child)
         let undo = app.buttons["undo-button"]
@@ -238,11 +293,12 @@ final class LibraryUITests: XCTestCase {
         source.click(forDuration: 0.5, thenDragTo: child)
         XCTAssertTrue(source.waitForNonExistence(timeout: 5), "Successful assignment immediately updates Uncategorized")
         app.terminate()
-        app.launch()
+        app.launch(); app.activate()
+        if !surface(app).waitForExistence(timeout: 5) { app.typeKey("n", modifierFlags: .command) }
         XCTAssertTrue(child.waitForExistence(timeout: 8))
         child.click()
         XCTAssertTrue(source.waitForExistence(timeout: 5), "Assignment survives relaunch")
-        if source.value as? String != "Expanded" { source.click() }
+        if source.value as? String != "Selected" { source.click() }
         XCTAssertTrue(app.buttons["mark-read-button"].exists, "Assignment preserves unread status")
         source.click(forDuration: 0.5, thenDragTo: child)
         XCTAssertFalse(app.buttons["undo-button"].exists, "An already assigned destination creates no new undo")
@@ -299,10 +355,12 @@ final class LibraryUITests: XCTestCase {
         let window = app.windows.firstMatch
         let menu = window.menuButtons["library-actions"]
         XCTAssertTrue(menu.waitForExistence(timeout: 8), app.debugDescription)
-        window.buttons["collect-now"].click()
         let status = window.buttons["collection-status-button"]
+        status.click()
+        window.buttons["collection-detail-collect"].click()
         XCTAssertTrue(status.waitForExistence(timeout: 5))
-        XCTAssertTrue(status.label.contains("Synthetic library · collection is off"))
+        XCTAssertTrue(app.staticTexts["collection-status"].exists)
+        app.buttons["collection-status-button"].click()
         menu.click()
         app.menuItems["Import previous month…"].click()
         let confirmation = app.sheets.firstMatch
@@ -385,10 +443,8 @@ final class LibraryUITests: XCTestCase {
     }
     private func openReader(_ app: XCUIApplication, row: XCUIElement) {
 #if os(macOS)
-        if row.value as? String != "Expanded" { row.click() }
-        let read = surface(app).buttons["read-item"]
-        XCTAssertTrue(read.waitForExistence(timeout: 5))
-        read.click()
+        row.click()
+        XCTAssertTrue(surface(app).buttons["mark-read-button"].waitForExistence(timeout: 5))
 #else
         row.tap()
 #endif
@@ -635,7 +691,7 @@ final class LibraryUITests: XCTestCase {
         activate(library.buttons["undo-button"])
         XCTAssertTrue(library.buttons[originalID].waitForExistence(timeout: 5))
         activate(library.buttons[originalID])
-        activate(library.buttons["dismiss-button"])
+        activate(dismissControl(in: app))
         XCTAssertTrue(library.buttons["undo-button"].waitForExistence(timeout: 5))
         XCTAssertTrue(library.buttons[siblingID].exists)
         showHistory(app)
@@ -816,7 +872,8 @@ final class LibraryUITests: XCTestCase {
         let storage = library.descendants(matching: .any).matching(identifier: "download-storage").firstMatch
         let bulk = library.descendants(matching: .any).matching(identifier: "download-all-button").firstMatch
 #if os(macOS)
-        app.buttons["downloads-status-button"].click()
+        app.buttons["collection-status-button"].click()
+        app.buttons["status-downloads-section"].click()
 #endif
         XCTAssertTrue(storage.waitForExistence(timeout: 5))
         XCTAssertTrue(bulk.exists)
@@ -836,21 +893,24 @@ final class LibraryUITests: XCTestCase {
         capture(app, "reader-download-saved")
 #if os(iOS)
         activate(library.buttons["Reader actions"])
+        let remove = library.buttons["remove-download-button"]
+#else
+        activate(library.menuButtons["reader-more-actions"])
+        let remove = app.menuItems["remove-download-button"]
 #endif
-        XCTAssertTrue(library.buttons["remove-download-button"].waitForExistence(timeout: 5))
-        activate(library.buttons["remove-download-button"])
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        activate(remove)
         XCTAssertTrue(library.buttons["download-now-button"].waitForExistence(timeout: 8))
         XCTAssertTrue(library.buttons["mark-read-button"].exists)
         capture(app, "reader-download-removed")
 #if os(iOS)
         activate(library.buttons["Close reader"])
-#else
-        app.buttons["back-to-list"].click()
 #endif
         XCTAssertTrue(library.buttons[originalID].waitForExistence(timeout: 5),
                       "Removing the copy keeps the unread library item")
 #if os(macOS)
-        app.buttons["downloads-status-button"].click()
+        app.buttons["collection-status-button"].click()
+        app.buttons["status-downloads-section"].click()
 #endif
         activate(bulk)
         let allSaved = library.descendants(matching: .any).matching(NSPredicate(
@@ -871,8 +931,9 @@ final class LibraryUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         let originalID = row.identifier
         activate(row)
-        XCTAssertTrue(surface(app).buttons["dismiss-button"].waitForExistence(timeout: 5))
-        activate(surface(app).buttons["dismiss-button"])
+        let dismiss = dismissControl(in: app)
+        XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
+        activate(dismiss)
         XCTAssertTrue(surface(app).buttons["undo-button"].waitForExistence(timeout: 5))
         XCTAssertFalse(surface(app).buttons[originalID].exists)
         activate(surface(app).buttons["undo-button"])
@@ -954,7 +1015,23 @@ final class LibraryUITests: XCTestCase {
     private func refreshSavedCopy(in app: XCUIApplication) -> XCUIElement {
 #if os(iOS)
         activate(surface(app).buttons["Reader actions"])
-#endif
         return surface(app).buttons["content-refresh-button"]
+#else
+        let direct = surface(app).buttons["content-refresh-button"]
+        if direct.exists { return direct }
+        activate(surface(app).menuButtons["reader-more-actions"])
+        return app.menuItems["content-refresh-button"]
+#endif
+    }
+
+    private func dismissControl(in app: XCUIApplication) -> XCUIElement {
+#if os(macOS)
+        let direct = surface(app).buttons["dismiss-button"]
+        if direct.exists { return direct }
+        activate(surface(app).menuButtons["reader-more-actions"])
+        return app.menuItems["dismiss-button"]
+#else
+        return surface(app).buttons["dismiss-button"]
+#endif
     }
 }

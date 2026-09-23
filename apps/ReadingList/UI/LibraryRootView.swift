@@ -16,9 +16,20 @@ struct LibraryRootView: View {
     @State private var showingRemoveAllConfirmation = false
 #if os(macOS)
     @State private var readerOccurrence: String?
+    @State private var staleOccurrence = false
     @State private var showingQuickFind = false
     @State private var scrollID: String?
+    @State private var listAnchors: [String: String] = [:]
+    @State private var selections: [String: String] = [:]
+    @State private var readerAnchors: [String: String] = [:]
+    @State private var readerOffsets: [String: CGFloat] = [:]
+    @State private var compactReader = false
+    @State private var lastWindowWidth: CGFloat = 0
+    @AppStorage("later.mac.listWidth", store: ProcessInfo.processInfo.arguments.contains("--ui-testing")
+        ? UserDefaults(suiteName: "com.sethkvam.Later.UITests") : nil)
+    private var preferredListWidth = 320.0
     @FocusState private var focusedRow: String?
+    @FocusState private var readerFocused: Bool
     @State private var returnFocusID: String?
     @State private var revealID: String?
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
@@ -98,12 +109,14 @@ struct LibraryRootView: View {
             Button("Import") { Task { await model.importPreviousMonth() } }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Older links keep their original dates and decisions.") }
-        .onChange(of: tab) { _, tab in
+        .onChange(of: tab) { oldTab, tab in
+#if os(macOS)
+            listAnchors[anchorKey(tab: oldTab, filter: categoryFilter)] = scrollID
+#endif
             if tab == .unreadTexts { categoryFilter = .all }
 #if os(macOS)
-            readerOccurrence = nil
-            if let revealID { selectedID = revealID }
-            else { selectedID = nil; scrollID = nil; focusedRow = nil }
+            if let revealID { selectID(revealID, reveal: true) }
+            else { restoreSelection() }
 #else
             selectedID = nil
 #endif
@@ -115,8 +128,9 @@ struct LibraryRootView: View {
 #if os(macOS)
             model.endCategoryDrag()
             showingDownloads = false; showingCollection = false
-            readerOccurrence = nil; showingQuickFind = false
+            readerOccurrence = nil; staleOccurrence = false; showingQuickFind = false
             selectedID = nil; scrollID = nil; focusedRow = nil; revealID = nil; returnFocusID = nil
+            listAnchors.removeAll(); selections.removeAll(); readerAnchors.removeAll(); readerOffsets.removeAll(); compactReader = false
 #else
             selectedID = nil
 #endif
@@ -125,15 +139,37 @@ struct LibraryRootView: View {
             if case .category(let id) = categoryFilter, !ids.contains(id) { categoryFilter = .all }
         }
 #if os(macOS)
+        .onChange(of: categoryFilter) { oldFilter, _ in
+            listAnchors[anchorKey(tab: tab, filter: oldFilter)] = scrollID
+            if revealID == nil { restoreSelection() }
+        }
         .safeAreaInset(edge: .bottom) { undoBar }
 #endif
     }
 
     #if os(macOS)
     private var macLayout: some View {
+        GeometryReader { geometry in
+            Group {
+                if geometry.size.width < 700 {
+                    if compactReader, selectedItem != nil {
+                        macReader
+                    } else {
+                        macItemList
+                    }
+                } else {
+                    navigationDesk
+                }
+            }
+            .onAppear { updateWindowWidth(geometry.size.width) }
+            .onChange(of: geometry.size.width) { _, width in updateWindowWidth(width) }
+        }
+    }
+
+    private var navigationDesk: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             List(selection: Binding<LibraryTab?>(
-                get: { tab }, set: { if let selection = $0 { readerOccurrence = nil; tab = selection } }
+                get: { tab }, set: { if let selection = $0 { tab = selection } }
             )) {
                 NavigationLink(value: LibraryTab.unreadLinks) {
                     Label("Unread Links", systemImage: "tray.full")
@@ -164,30 +200,8 @@ struct LibraryRootView: View {
             .navigationTitle("Library")
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 270)
         } detail: {
-            ZStack {
-                macItemList
-                    .opacity(readerOccurrence == nil ? 1 : 0)
-                    .allowsHitTesting(readerOccurrence == nil)
-                    .accessibilityHidden(readerOccurrence != nil)
-                    .disabled(readerOccurrence != nil)
-                if readerOccurrence != nil, let item = selectedItem {
-                    VStack(spacing: 0) {
-                        HStack {
-                            Button("Back to list", systemImage: "chevron.left") { returnToList() }
-                                .accessibilityIdentifier("back-to-list")
-                                .keyboardShortcut("[", modifiers: .command)
-                            Spacer()
-                            Text(tab.title).font(.callout).foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 24).padding(.vertical, 10)
-                        Divider()
-                        detail(item).id(item.id + "\u{0}" + item.occurrenceID)
-                    }
-                    .background(Color(nsColor: .windowBackgroundColor))
-                }
-            }
-            .frame(minWidth: 420)
-            .navigationTitle(tab.title)
+            ReadingDeskSplit(width: $preferredListWidth, list: macItemList, reader: macReader)
+                .navigationTitle(tab.title)
         }
         .navigationSplitViewStyle(.balanced)
         .toolbar {
@@ -225,44 +239,111 @@ struct LibraryRootView: View {
         }
         .sheet(isPresented: $showingQuickFind, onDismiss: {
             if let revealID {
-                selectedID = revealID; scrollID = revealID; focusedRow = revealID
+                selectID(revealID, reveal: true)
                 self.revealID = nil
-            } else if readerOccurrence == nil { focusedRow = returnFocusID }
+            } else { focusedRow = returnFocusID }
         }) {
             MacQuickFind(model: model, initialQuery: query, choose: { item in
                 revealItem(item.id)
                 showingQuickFind = false
             }, filter: { value in
-                query = value; readerOccurrence = nil; showingQuickFind = false
+                query = value; showingQuickFind = false
             })
         }
         .onChange(of: filteredItems.map(\.id)) { old, ids in
-            guard let selectedID, !ids.contains(selectedID) else { return }
+            guard let selectedID else {
+                selectID(ids.first)
+                return
+            }
+            guard !ids.contains(selectedID) else { return }
             // Keep the next surviving identity in the old order, even when new
             // occurrences have been inserted above the owner's reading position.
             let following = old.drop(while: { $0 != selectedID }).dropFirst()
-            self.selectedID = following.first(where: { ids.contains($0) }) ?? ids.last
-            readerOccurrence = nil
-            focusedRow = self.selectedID
+            let preceding = old.prefix(while: { $0 != selectedID }).reversed()
+            selectID(following.first(where: { ids.contains($0) }) ?? preceding.first(where: { ids.contains($0) }) ?? ids.first)
             if let scrollID, !ids.contains(scrollID) { self.scrollID = self.selectedID }
         }
         .onChange(of: selectedItem?.occurrenceID) { _, occurrence in
-            if let readerOccurrence, occurrence != readerOccurrence { returnToList() }
+            if let readerOccurrence, occurrence != readerOccurrence { staleOccurrence = true }
         }
     }
 
     private func returnToList() {
-        readerOccurrence = nil
+        compactReader = false
+        readerFocused = false
         focusedRow = selectedID
+    }
+
+    private func updateWindowWidth(_ width: CGFloat) {
+        let wasNarrow = lastWindowWidth < 930
+        lastWindowWidth = width
+        if width < 930 { columnVisibility = .detailOnly }
+        else if wasNarrow { columnVisibility = .all }
+        if width >= 700 { compactReader = false }
+    }
+
+    private func anchorKey(tab: LibraryTab, filter: CategoryFilter) -> String {
+        "\(tab.rawValue):\(filter)"
+    }
+
+    private func restoreSelection() {
+        let key = anchorKey(tab: tab, filter: categoryFilter)
+        scrollID = listAnchors[key]
+        let remembered = selections[key]
+        selectID(filteredItems.first(where: { $0.id == remembered })?.id ?? filteredItems.first?.id)
+    }
+
+    private func selectID(_ id: String?, reveal: Bool = false) {
+        selectedID = id
+        readerOccurrence = filteredItems.first { $0.id == id }?.occurrenceID
+        staleOccurrence = false
+        if let id { selections[anchorKey(tab: tab, filter: categoryFilter)] = id }
+        if reveal { scrollID = id }
+        if id == nil { compactReader = false }
+    }
+
+    @ViewBuilder private var macReader: some View {
+        if let item = selectedItem {
+            VStack(spacing: 0) {
+                HStack {
+                    Button(lastWindowWidth < 700 ? "Back to list" : "Focus list", systemImage: "chevron.left") {
+                        returnToList()
+                    }
+                    .accessibilityIdentifier(lastWindowWidth < 700 ? "back-to-list" : "focus-list")
+                    .keyboardShortcut("[", modifiers: .command)
+                    .focused($readerFocused)
+                    Spacer()
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                Divider()
+                if staleOccurrence || (readerOccurrence != nil && item.occurrenceID != readerOccurrence) {
+                    ContentUnavailableView {
+                        Label("This item changed", systemImage: "arrow.clockwise")
+                    } description: {
+                        Text("A newer occurrence arrived. Review it before making a reading decision.")
+                    } actions: {
+                        Button("Show updated item") { selectID(item.id) }
+                    }
+                } else {
+                    detail(item)
+                        .id(item.id + "\u{0}" + item.occurrenceID)
+                }
+            }
+            .background(Color(nsColor: .windowBackgroundColor))
+            .accessibilityLabel("Reader")
+        } else {
+            ContentUnavailableView("Select an item", systemImage: "book.closed",
+                description: Text("Choose a link or text from the list to read it here."))
+                .accessibilityIdentifier("reader-no-selection")
+        }
     }
 
     private func revealItem(_ id: String) {
         guard let item = model.items.first(where: { $0.id == id }) else { return }
         revealID = id
-        readerOccurrence = nil
         tab = item.state == .unread ? (item.isText ? .unreadTexts : .unreadLinks) : .history
         categoryFilter = .all; query = ""
-        selectedID = id; scrollID = id
+        selectID(id, reveal: true)
         // The destination change is processed before this task yields focus.
         Task { @MainActor in
             await Task.yield()
@@ -284,7 +365,7 @@ struct LibraryRootView: View {
         let firstEarlier = items.first { !Calendar.current.isDateInToday($0.latestDate) }?.id
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(tab.title).font(.largeTitle.weight(.semibold))
+                Text(tab.title).font(.title2.weight(.semibold))
                 HStack {
                     Text(items.count == 1 ? "1 item" : "\(items.count) items").foregroundStyle(.secondary)
                     if categoryFilter != .all {
@@ -302,7 +383,7 @@ struct LibraryRootView: View {
                     Text("Texts stay on this device · text sync is off").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 32).padding(.top, 24).padding(.bottom, 16)
+            .padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 12)
             if items.isEmpty { emptyState }
             else {
                 ScrollView {
@@ -315,41 +396,49 @@ struct LibraryRootView: View {
                                         .padding(.top, 14).padding(.bottom, 6).padding(.horizontal, 14)
                                         .accessibilityAddTraits(.isHeader)
                                 }
-                                MacQuietRow(model: model, item: item, expanded: selectedID == item.id,
-                                    focused: $focusedRow, toggle: {
-                                        selectedID = selectedID == item.id ? nil : item.id
+                                MacQuietRow(model: model, item: item, selected: selectedID == item.id,
+                                    focused: $focusedRow, select: {
+                                        selectID(item.id)
                                         focusedRow = item.id
+                                        if lastWindowWidth < 700 { compactReader = true }
                                     }, read: {
-                                        readerOccurrence = item.occurrenceID
+                                        selectID(item.id)
                                         focusedRow = nil
-                                    }, decided: { returnToList() })
+                                        readerFocused = true
+                                        if lastWindowWidth < 700 { compactReader = true }
+                                    }, move: { step in
+                                        moveSelection(step, in: items)
+                                    })
                             }.id(item.id)
                         }
                     }
                     .scrollTargetLayout()
-                    .padding(.horizontal, 18).padding(.bottom, 24)
-                    .frame(maxWidth: 900).frame(maxWidth: .infinity)
+                    .padding(.horizontal, 10).padding(.bottom, 20)
+                    .frame(maxWidth: .infinity)
                 }
                 .scrollPosition(id: $scrollID)
                 .onMoveCommand { direction in
-                    guard direction == .up || direction == .down else { return }
-                    let ids = items.map(\.id)
-                    let current = ids.firstIndex(of: focusedRow ?? selectedID ?? "")
-                    let index = min(max((current ?? (direction == .down ? -1 : ids.count)) + (direction == .down ? 1 : -1), 0), ids.count - 1)
-                    guard ids.indices.contains(index) else { return }
-                    selectedID = ids[index]; focusedRow = ids[index]; scrollID = ids[index]
+                    guard focusedRow != nil, direction == .up || direction == .down else { return }
+                    moveSelection(direction == .down ? 1 : -1, in: items)
                 }
-                .onExitCommand { selectedID = nil }
             }
         }
         .background(Color(nsColor: .underPageBackgroundColor).opacity(0.35))
+        .accessibilityLabel("Item list")
+    }
+
+    private func moveSelection(_ step: Int, in items: [LibraryItem]) {
+        let ids = items.map(\.id)
+        let current = ids.firstIndex(of: focusedRow ?? selectedID ?? "") ?? (step > 0 ? -1 : ids.count)
+        let next = min(max(current + step, 0), ids.count - 1)
+        guard ids.indices.contains(next) else { return }
+        selectID(ids[next]); focusedRow = ids[next]; scrollID = ids[next]
     }
 
     private func categorySidebarRow(_ title: String, systemImage: String, filter: CategoryFilter, color: String? = nil, expand: (() -> Void)? = nil) -> some View {
         Button {
             if model.categoryDragActive && NSEvent.pressedMouseButtons != 0 { expand?(); return }
             if tab == .unreadTexts { tab = .unreadLinks }
-            readerOccurrence = nil; selectedID = nil; scrollID = nil
             categoryFilter = filter
         } label: {
             HStack {
@@ -466,26 +555,46 @@ struct LibraryRootView: View {
     @ViewBuilder private func detail(_ item: LibraryItem) -> some View {
         let generation = model.accountGeneration
         if item.isText {
-            TextContentPane(model: model, item: item) {
+            TextContentPane(model: model, item: item, scrollAnchor: readerAnchor(for: item),
+                scrollOffset: readerOffset(for: item)) {
                 if generation == model.accountGeneration {
 #if os(macOS)
-                    returnToList()
+                    if lastWindowWidth < 700 { returnToList() }
 #else
                     selectedID = nil
 #endif
                 }
             }
         } else {
-            ReaderContentPane(model: model, item: item) {
+            ReaderContentPane(model: model, item: item, scrollAnchor: readerAnchor(for: item),
+                scrollOffset: readerOffset(for: item)) {
                 if generation == model.accountGeneration {
 #if os(macOS)
-                    returnToList()
+                    if lastWindowWidth < 700 { returnToList() }
 #else
                     selectedID = nil
 #endif
                 }
             }
         }
+    }
+
+    private func readerAnchor(for item: LibraryItem) -> Binding<String?> {
+#if os(macOS)
+        let key = item.id + "\u{0}" + item.occurrenceID
+        return Binding(get: { readerAnchors[key] }, set: { readerAnchors[key] = $0 })
+#else
+        return .constant(nil)
+#endif
+    }
+
+    private func readerOffset(for item: LibraryItem) -> Binding<CGFloat> {
+#if os(macOS)
+        let key = item.id + "\u{0}" + item.occurrenceID
+        return Binding(get: { readerOffsets[key] ?? 0 }, set: { readerOffsets[key] = $0 })
+#else
+        return .constant(0)
+#endif
     }
 
     private var selectedItem: LibraryItem? { filteredItems.first { $0.id == selectedID } }
@@ -702,6 +811,111 @@ struct LibraryRootView: View {
     }
 }
 
+#if os(macOS)
+/// AppKit owns this one divider so its width can be restored exactly. The
+/// surrounding NavigationSplitView still owns the sidebar and window toolbar.
+private struct ReadingDeskSplit<ListPane: View, ReaderPane: View>: NSViewRepresentable {
+    @Binding var width: Double
+    let list: ListPane
+    let reader: ReaderPane
+
+    func makeNSView(context: Context) -> DeskSplitView {
+        let split = DeskSplitView(frame: .zero)
+        split.isVertical = true
+        split.dividerStyle = .thin
+        let listHost = NSHostingView(rootView: list)
+        let readerHost = NSHostingView(rootView: reader)
+        listHost.sizingOptions = []
+        readerHost.sizingOptions = []
+        split.addArrangedSubview(listHost)
+        split.addArrangedSubview(readerHost)
+        split.delegate = context.coordinator
+        split.onLayout = { [weak split, weak coordinator = context.coordinator] in
+            guard let split else { return }
+            coordinator?.restoreIfNeeded(in: split)
+        }
+        split.onDragEnded = { [weak coordinator = context.coordinator] value in
+            coordinator?.saveDraggedWidth(value)
+        }
+        return split
+    }
+
+    func updateNSView(_ split: DeskSplitView, context: Context) {
+        context.coordinator.width = $width
+        (split.arrangedSubviews[0] as? NSHostingView<ListPane>)?.rootView = list
+        (split.arrangedSubviews[1] as? NSHostingView<ReaderPane>)?.rootView = reader
+        context.coordinator.restoreIfNeeded(in: split)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(width: $width) }
+
+    final class DeskSplitView: NSSplitView {
+        var onLayout: (() -> Void)?
+        var onDragEnded: ((CGFloat) -> Void)?
+        override func layout() {
+            super.layout()
+            onLayout?()
+        }
+        override func mouseDown(with event: NSEvent) {
+            let before = arrangedSubviews.first?.frame.width ?? 0
+            super.mouseDown(with: event)
+            let after = arrangedSubviews.first?.frame.width ?? 0
+            if abs(after - before) > 1 { onDragEnded?(after) }
+        }
+    }
+
+    final class Coordinator: NSObject, NSSplitViewDelegate {
+        var width: Binding<Double>
+        private var restored = false
+        private var restoreScheduled = false
+        private var lastTotalWidth: CGFloat = 0
+
+        init(width: Binding<Double>) { self.width = width }
+
+        func restoreIfNeeded(in split: NSSplitView) {
+            if restored {
+                let total = split.bounds.width
+                guard abs(total - lastTotalWidth) > 1 else { return }
+                lastTotalWidth = total
+                DispatchQueue.main.async { [weak self, weak split] in
+                    guard let self, let split, split.window != nil else { return }
+                    self.applyPreferredWidth(in: split)
+                }
+                return
+            }
+            guard !restored, !restoreScheduled, split.window != nil,
+                  split.bounds.width > 0, split.arrangedSubviews.count == 2 else { return }
+            restoreScheduled = true
+            DispatchQueue.main.async { [weak self, weak split] in
+                guard let self, let split else { return }
+                self.restoreScheduled = false
+                guard !self.restored, split.window != nil else { return }
+                self.restored = true
+                self.lastTotalWidth = split.bounds.width
+                self.applyPreferredWidth(in: split)
+            }
+        }
+
+        private func applyPreferredWidth(in split: NSSplitView) {
+            let lower = split.minPossiblePositionOfDivider(at: 0)
+            let upper = split.maxPossiblePositionOfDivider(at: 0)
+            split.setPosition(min(max(CGFloat(width.wrappedValue), lower), upper), ofDividerAt: 0)
+        }
+
+        func splitView(_ splitView: NSSplitView, constrainSplitPosition proposedPosition: CGFloat,
+                       ofSubviewAt dividerIndex: Int) -> CGFloat {
+            let upper = max(270, min(500, splitView.bounds.width - 320))
+            return min(max(proposedPosition, 270), upper)
+        }
+
+        func saveDraggedWidth(_ value: CGFloat) {
+            guard restored else { return }
+            width.wrappedValue = min(max(Double(value), 270), 500)
+        }
+    }
+}
+#endif
+
 private enum LibraryTab: String, CaseIterable, Identifiable {
     case unreadLinks, unreadTexts, history
     var id: String { rawValue }
@@ -817,80 +1031,61 @@ private struct MacLibraryStatus: View {
 
     var body: some View {
         let collection = CollectionStatusPresentation(result: model.collectionStatus)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                Button("Collect", systemImage: "arrow.clockwise") { Task { await model.collectNow() } }
-                    .disabled(model.isBusy || !model.canMutate)
-                    .accessibilityIdentifier("collect-now")
-                Button { showingDownloads = false; showingCollection.toggle() } label: {
-                    HStack(spacing: 6) {
-                        if model.collectionActivity != nil { ProgressView().controlSize(.mini).accessibilityHidden(true) }
-                        else { Image(systemName: collection.attention == nil ? "arrow.clockwise" : "exclamationmark.triangle") }
-                        Text(model.collectionActivity ?? collection.summary)
-                        if let unresolved = collection.unresolved {
-                            Text(unresolved).foregroundStyle(.orange)
-                        }
-                    }
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityLabel("Collection: \(model.collectionActivity ?? collection.summary)\(collection.unresolved.map { " · " + $0 } ?? "")")
-                .accessibilityIdentifier("collection-status-button")
-                .popover(isPresented: $showingCollection, arrowEdge: .top) {
-                    CollectionDetails(model: model,
-                        setup: { showingCollection = false; setup() },
-                        importMonth: { showingCollection = false; importMonth() })
-                }
-                Spacer(minLength: 0)
-                Button { showingCollection = false; showingDownloads.toggle() } label: {
-                    DownloadStatusLabel(summary: model.downloads)
-                }
-                .accessibilityIdentifier("downloads-status-button")
-                .popover(isPresented: $showingDownloads, arrowEdge: .top) {
-                    DownloadDetails(model: model) { showingDownloads = false; removeDownloads() }
+        HStack(spacing: 8) {
+            let hasIssue = model.errorMessage != nil || collection.attention != nil ||
+                collection.unresolved != nil || model.downloads.failed > 0 || model.downloads.storagePaused || !model.canMutate
+            let label = model.collectionActivity ?? (
+                !model.canMutate ? "Library unavailable" :
+                model.downloads.storagePaused ? "Downloads paused" :
+                model.downloads.failed > 0 ? "Downloads need attention" :
+                collection.attention != nil || collection.unresolved != nil ? "Collection needs attention" :
+                model.errorMessage != nil ? "Library needs attention" : "Status")
+            Button {
+                if showingDownloads || showingCollection {
+                    showingDownloads = false; showingCollection = false
+                } else { showingCollection = true }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: hasIssue ? "exclamationmark.circle" : "circle.dotted")
+                    Text(label)
+                    if hasIssue { Circle().fill(.orange).frame(width: 6, height: 6).accessibilityHidden(true) }
                 }
             }
             .buttonStyle(.borderless)
-            if let issue = model.errorMessage ?? collection.attention {
+            .accessibilityLabel("Status: \(model.collectionActivity ?? collection.summary); \(model.downloads.failed) failed downloads")
+            .accessibilityIdentifier("collection-status-button")
+            .popover(isPresented: Binding(
+                get: { showingCollection || showingDownloads },
+                set: { if !$0 { showingCollection = false; showingDownloads = false } }
+            ), arrowEdge: .top) {
+                VStack(spacing: 0) {
+                    HStack {
+                        Button("Collection") { showingCollection = true; showingDownloads = false }
+                            .accessibilityIdentifier("status-collection-section")
+                        Button("Downloads") { showingDownloads = true; showingCollection = false }
+                            .accessibilityIdentifier("status-downloads-section")
+                    }
+                    .buttonStyle(.bordered)
+                    .padding(16)
+                    if showingDownloads {
+                        DownloadDetails(model: model) { showingDownloads = false; removeDownloads() }
+                    } else {
+                        CollectionDetails(model: model,
+                            setup: { showingCollection = false; setup() },
+                            importMonth: { showingCollection = false; importMonth() })
+                    }
+                }
+            }
+            if let issue = model.errorMessage ?? (!model.canMutate ? model.syncStatus : nil) {
                 Label(issue, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .foregroundStyle(.red).lineLimit(1)
                     .accessibilityIdentifier("error-status")
             }
-            if !model.canMutate || model.syncStatus.contains("setup required") {
-                Text(model.syncStatus).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if model.collectionStatus.contains("Local build:") {
-                Text("Open Later after login to start collection.").foregroundStyle(.secondary)
-            }
+            Spacer(minLength: 0)
         }
-        .font(.callout)
-        .padding(.horizontal, 16).padding(.vertical, 8)
+        .font(.caption)
+        .padding(.horizontal, 12).padding(.vertical, 5)
         .background(.bar)
-    }
-}
-
-private struct DownloadStatusLabel: View {
-    let summary: DownloadSummary
-    var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "arrow.down.circle")
-            if summary.batchTotal > 0 {
-                if summary.queued > 0 && !summary.batchCancelled && !summary.storagePaused {
-                    ProgressView(value: Double(summary.batchCompleted), total: Double(summary.batchTotal))
-                        .frame(width: 65)
-                        .accessibilityHidden(true)
-                }
-                Text("\(summary.batchCompleted)/\(summary.batchTotal) saved in batch")
-            } else { Text("\(summary.saved) saved copies") }
-            if summary.queued > 0 { Text("\(summary.queued) queued") }
-            if summary.batchCancelled { Text("Batch cancelled") }
-            if summary.storagePaused { Text("Storage unavailable").foregroundStyle(.orange) }
-            if summary.failed > 0 { Text("\(summary.failed) failed").foregroundStyle(.orange) }
-        }
-        .fixedSize(horizontal: false, vertical: true)
-        .multilineTextAlignment(.leading)
     }
 }
 
