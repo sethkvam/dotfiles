@@ -91,33 +91,9 @@ reviewable duplicate warnings and require explicit override to create another it
 
 ## Link reading
 
-**Reading source conversation**:
-The self-conversation explicitly selected by the owner for automatic collection of web links and non-link text lines into their private reading list.
-
-**Reading link**:
-A web link collected from the reading source conversation for later reading. Collection does not make it an approved task.
-_Avoid_: Captured item, todo item
-
-**Reading list**:
-The owner's collection of reading links and local text items, with Unread Links and Unread Texts sections and separate read and dismissed states. Links group by exact URL; text lines retain independent identities.
-
-**Unread link**:
-A reading link awaiting the owner's decision to read or dismiss it.
-
-**Read link**:
-A reading link the owner has explicitly marked as read. Opening the original website alone does not mark the link as read.
-
-**Dismissed reading link**:
-A reading link the owner has chosen to remove from the unread list without marking it as read.
-
-**Resent reading link**:
-An existing reading link received in a later self-text, returning it to unread at the top of the list. Processing the same original message again does not count as a resend.
-
-**Reading occurrence**:
-A particular self-text containing a reading link. A read or dismiss decision applies to the occurrence the owner saw and does not clear an unseen later occurrence of that link.
-
-**Reading history**:
-Read and dismissed reading links retained for search and recovery. Returning a link from reading history to unread restores it to the reading list without requiring another self-text.
+Later owns the reading glossary and decisions in its
+[standalone repository](https://github.com/sethkvam/later/blob/master/CONTEXT.md).
+Reading collection remains separate from approved todo capture.
 
 ## Todo prioritization
 
@@ -171,42 +147,3 @@ the local item retains its receipt without synchronizing remote completion.
 **Publication hold**:
 A restore safety state that blocks new promotion operations until the operator
 reconciles preserved post-backup history. Ambiguous deliveries remain quarantined.
-
-**Reading content snapshot**:
-A saved readable copy of public content for one exact saved URL, including
-retrievable text and images. Each device owns its copy; saving or viewing it
-never changes a reading decision or creates a reading occurrence.
-
-**Live reading embed**:
-A view that retrieves content from its source website when displayed. A stored
-reference to an embed is not a reading content snapshot.
-
-**Download all**:
-An owner-requested download of missing reading content snapshots for all links
-on the current device, including reading history. It skips existing saved
-copies and supports progress, cancellation, and retry.
-
-**Reading category**:
-An owner-created label with a stable ID, name and optional color. A reading link
-may belong to multiple categories. Deletion retires the category ID permanently
-and leaves links and reading history intact.
-
-**Reading category assignment**:
-An offline-persisted association between an exact saved URL and a category ID.
-It survives Read, Dismiss, Restore, Undo and later self-texts of that URL.
-
-**Reading text item**:
-One nonempty trimmed physical line from an outgoing non-link message in the reading source conversation, or one manually authored text with its paragraphs intact. Imported items use the source message and line position as their stable identity; manual items use a creation request identity. Text content, notes, and independent reading decisions stay on their owning device until specific sync approval.
-
-**Partial reading snapshot**:
-A saved readable copy whose text is available but some media could not be
-saved. It counts as downloaded and identifies the unavailable media.
-
-**Removed reading download**:
-A reading content snapshot explicitly removed by the owner while its library
-entry and reading history remain. It stays absent until an explicit download.
-
-**Summary title**:
-A concise description of a reading link's main point, grounded in its retrieved
-public content and used as its list heading. It is distinct from the source's
-original title and from the owner's private text or notes.

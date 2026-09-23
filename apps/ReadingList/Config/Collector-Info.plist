@@ -1,1 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.sethkvam.Later.collector</string><key>CFBundleName</key><string>ReadingCollector</string><key>CFBundleVersion</key><string>1</string><key>ReadingCloudContainer</key><string>$(READING_CLOUD_CONTAINER)</string></dict></plist>

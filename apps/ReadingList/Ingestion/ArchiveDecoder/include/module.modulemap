@@ -1,4 +1,0 @@
-module ArchiveDecoder {
-    header "ArchiveDecoder.h"
-    export *
-}

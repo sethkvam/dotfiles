@@ -1,9 +1,0 @@
-.build/
-.swiftpm/
-DerivedData/
-*.xcuserstate
-xcuserdata/
-*.sqlite*
-*.db*
-*.mobileprovision
-*.provisionprofile

@@ -9,3 +9,6 @@ an existing checkout, package restoration, and local configuration ownership.
 - [Repository validation](_docs/validation.md)
 - [Architecture overview](_docs/architecture/system-overview.md)
 - [Stow package runner](STOWED/README.md)
+
+Later, the native reading app, lives in [sethkvam/later](https://github.com/sethkvam/later).
+See [the local migration handoff](_docs/later.md).
