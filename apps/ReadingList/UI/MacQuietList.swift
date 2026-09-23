@@ -28,6 +28,12 @@ struct MacQuietRow: View {
                             Text("·")
                             Text(item.state == .read ? "Read" : "Dismissed")
                         }
+                        Spacer(minLength: 8)
+                        Text(item.latestDate, format: .dateTime.month(.abbreviated).day().hour().minute())
+                            .font(.system(size: 11))
+                            .fixedSize()
+                            .help(item.latestDate.formatted(date: .complete, time: .shortened))
+                            .accessibilityIdentifier("library-timestamp-\(item.id)")
                     }.font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -38,12 +44,13 @@ struct MacQuietRow: View {
         }
         .buttonStyle(.plain)
         .focusable()
+        .focusEffectDisabled()
         .focused(focused, equals: item.id)
         .onKeyPress(.return) { read(); return .handled }
         .onKeyPress(.downArrow) { move(1); return .handled }
         .onKeyPress(.upArrow) { move(-1); return .handled }
         .accessibilityIdentifier("library-row-\(item.id)")
-        .accessibilityLabel("\(item.displayTitle), \(item.domain)")
+        .accessibilityLabel("\(item.displayTitle), \(item.domain), \(item.latestDate.formatted(date: .abbreviated, time: .shortened))")
         .accessibilityValue(selected ? "Selected" : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint("Show in reader. Press Return to focus the reader.")

@@ -271,7 +271,12 @@ struct LibraryRootView: View {
     private func returnToList() {
         compactReader = false
         readerFocused = false
-        focusedRow = selectedID
+        focusedRow = nil
+        scrollID = selectedID
+        Task { @MainActor in
+            await Task.yield()
+            focusedRow = selectedID
+        }
     }
 
     private func updateWindowWidth(_ width: CGFloat) {

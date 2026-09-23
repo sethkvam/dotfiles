@@ -2,6 +2,24 @@ import XCTest
 
 final class LibraryUITests: XCTestCase {
 #if os(macOS)
+    func testFocusListReturnsKeyboardNavigationToSelectedRow() {
+        let app = launch()
+        let rows = surface(app).buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'library-row-'"))
+        let first = rows.element(boundBy: 0)
+        let second = rows.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 8))
+        first.click()
+        app.buttons["reader-notes-button"].click()
+        app.buttons["focus-list"].click()
+        app.typeKey(.downArrow, modifierFlags: [])
+        XCTAssertEqual(second.value as? String, "Selected", "Focus list makes Down select the next row")
+        app.typeKey(.return, modifierFlags: [])
+        app.buttons["focus-list"].click()
+        app.typeKey(.upArrow, modifierFlags: [])
+        XCTAssertEqual(first.value as? String, "Selected", "Focus list works again after entering the reader")
+        capture(app, "list-timestamp-and-single-focus-ring")
+    }
+
     func testSummaryTitleEditingPreservesSourceAndUnreadDecision() {
         let app = launch()
         let window = surface(app)
