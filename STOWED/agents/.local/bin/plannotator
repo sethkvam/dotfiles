@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-binary="$HOME/.local/lib/plannotator/v0.27.12/plannotator"
+binary="$HOME/.local/lib/plannotator/v0.27.20/plannotator"
 if [ ! -x "$binary" ]; then
     echo 'Run bash _scripts/plannotator-install.sh from the dotfiles checkout to restore Plannotator.' >&2
     exit 1

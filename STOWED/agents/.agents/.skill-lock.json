@@ -1,15 +1,6 @@
 {
   "version": 3,
   "skills": {
-    "orca-cli": {
-      "source": "stablyai/orca",
-      "sourceType": "github",
-      "sourceUrl": "https://github.com/stablyai/orca.git",
-      "skillPath": "skills/orca-cli/SKILL.md",
-      "skillFolderHash": "ee3a35c76f875ea6ebaf68947af13ba6346b13f2",
-      "installedAt": "2026-08-23T04:37:37.743Z",
-      "updatedAt": "2026-08-23T04:37:37.743Z"
-    },
     "find-skills": {
       "source": "vercel-labs/skills",
       "sourceType": "github",

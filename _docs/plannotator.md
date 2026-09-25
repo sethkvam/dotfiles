@@ -2,7 +2,7 @@
 
 The agents Stow package owns four Codex skills, the upstream license and pin,
 and the `~/.local/bin/plannotator` launcher. The native executable stays outside
-Git under `~/.local/lib/plannotator/v0.27.12/`.
+Git under `~/.local/lib/plannotator/v0.27.20/`.
 
 From the dotfiles root on an Apple Silicon Mac:
 

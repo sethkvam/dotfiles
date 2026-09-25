@@ -1,8 +1,8 @@
 # Plannotator source
 
 Repository: https://github.com/backnotprop/plannotator
-Version: v0.27.12
-Commit: 96313ab228ede843203d38d9d2a86e1c87e18c81
+Version: v0.27.20
+Commit: 7bc60214f690d4db39dcaa5dcfd64abc8948330e
 License: MIT (LICENSE-MIT).
 
 Core skills are unchanged upstream copies. This package installs no automatic
