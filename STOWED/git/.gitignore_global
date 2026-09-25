@@ -1,3 +1,4 @@
 .sbx/
 .DS_STORE
 *~
+**/.claude/.cc-writes/

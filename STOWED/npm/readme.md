@@ -20,11 +20,18 @@ blocked script cannot leave a placeholder executable behind. Bun's global
 cache, global `package.json`, and global lockfile remain disposable host state
 and are not committed.
 
-The `bupd` shell command checks mise-managed runtimes and Bun-global packages
-after updating Homebrew and Oh My Zsh. It asks before changing mise tools and
-before installing each newer Bun-global package, updating the tracked exact pin
-after a successful install. Packages marked `trust` are reported for manual
-review because a new release may change its postinstall script.
+The `bupd` shell command refreshes Homebrew's catalogue and checks mise-managed
+runtimes and Bun-global packages, then collects every yes/no answer before
+starting upgrades. It asks about Homebrew, Oh My Zsh, each mise tool, and each
+newer Bun-global package. Mise aliases such as `lts` keep their release channel.
+Approved Bun installs update the tracked exact pin only after success. Packages
+marked `trust` are reported for manual postinstall review.
+
+A 20-cell progress bar covers discovery, decisions, Homebrew, Oh My Zsh, mise,
+and Bun. It shows the active operation, completed stages, per-step and total
+elapsed seconds, with a running update every 15 seconds during long commands.
+The percentage describes completed stages, not time remaining. A failure stops
+the queue and reports the failed step; shell reload happens after success.
 
 After restoring, verify the two agent CLIs directly:
 

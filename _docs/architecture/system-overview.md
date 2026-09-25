@@ -50,8 +50,8 @@ flowchart TD
         %% source[bunGlobalInstaller]: _scripts/bun-global-install.sh, STOWED/npm/bun-global-packages.txt
         bunGlobalInstaller["Bun global CLI restore"]
 
-        %% source[bupdUpdater]: STOWED/zsh/.zshrc, _scripts/bupd-updates.sh
-        bupdUpdater["Prompted runtime and CLI updates"]
+        %% source[bupdUpdater]: STOWED/zsh/.zshrc, _scripts/bupd-updates.sh, _scripts/test-bupd-updates.py
+        bupdUpdater["Upfront approvals and staged tool updates"]
 
         %% source[codexEnvironment]: .codex/environments/environment.toml, _scripts/check.py, _scripts/test-*.py, _scripts/test-bash-guard.sh
         codexEnvironment["Codex worktree environment"]
