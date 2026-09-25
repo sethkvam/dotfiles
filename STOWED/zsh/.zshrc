@@ -148,12 +148,14 @@ alias cat='bat'
 alias man='batman'
 
 # reapply changes:
-alias bupd='brewomz'
+alias bupd='shellupd && bash "$HOME/.dotfiles/_scripts/bupd-updates.sh" && reloadzsh'
 alias shellupd='brew update && brew upgrade && omz update'
 alias reloadzsh='omz reload && source ~/.zshrc && exec zsh -l && hash -r'
 alias brewomz='shellupd && reloadzsh'
 alias sz='source ~/.zshrc'
 alias zs='sz'
+
+alias opencode='opencode2'
 
 # open ls after cd
 cd() {

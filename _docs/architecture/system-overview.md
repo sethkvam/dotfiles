@@ -50,6 +50,9 @@ flowchart TD
         %% source[bunGlobalInstaller]: _scripts/bun-global-install.sh, STOWED/npm/bun-global-packages.txt
         bunGlobalInstaller["Bun global CLI restore"]
 
+        %% source[bupdUpdater]: STOWED/zsh/.zshrc, _scripts/bupd-updates.sh
+        bupdUpdater["Prompted runtime and CLI updates"]
+
         %% source[codexEnvironment]: .codex/environments/environment.toml, _scripts/check.py, _scripts/test-*.py, _scripts/test-bash-guard.sh
         codexEnvironment["Codex worktree environment"]
 
@@ -192,6 +195,8 @@ flowchart TD
     _templates_host_config -->|seed missing files| _scripts_local_config_py
     toolManifests -->|manual runtime and CLI restore| packageManagers
     bunGlobalInstaller -->|manual exact restore| packageManagers
+    bupdUpdater -->|approved updates| packageManagers
+    bupdUpdater -->|updates exact pins| toolManifests
     codexEnvironment -->|setup and actions| codexWorktree
     blender_mcp -->|manual init or update| gitmodules_tool
     macosDefaults -->|manual script| macosDefaultsCli

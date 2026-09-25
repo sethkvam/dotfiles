@@ -20,6 +20,12 @@ blocked script cannot leave a placeholder executable behind. Bun's global
 cache, global `package.json`, and global lockfile remain disposable host state
 and are not committed.
 
+The `bupd` shell command checks mise-managed runtimes and Bun-global packages
+after updating Homebrew and Oh My Zsh. It asks before changing mise tools and
+before installing each newer Bun-global package, updating the tracked exact pin
+after a successful install. Packages marked `trust` are reported for manual
+review because a new release may change its postinstall script.
+
 After restoring, verify the two agent CLIs directly:
 
 ```bash
