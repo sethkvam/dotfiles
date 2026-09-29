@@ -23,8 +23,6 @@ From the dotfiles checkout:
 
 ```bash
 cd ~/.dotfiles
-python3 -B _scripts/local-config.py --simulate
-python3 -B _scripts/local-config.py
 stow --no-folding --dir="$PWD/STOWED" --target="$HOME" --verbose codex-limit-watch
 plutil -lint "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
 codex-limit-watch check
@@ -34,17 +32,14 @@ launchctl bootstrap \
   "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
 ```
 
-Setup renders `_templates/com.kvams.codex-limit-watch.plist` as a regular local
-file, with the executable path resolved under the selected home directory. Stow
-links the watcher command and source. Existing regular plist files remain
-unchanged; a legacy repository link is backed up and detached, preserving job
-settings while resolving the executable for this host. Follow the
-[setup guide](setup.md) for prerequisites and the Codex config migration.
+Stow links the tracked LaunchAgent, the watcher command, and its source. launchd
+does not expand `~` or `$HOME` in `ProgramArguments`, so the job starts
+`/bin/sh`, which resolves the watcher under the `HOME` that launchd supplies to
+user agents and then `exec`s it. The same plist works for any username. Follow
+the [setup guide](setup.md) for prerequisites.
 
-To regenerate an existing regular plist, first stop the job if it is loaded,
-back up the local plist and move it aside, then rerun `local-config.py`. Review
-and validate the new plist before explicitly bootstrapping it again. Updating
-the template or restowing the package does not reload a running job.
+Editing the plist or restowing does not reload a running job. Boot it out and
+bootstrap it again to apply a change.
 
 The first check records a baseline and does not notify. The LaunchAgent runs the
 same check every 60 seconds with `--stop-after-reset`. Network, authentication,

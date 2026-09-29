@@ -6,7 +6,11 @@
     <string>com.kvams.codex-limit-watch</string>
     <key>ProgramArguments</key>
     <array>
-        <string>/Users/kvams/.local/bin/codex-limit-watch</string>
+        <string>/bin/sh</string>
+        <string>-c</string>
+        <!-- launchd does not expand $HOME; the shell resolves it for this user. -->
+        <string>exec "$HOME/.local/bin/codex-limit-watch" "$@"</string>
+        <string>codex-limit-watch</string>
         <string>check</string>
         <string>--stop-after-reset</string>
     </array>

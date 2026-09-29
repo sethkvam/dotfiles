@@ -3,7 +3,6 @@
 # Legacy copies may remain during migration; live settings and backups stay local.
 /STOWED/agents/.codex/config.toml
 /STOWED/agents/.codex/config.toml.*
-/STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist
 /STOWED/agents/.codex/hooks.json.*
 !/STOWED/agents/.codex/hooks.json.bak
 # Track only AI-credit source, never ledgers or other machine-local state.

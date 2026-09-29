@@ -8,7 +8,9 @@ import io
 import json
 import os
 from pathlib import Path
+import plistlib
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -27,6 +29,10 @@ if SPEC is None or SPEC.loader is None:
 codex_limit_watch = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = codex_limit_watch
 SPEC.loader.exec_module(codex_limit_watch)
+PLIST_PATH = (
+    REPOSITORY
+    / "STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
+)
 
 
 class CodexLimitWatchTest(unittest.TestCase):
@@ -52,6 +58,24 @@ class CodexLimitWatchTest(unittest.TestCase):
                 },
             },
         }
+
+    def test_launch_agent_resolves_watcher_under_any_home(self) -> None:
+        job = plistlib.loads(PLIST_PATH.read_bytes())
+        self.assertNotIn("/Users/", json.dumps(job))
+        with tempfile.TemporaryDirectory(prefix="home with spaces ") as home:
+            watcher = Path(home) / ".local/bin/codex-limit-watch"
+            watcher.parent.mkdir(parents=True)
+            watcher.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            watcher.chmod(0o700)
+            # launchd supplies HOME to user agents; it performs no expansion itself.
+            result = subprocess.run(
+                job["ProgramArguments"],
+                env={"HOME": home, **job["EnvironmentVariables"]},
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        self.assertEqual(result.stdout.splitlines(), ["check", "--stop-after-reset"])
 
     def test_extracts_weekly_buckets_from_live_shape(self) -> None:
         windows = codex_limit_watch.weekly_windows(self._payload(46))
