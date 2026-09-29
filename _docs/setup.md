@@ -176,11 +176,20 @@ in the installed local config. [ADR 0003](../docs/adr/0003-host-owned-codex-base
 records the selection rule. Intentional changes to an existing machine are
 made in `~/.codex/config.toml`; a seed update does not merge into that file.
 
-The Claude Code seed follows the same rule. It holds the sandbox defaults and
-the terminal-title opt-out. Permission allow lists, notification toggles, plugin
-registrations, and other settings that Claude Code writes stay in the installed
+The Claude Code seed follows the same rule. It holds sandbox and native
+permission defaults, the shared Bash guard registration, and the terminal-title
+opt-out. Finish Stowing `agents` and make `jq` available on the hook's `PATH`
+before starting Claude Code. The registration uses
+`$HOME/.local/share/bash-guard/bash-guard.sh`, the same tracked script used by
+Codex. See the [Claude operating procedure](agent-dev-hardening-operating-guide.md#claude-code-on-this-mac-and-future-installations)
+for the permission choices, safe checks, and recovery.
+
+Permission allow lists, notification toggles, plugin registrations, and other
+settings that Claude Code writes stay in the installed
 `~/.claude/settings.json`. That file was never linked, so the helper keeps any
 existing entry, including a host symlink, and only creates a missing file.
+Changing the seed does not register the guard or update permissions on an
+existing Mac; merge those chosen settings deliberately in its local file.
 
 To see where this machine has drifted from the Codex and Claude Code seeds, run
 the read-only check. It compares only each seed's keys, ignoring extra host and

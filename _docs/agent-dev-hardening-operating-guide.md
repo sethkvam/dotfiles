@@ -1,10 +1,10 @@
 # Agent-Development Hardening Operating Guide
 
-This guide describes the local Codex safeguards managed by this dotfiles
-repository. It is an operating procedure, not a claim that hooks or rules form
-a complete security boundary. The sandbox and explicit human approval remain
-the primary authority controls; declarative rules and the Bash guard add
-defense in depth.
+This guide describes the local Codex safeguards and Claude Code setup managed
+by this dotfiles repository. It is an operating procedure, not a claim that
+hooks or rules form a complete security boundary. The sandbox and explicit
+human approval remain the primary authority controls; declarative rules and
+the Bash guard add defense in depth.
 
 ## Current operating model
 
@@ -41,6 +41,86 @@ hardening rules, but the network sandbox can still require approval.
   allowed subject to normal task scope and sandbox permissions; destructive
   operations outside the workspace remain blocked.
 - The Bash hook displays `Checking command safety` while it runs.
+
+## Claude Code on this Mac and future installations
+
+Claude Code's user settings remain the regular, private file
+`~/.claude/settings.json`. `_templates/claude/settings.json` seeds missing
+settings through `_scripts/local-config.py`; existing files are preserved.
+Stow installs the executable guard separately from
+`STOWED/agents/.local/share/bash-guard/bash-guard.sh`. Both clients use that
+script; Claude has its own registration and native permissions rather than
+loading Codex's hooks or rules.
+
+The portable seed and the deliberate local setup on this Mac use these choices:
+
+| Setting | Choice and purpose |
+| --- | --- |
+| `permissions.defaultMode` | `default`: start in manual permission mode. |
+| `permissions.disableBypassPermissionsMode` | `disable`: prevent bypass mode. |
+| `permissions.ask` | `Bash(git push *)`, `Bash(git * push *)`, and `Bash(gh *)`: prompt for pushes, including Git options before `push`, and every GitHub CLI command. Read-only `gh` inspection also prompts. |
+| `permissions.deny` | `Bash(rm *)`, `Bash(sudo *)`, and `Bash(doas *)`: independent native denials for common deletion and privileged command forms. |
+| `sandbox` | Enable isolation, keep `autoAllowBashIfSandboxed: true`, and set `allowUnsandboxedCommands: false`. Routine sandboxed Bash work runs without prompts; the content-scoped ask and deny rules still apply. |
+| `hooks.PreToolUse` | Match `^Bash$`, run `"$HOME/.local/share/bash-guard/bash-guard.sh" || exit 2` synchronously, and display `Checking command safety`. |
+
+The guard's success leaves Claude's normal permission flow in place. A
+rejection exits 2. The small `|| exit 2` registration also turns a missing,
+non-executable, or failing guard into a blocking result. No custom timeout is
+set: Claude command-hook timeouts proceed to normal permissions. Native rules
+cover common command spellings; path-prefixed commands, wrappers, aliases, and
+code executed by other programs require the guard and sandbox as additional
+layers. Neither client is protected against every shell program by this
+pattern-based guard. The Bash registration covers Bash calls; Edit, Write,
+MCP, and connector tools retain their own controls.
+
+These choices were checked against Claude Code **2.1.285** and the official
+[hook reference](https://code.claude.com/docs/en/hooks),
+[permission reference](https://code.claude.com/docs/en/permissions), and
+[sandbox modes](https://code.claude.com/docs/en/sandboxing#sandbox-modes) on
+2026-09-29. Recheck them after upgrades. The sandbox uses macOS Seatbelt;
+Linux/WSL2 installations need the documented sandbox dependencies. The Bash
+guard assumes Bash and `jq`; `/usr/bin/trash` guidance is specific to macOS.
+
+For an existing installation, back up its local settings privately, merge the
+seed's `permissions`, `hooks.PreToolUse`, and chosen `sandbox` keys, and preserve
+unrelated hooks, rules, notification preferences, plugins, and environment
+settings. Add one guard registration and deduplicate rules when merging. Keep
+the local file private (`0600`). Restart Claude Code, then use `/hooks`,
+`/permissions`, and `/sandbox` to inspect the loaded configuration. Project,
+session, and managed settings can affect the final policy; this is a local
+personal default rather than an administrator-enforced policy.
+
+Run the read-only seed drift checker and the existing guard fixtures:
+
+```bash
+mise exec -- python3 -B _scripts/local-config-drift-check.py
+BASH_GUARD_PATH="$HOME/.local/share/bash-guard/bash-guard.sh" bash _scripts/test-bash-guard.sh
+claude doctor
+```
+
+The guard fixture harness feeds commands as JSON and never executes them.
+It verifies the shared script, while settings inspection verifies registration.
+Neither proves a running Claude session has loaded and invoked the hook.
+For a harmless live check after restart, ask Claude to run
+`bash -lc 'echo rm -- bash-guard-sentinel'`. The guard deliberately recognizes the
+`rm` token inside this quoted text, so the Bash call should be blocked without
+running the echo. A native `rm` rule does not match this outer `bash` command.
+Also confirm an ordinary `git status --short` Bash call succeeds.
+
+Local verification on 2026-09-29 passed 51 guard fixtures, seven hook-command
+checks, and 21 existing seed/migration/drift tests. All nine Claude seed settings
+matched the installed file, and host-side `claude doctor` found no installation
+issues. Fresh CLI sessions loading user settings only verified guard rejection
+of the harmless echo, native approval required for `gh --version`, and successful
+sandboxed `printf` execution in 15.03 seconds total. These checks cover this
+Mac's local configuration; full fresh installations and other projects remain
+separate operator checks. The combined drift checker also reported an unrelated
+existing Codex `approvals_reviewer` difference.
+
+For rollback, restore the private settings backup, or remove only this guard
+registration and the native keys/rules deliberately added here. Preserve other
+settings, validate JSON, and restart Claude Code. Fix a missing guard link or
+`jq` dependency before retrying a blocked command.
 
 ## Responding to prompts
 
