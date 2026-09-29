@@ -105,11 +105,13 @@ scan_tools() {
     fi
     if [[ ${trust_mode:-} == trust ]]; then
       printf '\n%s (%s): postinstall review required; available tags:\n' "$name" "$pinned"
-      runtime exec -- bun info "$name" dist-tags || return
+      runtime exec -- npm view "$name" dist-tags || return
       continue
     fi
     printf 'Checking %s...\n' "$name"
-    latest=$(runtime exec -- bun info "$name" version) || return
+    # Bun 1.4.2's info command fails outside a project; npm view only needs
+    # the package name and works from the home directory used by runtime.
+    latest=$(runtime exec -- npm view "$name" version) || return
     [[ $latest == "$pinned" ]] && continue
     printf '%s\t%s\t%s\n' "$name" "$pinned" "$latest" >> "$work_dir/bun-candidates"
   done < "$work_dir/manifest"

@@ -26,6 +26,8 @@ starting upgrades. It asks about Homebrew, Oh My Zsh, each mise tool, and each
 newer Bun-global package. Mise aliases such as `lts` keep their release channel.
 Approved Bun installs update the tracked exact pin only after success. Packages
 marked `trust` are reported for manual postinstall review.
+Release metadata is queried with `npm view` using mise's Node runtime; Bun
+performs the approved global installations.
 
 A 20-cell progress bar covers discovery, decisions, Homebrew, Oh My Zsh, mise,
 and Bun. It shows the active operation, completed stages, per-step and total

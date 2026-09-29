@@ -148,7 +148,7 @@ alias cat='bat'
 alias man='batman'
 
 # reapply changes:
-alias bupd='bash "$HOME/.dotfiles/_scripts/bupd-updates.sh" && reloadzsh'
+alias bupd='cd "$HOME/.dotfiles" && bash "$HOME/.dotfiles/_scripts/bupd-updates.sh" && reloadzsh'
 alias shellupd='brew update && brew upgrade && omz update'
 alias reloadzsh='omz reload && source ~/.zshrc && exec zsh -l && hash -r'
 alias brewomz='shellupd && reloadzsh'

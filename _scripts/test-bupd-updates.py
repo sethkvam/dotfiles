@@ -44,9 +44,14 @@ outdated) printf '%s\\n' '{"bun":{"requested":"1.0.0","current":"1.0.0","bump":"
 latest) echo "24.1.0" ;;
 upgrade) echo "INSTALL mise $*" ;;
 exec)
-  shift 3 # exec -- bun
+  tool=$3
+  shift 3 # exec -- tool
+  if [[ "$tool" == npm && "$1" == view ]]; then
+    if [[ "$3" == dist-tags ]]; then echo '{"beta":"2.0.0"}'; else echo "2.0.0"; fi
+    exit 0
+  fi
   case "$1" in
-  info) if [[ "$3" == dist-tags ]]; then echo '{"beta":"2.0.0"}'; else echo "2.0.0"; fi ;;
+  info) echo 'error: Bun could not find a package.json file to install from' >&2; exit 1 ;;
   add)
     echo "INSTALL bun $*"
     [[ "$FAIL_PACKAGE" != "$4" ]] || exit 42
