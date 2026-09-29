@@ -10,8 +10,10 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-# Destination: (old Stow source, seed). None means migrate only if present.
+# Destination: (old Stow source, seed). A None seed means migrate only if present;
+# a None source means the file was never linked, so any existing entry is kept.
 FILES = {
+    ".claude/settings.json": (None, "_templates/claude/settings.json"),
     ".codex/config.toml": ("STOWED/agents/.codex/config.toml", "_templates/codex/config.toml"),
     ".codex/config.toml.bak": ("STOWED/agents/.codex/config.toml.bak", None),
     ".gitconfig.local": ("STOWED/git/.gitconfig.local", "STOWED/git/.gitconfig.local.example"),
@@ -34,7 +36,9 @@ def plan(target: Path):
     for relative, (legacy, seed) in FILES.items():
         destination = target / relative
         check_parents(destination, target)
-        if destination.is_symlink():
+        if legacy is None and (destination.is_symlink() or destination.exists()):
+            print(f"Keep existing {destination}")
+        elif destination.is_symlink():
             if destination.resolve() != (ROOT / legacy).resolve():
                 raise ValueError(f"Refusing unrelated symlink: {destination}")
             changes.append((destination, destination.read_bytes(), os.readlink(destination)))

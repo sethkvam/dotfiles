@@ -1,0 +1,8 @@
+{
+  "sandbox": {
+    "excludedCommands": [
+      "bash _scripts/validate-mermaid.sh",
+      "bash _scripts/validate-mermaid.sh *"
+    ]
+  }
+}

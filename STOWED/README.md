@@ -18,9 +18,9 @@ directories real with `--no-folding`, and exits on Stow failures. It does not
 reload the shell or update packages. Machine-local runtime files remain in
 the home directory rather than being folded into this repository.
 
-After `local-config.py` migrates the host, Codex's base config, Git identity
-overrides, and `.zshrc.local` are local regular files. Existing files keep their
-host edits. Authored Codex hooks, the existing hooks backup, named profiles,
+After `local-config.py` migrates the host, Codex's base config, Claude Code's
+user settings, Git identity overrides, and `.zshrc.local` are local regular
+files. Existing files keep their host edits. Authored Codex hooks, the existing hooks backup, named profiles,
 rules, skills, the watcher LaunchAgent, shell defaults, and the Oh My Zsh theme
 remain linked. The LaunchAgent resolves the watcher through `$HOME`, so it has no
 host-specific path. The base config is no longer tracked here; see

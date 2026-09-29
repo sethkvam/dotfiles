@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify host settings survive migration, app writes, and repeated setup."""
 import importlib.util
+import json
 import os
 from pathlib import Path
 import shutil
@@ -17,6 +18,7 @@ TRACKED = {
         'STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist',
 }
 CONFIG = '.codex/config.toml'
+CLAUDE = '.claude/settings.json'
 HOST = {CONFIG: 'STOWED/agents/.codex/config.toml'}
 LOCAL = {
     '.gitconfig.local': 'STOWED/git/.gitconfig.local',
@@ -91,6 +93,30 @@ class LocalConfigTest(unittest.TestCase):
             self.assertEqual(path.read_bytes(), edited[relative])
             self.assertFalse(path.is_symlink())
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_seeds_claude_settings_once_and_keeps_host_entries(self):
+        result = self.run_config()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        settings = self.target / CLAUDE
+        seed = self.repo / '_templates/claude/settings.json'
+        self.assertEqual(settings.read_bytes(), seed.read_bytes())
+        self.assertEqual(json.loads(settings.read_text())['sandbox']['enabled'], True)
+        self.assertFalse(settings.is_symlink())
+        self.assertEqual(settings.stat().st_mode & 0o777, 0o600)
+        host = '{"model": "host-choice", "permissions": {"allow": ["Bash(ls)"]}}\n'
+        settings.write_text(host)
+        result = self.run_config()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(settings.read_text(), host)
+        settings.unlink()
+        elsewhere = self.root / 'host-managed settings.json'
+        elsewhere.write_text(host)
+        settings.symlink_to(elsewhere)
+        result = self.run_config()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(os.readlink(settings), str(elsewhere))
+        self.assertEqual(elsewhere.read_text(), host)
+        self.assertFalse((self.target / '.local/state/dotfiles/backups').exists())
 
     def test_stow_links_shared_files_and_app_writes_stay_local(self):
         sources = {relative: (self.repo / source).read_bytes() for relative, source in HOST.items()}

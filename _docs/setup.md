@@ -93,10 +93,10 @@ bash _scripts/stowfile.sh
 mise exec -- bash _scripts/bun-global-install.sh
 ```
 
-`local-config.py` seeds missing Codex settings, Git identity overrides, and
-`.zshrc.local`. Existing regular files remain unchanged. Only links to this
-checkout's known legacy sources are detached, with their complete original
-contents backed up under `~/.local/state/dotfiles/backups/<timestamp>/`.
+`local-config.py` seeds missing Codex and Claude Code settings, Git identity
+overrides, and `.zshrc.local`. Existing regular files remain unchanged. Only
+links to this checkout's known legacy sources are detached, with their complete
+original contents backed up under `~/.local/state/dotfiles/backups/<timestamp>/`.
 Codex's complete current config, including application writes and uncommitted
 edits, becomes a regular local file.
 
@@ -164,9 +164,9 @@ This table describes ownership after the local migration runs on a host.
 | Owner | Files | Update behavior |
 | --- | --- | --- |
 | Git and Stow | Shell/Git defaults, authored Codex hooks and existing hooks backup, named profiles, rules, skills, tool source, and watcher LaunchAgent | Live files are linked into the repository. Review their changes with Git. |
-| Local seed templates | `_templates/codex/config.toml`, `_templates/zshrc.local`, Git local example | Seed missing local settings only. Changing a seed affects future installations; existing settings are changed deliberately on the host. |
+| Local seed templates | `_templates/codex/config.toml`, `_templates/claude/settings.json`, `_templates/zshrc.local`, Git local example | Seed missing local settings only. Changing a seed affects future installations; existing settings are changed deliberately on the host. |
 | Portable reference templates | Other `_templates/codex/*` files | Optional references; setup keeps the authored Stow hooks. |
-| Host and applications | `~/.codex/config.toml`, Git identity overrides, `.zshrc.local`, credentials, databases, downloaded plugins, and runtime state | Remain local and untracked. |
+| Host and applications | `~/.codex/config.toml`, `~/.claude/settings.json`, Git identity overrides, `.zshrc.local`, credentials, databases, downloaded plugins, and runtime state | Remain local and untracked. |
 
 Keep chosen model/reasoning defaults, approval and sandbox preferences, feature
 and memory settings, and portable MCP servers in the Codex seed. Project trust
@@ -176,16 +176,32 @@ in the installed local config. [ADR 0003](../docs/adr/0003-host-owned-codex-base
 records the selection rule. Intentional changes to an existing machine are
 made in `~/.codex/config.toml`; a seed update does not merge into that file.
 
-To see where this machine has drifted from the seed, run the read-only check.
-It compares only the seed's keys, ignores app-written sections and the
-often-changed `model_reasoning_effort`, and exits 1 on drift. Values stay hidden unless you pass `--show-values`:
+The Claude Code seed follows the same rule. It holds the sandbox defaults and
+the terminal-title opt-out. Permission allow lists, notification toggles, plugin
+registrations, and other settings that Claude Code writes stay in the installed
+`~/.claude/settings.json`. That file was never linked, so the helper keeps any
+existing entry, including a host symlink, and only creates a missing file.
+
+To see where this machine has drifted from the Codex and Claude Code seeds, run
+the read-only check. It compares only each seed's keys, ignoring extra host and
+app-written settings, Codex's often-changed `model_reasoning_effort`, and Claude's
+[`$schema` editor metadata](https://code.claude.com/docs/en/settings#edit-a-settings-file).
+Reports identify the file for each changed or missing setting. Values stay
+hidden unless you pass `--show-values`:
 
 ```bash
 mise exec -- python3 -B _scripts/local-config-drift-check.py
 ```
 
+Use `--target /path/to/home` to check another home directory. The command checks
+both files even when one fails: it exits 0 when both match, 1 on drift, or 2 when
+either seed or installed file is missing, unreadable, or invalid. An error takes
+precedence over drift in the other file. This compares the home files directly;
+project, managed, and session overrides can change the settings the apps use.
+
 Copy a setting into the seed when future machines should share it, or into
-`~/.codex/config.toml` when this machine should follow the seed.
+`~/.codex/config.toml` or `~/.claude/settings.json` when this machine should follow
+the corresponding seed.
 
 Local migration backups can contain private values. Keep them on this machine.
 Restore host settings to their regular home files, keeping them separate from
