@@ -6,4 +6,3 @@
 - [ ] Share durable instructions and repository documents first. Introduce memory transfer only for a defined need.
 
 [Checklist index](README.md)
-

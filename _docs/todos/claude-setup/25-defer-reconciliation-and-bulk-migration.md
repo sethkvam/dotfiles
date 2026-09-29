@@ -6,4 +6,3 @@
 - [ ] Seed changes affect future installations. If Claude drift reporting becomes useful, extend the existing approach to selected stable keys without automatically overwriting local choices.
 
 [Checklist index](README.md)
-

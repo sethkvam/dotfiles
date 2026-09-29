@@ -7,4 +7,3 @@
 - [ ] Expose `git-ship` with `pr-writing`. Adapt its Codex-specific approval wording while retaining the deterministic script.
 
 [Checklist index](README.md)
-

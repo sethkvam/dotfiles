@@ -54,3 +54,6 @@ These are ongoing constraints; their unchecked boxes do not indicate missing imp
 - [ ] 24. [Keep memory separate](24-separate-memory.md) — **Ongoing decision**.
 - [ ] 25. [REVISED: Defer automatic settings reconciliation and bulk migration](25-defer-reconciliation-and-bulk-migration.md) — **Ongoing decision**.
 
+## Related TODO
+
+- [Evaluate and selectively adopt pstack skills](../pstack-skills.md).

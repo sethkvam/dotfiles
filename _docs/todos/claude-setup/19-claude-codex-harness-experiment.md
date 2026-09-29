@@ -9,4 +9,3 @@
 Consider after the minimum setup (items 1–5) is complete.
 
 [Checklist index](README.md)
-

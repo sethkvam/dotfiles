@@ -9,4 +9,3 @@
 Repository validation command: `bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md`.
 
 [Checklist index](README.md)
-

@@ -9,4 +9,3 @@
 Marked in progress per the user's update; completion and fresh-session loading still need verification.
 
 [Checklist index](README.md)
-

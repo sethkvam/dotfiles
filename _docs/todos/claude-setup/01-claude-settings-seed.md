@@ -9,4 +9,3 @@
 Marked done per the user's update.
 
 [Checklist index](README.md)
-

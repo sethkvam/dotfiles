@@ -7,4 +7,3 @@
 - [ ] Expose `code-review` and `research`. Choose deliberately whether the custom review should replace Claude’s bundled `/code-review`.
 
 [Checklist index](README.md)
-

@@ -8,4 +8,3 @@
 Ownership decision: [ADR 0003](../../../docs/adr/0003-host-owned-codex-base-config.md).
 
 [Checklist index](README.md)
-

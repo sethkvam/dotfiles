@@ -7,4 +7,3 @@
 - [ ] Give [claude-handoff](../../../STOWED/agents/.agents/skills/claude-handoff/SKILL.md) explicit scope, completion criteria, and result-retrieval instructions.
 
 [Checklist index](README.md)
-

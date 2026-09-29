@@ -7,4 +7,3 @@
 - [ ] Start with `write-swift`, `swift-concurrency`, `swiftui-specialist`, `swift-testing-expert`, and `core-data-expert`.
 
 [Checklist index](README.md)
-

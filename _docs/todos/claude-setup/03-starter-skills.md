@@ -7,4 +7,3 @@
 - [ ] Create individual links for `i-have-adhd`, `diagnosing-bugs`, `pr-writing`, `progress-check`, and `useful-tests`. Preserve Claude’s managed `synced` directory.
 
 [Checklist index](README.md)
-

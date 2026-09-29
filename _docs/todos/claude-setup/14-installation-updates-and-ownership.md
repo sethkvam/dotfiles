@@ -7,4 +7,3 @@
 - [ ] Record Claude’s actual installation method, update mechanism, tracked inputs, and host-owned files in the [setup guide](../../setup.md).
 
 [Checklist index](README.md)
-

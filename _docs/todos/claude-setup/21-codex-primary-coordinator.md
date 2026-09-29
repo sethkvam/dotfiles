@@ -6,4 +6,3 @@
 - [ ] Use Claude for second opinions and explicitly selected experiments.
 
 [Checklist index](README.md)
-
