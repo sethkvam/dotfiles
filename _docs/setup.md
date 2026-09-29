@@ -169,10 +169,12 @@ This table describes ownership after the local migration runs on a host.
 | Portable reference templates | Other `_templates/codex/*` files | Optional references; setup keeps the authored Stow hooks. |
 | Host and applications | `~/.codex/config.toml`, Git identity overrides, `.zshrc.local`, credentials, databases, downloaded plugins, and runtime state | Remain local and untracked. |
 
-Keep chosen model/reasoning defaults, approval and sandbox preferences, and
-selected feature settings in the Codex seed. Project trust entries, hook trust
-hashes, desktop state, machine paths, and app-managed plugin registrations stay
-in the installed local config. Intentional changes to an existing machine are
+Keep chosen model/reasoning defaults, approval and sandbox preferences, feature
+and memory settings, and portable MCP servers in the Codex seed. Project trust
+entries, hook trust hashes, desktop state, machine paths, app-managed plugin
+registrations, and MCP servers that need a host install (such as 1Password) stay
+in the installed local config. [ADR 0003](../docs/adr/0003-host-owned-codex-base-config.md)
+records the selection rule. Intentional changes to an existing machine are
 made in `~/.codex/config.toml`; a seed update does not merge into that file.
 
 To see where this machine has drifted from the seed, run the read-only check.

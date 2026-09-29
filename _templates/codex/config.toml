@@ -10,6 +10,21 @@ allow_login_shell = false
 sandbox_mode = "workspace-write"
 web_search = "indexed"
 
+[features]
+memories = true
+js_repl = false
+chronicle = false
+
+[memories]
+generate_memories = true
+use_memories = true
+disable_on_external_context = false
+
+# Portable servers only. App-managed servers and ones needing host installs
+# (1Password, computer use, node_repl) are configured on each machine.
+[mcp_servers.openaiDeveloperDocs]
+url = "https://developers.openai.com/mcp"
+
 [shell_environment_policy]
 inherit = "core"
 ignore_default_excludes = false
