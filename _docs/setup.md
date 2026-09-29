@@ -175,6 +175,17 @@ hashes, desktop state, machine paths, and app-managed plugin registrations stay
 in the installed local config. Intentional changes to an existing machine are
 made in `~/.codex/config.toml`; a seed update does not merge into that file.
 
+To see where this machine has drifted from the seed, run the read-only check.
+It compares only the seed's keys, ignores app-written sections, and exits 1 on
+drift. Values stay hidden unless you pass `--show-values`:
+
+```bash
+mise exec -- python3 -B _scripts/local-config-drift-check.py
+```
+
+Copy a setting into the seed when future machines should share it, or into
+`~/.codex/config.toml` when this machine should follow the seed.
+
 Local migration backups can contain private values. Keep them on this machine.
 Restore host settings to their regular home files, keeping them separate from
 the shared Stow sources.
