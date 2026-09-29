@@ -2,7 +2,8 @@
 """Report where the local Codex config differs from the settings chosen in its seed.
 
 Read-only. Only keys present in the seed are compared; keys the app adds
-(project trust, hook hashes, desktop state, plugins) are ignored. Exit status:
+(project trust, hook hashes, desktop state, plugins) and settings changed during
+daily use are ignored. Exit status:
 0 when every seed key matches, 1 on drift, 2 when a file is missing or invalid.
 """
 
@@ -16,6 +17,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SEED = ROOT / "_templates/codex/config.toml"
 CONFIG = ".codex/config.toml"
 MISSING = object()
+# Seeded for new machines but routinely changed by hand, so never drift.
+VOLATILE = {("model_reasoning_effort",)}
 
 
 def load(path: Path) -> dict:
@@ -49,9 +52,13 @@ def dotted(path: tuple) -> str:
                     for key in path)
 
 
+def compared(seed: dict):
+    return [(path, value) for path, value in leaves(seed) if path not in VOLATILE]
+
+
 def drift(seed: dict, live: dict):
     """Yield (key, seed value, live value) for each seed setting the live file lacks."""
-    for path, expected in leaves(seed):
+    for path, expected in compared(seed):
         actual = lookup(live, path)
         if actual != expected:
             yield dotted(path), expected, actual
@@ -81,7 +88,7 @@ def main() -> int:
             line += f"\n         seed: {expected!r}"
             line += "\n         live: " + ("(absent)" if actual is MISSING else repr(actual))
         print(line)
-    checked = sum(1 for _ in leaves(seed))
+    checked = len(compared(seed))
     if differences:
         print(f"{len(differences)} of {checked} seed settings drifted in {live_path}")
         return 1

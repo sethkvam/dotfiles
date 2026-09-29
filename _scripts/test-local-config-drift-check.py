@@ -8,6 +8,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SEED = '''model = "chosen-model"
+model_reasoning_effort = "high"
 approvals_reviewer = "user"
 sandbox_mode = "workspace-write"
 
@@ -58,6 +59,12 @@ class DriftCheckTest(unittest.TestCase):
         ])
         self.assertIn('3 of 5 seed settings drifted', result.stdout)
         self.assertNotIn('guardian_subagent', result.stdout)
+
+    def test_reasoning_effort_changes_are_expected(self):
+        self.config.write_text(SEED.replace('"high"', '"low"'))
+        result = self.run_check()
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('All 5 seed settings match', result.stdout)
 
     def test_show_values_prints_both_sides(self):
         self.config.write_text(SEED.replace('"user"', '"guardian_subagent"'))

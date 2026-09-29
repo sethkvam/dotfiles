@@ -176,8 +176,8 @@ in the installed local config. Intentional changes to an existing machine are
 made in `~/.codex/config.toml`; a seed update does not merge into that file.
 
 To see where this machine has drifted from the seed, run the read-only check.
-It compares only the seed's keys, ignores app-written sections, and exits 1 on
-drift. Values stay hidden unless you pass `--show-values`:
+It compares only the seed's keys, ignores app-written sections and the
+often-changed `model_reasoning_effort`, and exits 1 on drift. Values stay hidden unless you pass `--show-values`:
 
 ```bash
 mise exec -- python3 -B _scripts/local-config-drift-check.py
