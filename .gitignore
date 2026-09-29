@@ -1,6 +1,6 @@
 *.local
 !_templates/zshrc.local
-# Legacy copies may remain during migration; live settings and backups stay local.
+# The Codex base config is host-owned (ADR 0003); ignore leftover legacy copies.
 /STOWED/agents/.codex/config.toml
 /STOWED/agents/.codex/config.toml.*
 /STOWED/agents/.codex/hooks.json.*

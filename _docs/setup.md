@@ -80,10 +80,10 @@ Run these on both new and existing machines:
 For an existing installation, quit ChatGPT/Codex Desktop and other Codex clients
 before the migration command so they cannot write settings during the copy.
 
-This branch prepares the migration. The legacy Codex config source remains
-tracked until the operator completes the cutover. Existing live
-links remain active until the helper runs; ignore rules do not remove Git
-tracking. Retire those sources only after verifying the local files and backups.
+Machines set up before [ADR 0003](../docs/adr/0003-host-owned-codex-base-config.md)
+link `~/.codex/config.toml` to `STOWED/agents/.codex/config.toml`, which is no
+longer tracked. On such a machine, run the helper below from a checkout that
+still contains that file, before pulling the change that removed it.
 
 ```bash
 mise exec -- python3 -B _scripts/local-config.py --simulate
@@ -100,14 +100,13 @@ contents backed up under `~/.local/state/dotfiles/backups/<timestamp>/`.
 Codex's complete current config, including application writes and uncommitted
 edits, becomes a regular local file.
 
-Migrate while the legacy source files still exist, before removing them or
-pulling a change that removes them. A broken legacy link is an error: restore
-its contents from a local backup before rerunning setup. Never replace a broken
+A broken legacy link is an error: restore its contents from a local backup, or
+from the file's last committed version, before rerunning setup. Never replace a broken
 Codex config link with the seed and assume the previous settings were recovered.
 
 Stow links authored hooks, the existing hooks backup, named profiles, rules,
 skills, tool source, and the watcher LaunchAgent. Its ignore rules exclude the
-local base config, including the legacy copy left during migration.
+local base config and any leftover legacy copy.
 
 The Stow runner includes the theme and uses `--no-folding`, so runtime directories
 stay real. It does not reload your shell or launch background services. Bun's

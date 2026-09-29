@@ -4,10 +4,6 @@ This view shows how tracked files become configuration on a workstation or an
 optional remote host. It is a static repository view, not proof that an
 installation path has run successfully.
 
-Existing hosts retain the legacy Codex-config link until the operator runs the
-local migration. Its tracked source remains available for that pending cutover
-and is excluded from new Stow links.
-
 ```mermaid
 flowchart TD
     developer["Developer or Codex"]
