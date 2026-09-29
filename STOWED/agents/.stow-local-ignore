@@ -1,4 +1,4 @@
-# Keep newly generated backups local; link the previously tracked files.
-^/\.codex/config\.toml\..*$
+# The base config and its backups belong to the host; profiles remain linked.
+^/\.codex/config\.toml(?:\..*)?$
 ^/\.codex/hooks\.json\.(?!bak$).*$
 \.DS_Store

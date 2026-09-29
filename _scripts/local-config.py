@@ -5,6 +5,7 @@ import argparse
 from datetime import datetime, timezone
 import os
 from pathlib import Path
+import plistlib
 import sys
 import tempfile
 
@@ -12,12 +13,30 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 # Destination: (old Stow source, seed). None means migrate only if present.
 FILES = {
+    ".codex/config.toml": ("STOWED/agents/.codex/config.toml", "_templates/codex/config.toml"),
     ".codex/config.toml.bak": ("STOWED/agents/.codex/config.toml.bak", None),
+    "Library/LaunchAgents/com.kvams.codex-limit-watch.plist": (
+        "STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist",
+        "_templates/com.kvams.codex-limit-watch.plist"),
     ".gitconfig.local": ("STOWED/git/.gitconfig.local", "STOWED/git/.gitconfig.local.example"),
     ".gitconfig.personal": ("STOWED/git/.gitconfig.personal", None),
     ".gitconfig.work": ("STOWED/git/.gitconfig.work", None),
     ".zshrc.local": ("STOWED/zsh/.zshrc.local", "_templates/zshrc.local"),
 }
+WATCHER_PLIST = "Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
+
+
+def render_watcher(content: bytes, target: Path) -> bytes:
+    """Preserve job settings and resolve its executable for the installation home."""
+    try:
+        settings = plistlib.loads(content)
+        arguments = settings["ProgramArguments"]
+        if not isinstance(arguments, list) or not arguments:
+            raise ValueError("Watcher plist needs a nonempty ProgramArguments array")
+        arguments[0] = str(target / ".local/bin/codex-limit-watch")
+        return plistlib.dumps(settings, sort_keys=False)
+    except (plistlib.InvalidFileException, KeyError, IndexError, TypeError) as exc:
+        raise ValueError(f"Invalid watcher plist: {exc}") from exc
 
 
 def check_parents(path: Path, target: Path) -> None:
@@ -36,34 +55,39 @@ def plan(target: Path):
         if destination.is_symlink():
             if destination.resolve() != (ROOT / legacy).resolve():
                 raise ValueError(f"Refusing unrelated symlink: {destination}")
-            changes.append((destination, destination.read_bytes(), os.readlink(destination)))
+            original = destination.read_bytes()
+            content = render_watcher(original, target) if relative == WATCHER_PLIST else original
+            changes.append((destination, content, os.readlink(destination), original))
         elif destination.exists():
             if not destination.is_file():
                 raise ValueError(f"Expected a regular file: {destination}")
             print(f"Keep existing {destination}")
         elif seed:
-            changes.append((destination, (ROOT / seed).read_bytes(), None))
+            content = (ROOT / seed).read_bytes()
+            if relative == WATCHER_PLIST:
+                content = render_watcher(content, target)
+            changes.append((destination, content, None, None))
     return changes
 
 
 def install(target: Path, changes) -> None:
     backup = None
-    if any(link is not None for _, _, link in changes):
+    if any(link is not None for _, _, link, _ in changes):
         directory = target / ".local/state/dotfiles/backups"
         check_parents(directory / "entry", target)
         directory.mkdir(parents=True, exist_ok=True)
         stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-")
         backup = Path(tempfile.mkdtemp(prefix=stamp, dir=directory))
         # Back up all migrating contents before replacing any links.
-        for destination, content, link in changes:
+        for destination, _, link, original in changes:
             if link is not None:
                 copy = backup / destination.relative_to(target)
                 copy.parent.mkdir(parents=True, exist_ok=True)
-                copy.write_bytes(content)
+                copy.write_bytes(original)
                 copy.chmod(0o600)
         print(f"Migration backup: {backup}")
 
-    for destination, content, link in changes:
+    for destination, content, link, original in changes:
         check_parents(destination, target)
         destination.parent.mkdir(parents=True, exist_ok=True)
         descriptor, name = tempfile.mkstemp(prefix=f".{destination.name}.", dir=destination.parent)
@@ -78,7 +102,7 @@ def install(target: Path, changes) -> None:
                 os.link(temporary, destination)
             else:
                 if (not destination.is_symlink() or os.readlink(destination) != link
-                        or destination.read_bytes() != content):
+                        or destination.read_bytes() != original):
                     raise ValueError(f"Settings changed during migration; rerun: {destination}")
                 os.replace(temporary, destination)
         finally:
@@ -96,8 +120,11 @@ def main() -> int:
         if not target.is_dir():
             raise ValueError(f"Target directory does not exist: {target}")
         changes = plan(target)
-        for destination, _, link in changes:
-            print(f"{'Detach and preserve' if link is not None else 'Seed'} {destination}")
+        for destination, _, link, _ in changes:
+            action = "Detach and preserve" if link is not None else "Seed"
+            if destination.relative_to(target).as_posix() == WATCHER_PLIST:
+                action = "Detach and render" if link is not None else "Render"
+            print(f"{action} {destination}")
         if not args.simulate:
             install(target, changes)
         return 0

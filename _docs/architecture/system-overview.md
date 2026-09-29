@@ -4,6 +4,10 @@ This view shows how tracked files become configuration on a workstation or an
 optional remote host. It is a static repository view, not proof that an
 installation path has run successfully.
 
+Existing hosts retain legacy Codex-config and watcher-plist links until the
+operator runs the local migration. Their tracked sources remain available for
+that pending cutover and are excluded from new Stow links.
+
 ```mermaid
 flowchart TD
     developer["Developer or Codex"]
@@ -72,7 +76,7 @@ flowchart TD
         _docs_setup_md["macOS setup guide"]
 
         %% source[_templates_host_config]: _templates/**, STOWED/git/.gitconfig.local.example
-        _templates_host_config["Portable initial settings"]
+        _templates_host_config["Local settings seeds and watcher template"]
 
         %% source[_scripts_brewfile_helpers]: _scripts/brewfile-install.sh, _scripts/brewfile-update.sh
         _scripts_brewfile_helpers["Brewfile install and atomic export"]
@@ -192,7 +196,7 @@ flowchart TD
     brewManifest -->|manifest| packageManagers
     _scripts_brewfile_helpers -->|install or parse export| packageManagers
     _scripts_brewfile_helpers -->|promote successful export| brewManifest
-    _templates_host_config -->|seed missing files| _scripts_local_config_py
+    _templates_host_config -->|seed or render missing files| _scripts_local_config_py
     toolManifests -->|manual runtime and CLI restore| packageManagers
     bunGlobalInstaller -->|manual exact restore| packageManagers
     bupdUpdater -->|approved updates| packageManagers
@@ -206,7 +210,7 @@ flowchart TD
     subgraph targets["Managed targets"]
         direction TB
         %% source[home_local_config]: _scripts/local-config.py, _templates/**
-        home_local_config["Untracked local overrides and identities"]
+        home_local_config["Local Codex settings, watcher plist, and overrides"]
         homeLinks["Home-directory symlinks"]
         agentConfig["Codex, OpenCode, skills, hooks, and Bash guard"]
         shellConfig["Shell, Git, SSH, tmux, editor, and runtime config"]
@@ -250,7 +254,7 @@ flowchart TD
     aiCreditsRuntime -->|renders estimate| creditStatus
     codexAccountMeter -->|read only| codexLimitWatchRuntime
     homeLinks -->|watcher command| codexLimitWatchRuntime
-    shellConfig -->|tracked LaunchAgent, manual activation| codexLimitWatchRuntime
+    home_local_config -->|rendered LaunchAgent, manual activation| codexLimitWatchRuntime
     codexLimitWatchRuntime -->|local notification| codexResetAlert
     codexLimitWatchRuntime -->|publishes reset only| ntfyPushService
     ntfyPushService -->|pushes| codexResetAlert
@@ -287,7 +291,7 @@ flowchart TD
     _docs_setup_md -->|manual sequence| stowRunner
     _docs_setup_md -->|manual restore| _scripts_brewfile_helpers
     _docs_setup_md -->|manual initialization| _scripts_local_config_py
-    _scripts_local_config_py -->|copy or preserve content| home_local_config
+    _scripts_local_config_py -->|seed, render, or detach with backup| home_local_config
 
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class _docs_setup_md,_scripts_local_config_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,imessageTodoRuntime,issueWorkbenchRuntime,issueWorkbenchHandoff,issueWorkbenchWebRuntime,issueWorkbenchWebHandoff manual;
@@ -300,12 +304,12 @@ this repository's provisioning graph. See [the migration handoff](../later.md).
 
 | Area                | Source of truth                                         | What the diagram claims                                                                                                                                            |
 | ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`                     | GNU Stow links defaults, live Codex settings, the watcher LaunchAgent, profiles, source, and the shell theme; untracked local overrides are excluded. `_scripts/local-config.py` seeds missing host settings or preserves existing legacy-link contents with a local backup.                                                                                                    |
+| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`, `_scripts/local-config.py`, `_templates/**` | GNU Stow links shared defaults, authored hooks, profiles, source, and the shell theme. The local helper seeds missing Codex settings and overrides, renders a host-specific watcher plist, and detaches legacy links with local backups. Existing regular files remain unchanged. |
 | Local tools         | `homebrew/Brewfile`, mise config, JavaScript tool manifests, and `_scripts/bun-global-install.sh` | The Brewfile declares Homebrew packages plus persistent npm and uv tools; mise declares Bun and language runtimes; an exact Bun-global manifest has a manual restore script; the npm list is reference-only and the on-demand JavaScript list documents manual invocations. Brewfile helpers install without upgrades and promote only successful, parsed exports. None proves installation on a host. |
 | Codex worktrees     | `.codex/environments/environment.toml`, `_scripts/check.py`, `_scripts/test-*.py`, `_scripts/test-bash-guard.sh` | New managed worktrees check prerequisites. Validate checks tracked AI-credit sources, submodule metadata, shell syntax/lint, guard fixtures, and all Dotfiles Python suites; skipped tests fail the aggregate check. Blender and host acceptance remain separate. |
 | Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
-| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and links the tracked LaunchAgent, which runs the probe every minute; macOS activation and the optional private ntfy topic remain explicit per-host actions. |
+| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_templates/com.kvams.codex-limit-watch.plist`, `_scripts/local-config.py`, `_scripts/test-local-config.py`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe. Setup renders its local LaunchAgent with the selected home's executable path; the job polls every minute when manually activated. macOS activation and the optional private ntfy topic remain explicit per-host actions. |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations, may fetch a recognized public X Post preview from X oEmbed, and creates issues in either the configured private GitHub repository or one Linear team only after explicit confirmation; live Messages and destination access remain operator checks. |
 | SQLite approved inbox | `STOWED/agents/.local/share/imessage-todo/{inbox,inbox_cli,app,promotion,migration}.py`, `schema.sql`, `requirements.lock`, `_scripts/test-imessage-todo-*.py` | Owns approved content and local receipts; exact-draft publication is separate. Manual setup generates login startup; Tailscale configuration, personal migration, and live devices remain operator checks. |

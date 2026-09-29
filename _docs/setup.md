@@ -77,6 +77,14 @@ repository's shell config and `seths` theme next.
 
 Run these on both new and existing machines:
 
+For an existing installation, quit ChatGPT/Codex Desktop and other Codex clients
+before the migration command so they cannot write settings during the copy.
+
+This branch prepares the migration. The legacy Codex config and watcher plist
+sources remain tracked until the operator completes the cutover. Existing live
+links remain active until the helper runs; ignore rules do not remove Git
+tracking. Retire those sources only after verifying the local files and backups.
+
 ```bash
 mise exec -- python3 -B _scripts/local-config.py --simulate
 mise exec -- python3 -B _scripts/local-config.py
@@ -85,15 +93,24 @@ bash _scripts/stowfile.sh
 mise exec -- bash _scripts/bun-global-install.sh
 ```
 
-`local-config.py` seeds missing Git identity overrides and `.zshrc.local`.
-It preserves existing regular files and detaches only untracked local overrides,
-with a backup under `~/.local/state/dotfiles/backups/<timestamp>/`.
+`local-config.py` seeds missing Codex settings, Git identity overrides, and
+`.zshrc.local`. It renders the watcher LaunchAgent with an absolute executable
+path under the selected home directory. Existing regular files remain unchanged.
+Only links to this checkout's known legacy sources are detached, with their
+complete original contents backed up under
+`~/.local/state/dotfiles/backups/<timestamp>/`. Codex's complete current config,
+including application writes and uncommitted edits, becomes a regular local
+file. Legacy watcher settings are preserved while its executable path is resolved
+for this host.
 
-Stow links the previously tracked Codex config, hooks, hooks backup, and watcher
-LaunchAgent directly into Git. Edits through those links change repository
-files. If an existing regular file conflicts, back up both versions and preserve
-your current settings in the repository source before replacing it with a link.
-Do not use Stow's `--adopt` to resolve a conflict without reviewing its contents.
+Migrate while the legacy source files still exist, before removing them or
+pulling a change that removes them. A broken legacy link is an error: restore
+its contents from a local backup before rerunning setup. Never replace a broken
+Codex config link with the seed and assume the previous settings were recovered.
+
+Stow links authored hooks, the existing hooks backup, named profiles, rules,
+skills, and tool source. Its ignore rules exclude the local base config and the
+generated watcher plist, including legacy copies left during migration.
 
 The Stow runner includes the theme and uses `--no-folding`, so runtime directories
 stay real. It does not reload your shell or launch background services. Bun's
@@ -123,7 +140,7 @@ permissions, and notifications still need acceptance on that Mac. The helpers
 are tested on disposable targets; a complete fresh macOS install has not been
 run as part of this change.
 
-Sign in to Codex and configure plugins/MCP servers on each host. Review the seeded
+Sign in to Codex and configure plugins/MCP servers on each host. Review the linked
 Bash hook when Codex asks to trust it. The model profiles remain shared files;
 the [profile guide](../docs/agents/model-profiles.md) explains selection.
 
@@ -146,28 +163,31 @@ an existing installation, preserve any local edits before replacing old
 
 ## Configuration ownership
 
+This table describes ownership after the local migration runs on a host.
+
 | Owner | Files | Update behavior |
 | --- | --- | --- |
-| Git and Stow | Shell/Git defaults, Codex config/hooks/hooks backup, named profiles, rules, skills, tool source, and watcher LaunchAgent | Live files are linked into the repository. Review their changes with Git. |
-| Portable reference templates | `_templates/codex/*`, watcher template | Optional starting points for another machine; never overwrite the tracked live settings automatically. |
-| Local seed templates | `_templates/zshrc.local`, Git local example | Seed missing local overrides only. |
-| Host and applications | Previously untracked Git identity overrides, `.zshrc.local`, credentials, databases, downloaded plugins, and runtime state | Remain local and untracked. |
+| Git and Stow | Shell/Git defaults, authored Codex hooks and existing hooks backup, named profiles, rules, skills, and tool source | Live files are linked into the repository. Review their changes with Git. |
+| Local seed templates | `_templates/codex/config.toml`, `_templates/zshrc.local`, Git local example | Seed missing local settings only. Changing a seed affects future installations; existing settings are changed deliberately on the host. |
+| Generated host file | Watcher LaunchAgent from `_templates/com.kvams.codex-limit-watch.plist` | Render missing files during setup. Preserve regular files on repeat runs; regenerate deliberately. Service activation remains manual. |
+| Portable reference templates | Other `_templates/codex/*` files | Optional references; setup keeps the authored Stow hooks. |
+| Host and applications | `~/.codex/config.toml`, Git identity overrides, `.zshrc.local`, credentials, databases, downloaded plugins, and runtime state | Remain local and untracked. |
 
-Codex config and hook registration remain Git-backed, including settings written
-by applications. Application writes that replace a symlink can break that link;
-check the live file and preserve its latest contents before relinking it.
-Portable templates provide references for another machine, while the tracked
-live settings preserve this machine's configuration.
+Keep chosen model/reasoning defaults, approval and sandbox preferences, and
+selected feature settings in the Codex seed. Project trust entries, hook trust
+hashes, desktop state, machine paths, and app-managed plugin registrations stay
+in the installed local config. Intentional changes to an existing machine are
+made in `~/.codex/config.toml`; a seed update does not merge into that file.
 
 Local migration backups can contain private values. Keep them on this machine.
-Restore the required contents to the appropriate repository source for a tracked
-file, or to the regular home file for an untracked override.
+Restore host settings to their regular home files, keeping them separate from
+the shared Stow sources.
 
 ## Optional projects and services
 
-- [Codex limit watcher](codex-limit-watch.md): Stow links the tracked LaunchAgent.
-  Review its absolute command path on another machine before following the
-  notification and activation checks. Stow never loads the service.
+- [Codex limit watcher](codex-limit-watch.md): setup renders a local LaunchAgent.
+  Review the generated command path before following the notification and
+  activation checks. Setup and Stow leave service activation to the operator.
 - [Blender MCP validation](validation.md#blender-mcp): initialize the submodule
   from the private `sethkvam/blender_mcp` development copy and restore its
   environment separately. GitHub access is required. The Brewfile's `blender-mcp-server`

@@ -23,7 +23,10 @@ From the dotfiles checkout:
 
 ```bash
 cd ~/.dotfiles
+python3 -B _scripts/local-config.py --simulate
+python3 -B _scripts/local-config.py
 stow --no-folding --dir="$PWD/STOWED" --target="$HOME" --verbose codex-limit-watch
+plutil -lint "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
 codex-limit-watch check
 codex-limit-watch test-notification
 launchctl bootstrap \
@@ -31,9 +34,17 @@ launchctl bootstrap \
   "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
 ```
 
-Stow links the tracked LaunchAgent. On another machine, review its absolute
-command path before loading it. `_templates/` retains a portable reference.
-Follow the [setup guide](setup.md) for prerequisites.
+Setup renders `_templates/com.kvams.codex-limit-watch.plist` as a regular local
+file, with the executable path resolved under the selected home directory. Stow
+links the watcher command and source. Existing regular plist files remain
+unchanged; a legacy repository link is backed up and detached, preserving job
+settings while resolving the executable for this host. Follow the
+[setup guide](setup.md) for prerequisites and the Codex config migration.
+
+To regenerate an existing regular plist, first stop the job if it is loaded,
+back up the local plist and move it aside, then rerun `local-config.py`. Review
+and validate the new plist before explicitly bootstrapping it again. Updating
+the template or restowing the package does not reload a running job.
 
 The first check records a baseline and does not notify. The LaunchAgent runs the
 same check every 60 seconds with `--stop-after-reset`. Network, authentication,

@@ -18,7 +18,10 @@ directories real with `--no-folding`, and exits on Stow failures. It does not
 reload the shell or update packages. Machine-local runtime files remain in
 the home directory rather than being folded into this repository.
 
-Codex's base config, hooks, hooks backup, and watcher LaunchAgent remain tracked
-and linked. Git identity overrides and `.zshrc.local` remain untracked regular
-files. Named Codex profiles, rules, skills, shell defaults, and the Oh My Zsh
-theme remain linked.
+After `local-config.py` migrates the host, Codex's base config, the generated
+watcher LaunchAgent, Git identity overrides, and `.zshrc.local` are local regular files.
+Existing files keep their host edits. Authored Codex hooks, the existing hooks
+backup, named profiles, rules, skills, shell defaults, and the Oh My Zsh theme
+remain linked. Legacy base-config and plist sources remain tracked for the pending
+cutover and are excluded from new Stow links. Detach their live links before
+retiring the sources.

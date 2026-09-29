@@ -1,14 +1,14 @@
 # Codex model profiles
 
-The machine default comes from `STOWED/agents/.codex/config.toml`. The portable
-template in `_templates/codex/config.toml` is a separate starting point for another
-machine; it does not set this machine's model or effort.
+The machine default comes from the local `~/.codex/config.toml`. Setup seeds
+missing files from `_templates/codex/config.toml` and preserves existing settings;
+changing the seed does not change an installed machine's model or effort.
 Named CLI profiles make stronger or cheaper model choices explicit without changing approvals, sandboxing,
 hooks, plugins, network policy, or any other authority setting.
 
 | Invocation | Model and effort | Use when |
 | --- | --- | --- |
-| `codex` | Tracked machine setting | Use the model selected on this machine |
+| `codex` | Local machine setting | Use the model selected on this machine |
 | `codex --profile quick` | Luna / Low | Mechanical, reversible work with deterministic validation |
 | `codex --profile build` | Terra / High | Substantive implementation with settled architecture and clear acceptance |
 | `codex --profile deep` | Sol / XHigh | Ambiguous diagnosis, architecture, migrations, security, privacy, or expensive failure |
@@ -21,9 +21,9 @@ Set this machine's base model and effort in `~/.codex/config.toml`. Read its
 `model` and `model_reasoning_effort` values for the current default rather than
 copying the portable template over the live configuration.
 
-The installed file links to `STOWED/agents/.codex/config.toml`, so edits remain
-visible to Git. `_templates/codex/config.toml` is a portable reference for another
-machine. Named profile files remain Stow links. The base applies
+After setup migration, the installed base config is a regular local file, so application writes and
+machine-specific settings remain outside Git. `_templates/codex/config.toml`
+tracks chosen initial defaults. Named profile files remain Stow links. The base applies
 when a new task starts without an explicit profile or model selection; it does
 not rewrite an already-running session or the named profile files.
 

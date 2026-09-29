@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Verify local overrides stay local and tracked configuration stays linked."""
+"""Verify host settings survive migration, app writes, and repeated setup."""
+import importlib.util
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import tempfile
@@ -8,11 +10,15 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 TRACKED = {
-    '.codex/config.toml': 'STOWED/agents/.codex/config.toml',
     '.codex/hooks.json': 'STOWED/agents/.codex/hooks.json',
     '.codex/hooks.json.bak': 'STOWED/agents/.codex/hooks.json.bak',
-    'Library/LaunchAgents/com.kvams.codex-limit-watch.plist':
-        'STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist',
+    '.codex/deep.config.toml': 'STOWED/agents/.codex/deep.config.toml',
+}
+CONFIG = '.codex/config.toml'
+PLIST = 'Library/LaunchAgents/com.kvams.codex-limit-watch.plist'
+HOST = {
+    CONFIG: 'STOWED/agents/.codex/config.toml',
+    PLIST: 'STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist',
 }
 LOCAL = {
     '.gitconfig.local': 'STOWED/git/.gitconfig.local',
@@ -47,6 +53,16 @@ class LocalConfigTest(unittest.TestCase):
             path = self.repo / source
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(f'Synthetic tracked settings for {relative}\n')
+        config = self.repo / HOST[CONFIG]
+        config.write_text('model = "host-model"\n[desktop]\nlocaleOverride = "en-US"\n'
+                          '[projects."/host/project"]\ntrust_level = "trusted"\n'
+                          '[hooks.state.fixture]\ntrusted_hash = "synthetic"\n')
+        plist = self.repo / HOST[PLIST]
+        plist.parent.mkdir(parents=True, exist_ok=True)
+        settings = plistlib.loads((self.repo / '_templates/com.kvams.codex-limit-watch.plist').read_bytes())
+        settings['ProgramArguments'][0] = '/Users/previous-host/.local/bin/codex-limit-watch'
+        settings['StartInterval'] = 120  # A host customization must survive migration.
+        plist.write_bytes(plistlib.dumps(settings))
 
     def run_config(self, *args):
         return subprocess.run(['python3', '-B', str(self.repo / '_scripts/local-config.py'),
@@ -62,11 +78,24 @@ class LocalConfigTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(list(self.target.iterdir()), [])
 
-    def test_seeds_only_local_overrides_and_preserves_edits(self):
+    def test_seeds_host_settings_and_preserves_regular_files(self):
         result = self.run_config()
         self.assertEqual(result.returncode, 0, result.stderr)
         for relative in TRACKED:
             self.assertFalse((self.target / relative).exists())
+        config = self.target / CONFIG
+        self.assertEqual(config.read_bytes(), (self.repo / '_templates/codex/config.toml').read_bytes())
+        plist = self.target / PLIST
+        settings = plistlib.loads(plist.read_bytes())
+        self.assertEqual(settings['ProgramArguments'],
+                         [str(self.target / '.local/bin/codex-limit-watch'), 'check', '--stop-after-reset'])
+        self.assertEqual(settings['StartInterval'], 60)
+        self.assertNotIn(b'@@HOME@@', plist.read_bytes())
+        config.write_text('model = "app-chosen-model"\n[desktop]\ncustom = true\n')
+        settings['StartInterval'] = 240
+        settings['ProgramArguments'][0] = '/custom/executable'
+        plist.write_bytes(plistlib.dumps(settings))
+        edited = {relative: (self.target / relative).read_bytes() for relative in HOST}
         local = self.target / '.gitconfig.local'
         local.write_text('host edit\n')
         result = self.run_config()
@@ -74,8 +103,15 @@ class LocalConfigTest(unittest.TestCase):
         self.assertEqual(local.read_text(), 'host edit\n')
         self.assertFalse(local.is_symlink())
         self.assertEqual(local.stat().st_mode & 0o777, 0o600)
+        for relative in HOST:
+            path = self.target / relative
+            self.assertEqual(path.read_bytes(), edited[relative])
+            self.assertFalse(path.is_symlink())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
-    def test_stow_and_local_helper_preserve_live_git_links(self):
+    def test_stow_links_shared_files_and_app_writes_stay_local(self):
+        sources = {relative: (self.repo / source).read_bytes() for relative, source in HOST.items()}
+        local_edits = {relative: b'app-written local settings\n' for relative in HOST}
         for _ in range(2):
             result = self.run_config()
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -86,32 +122,82 @@ class LocalConfigTest(unittest.TestCase):
                 self.assertEqual(path.resolve(), self.repo / source)
                 path.write_text('edit through the live link\n')
                 self.assertEqual((self.repo / source).read_text(), path.read_text())
+            for relative, source in HOST.items():
+                path = self.target / relative
+                self.assertFalse(path.is_symlink())
+                path.write_bytes(local_edits[relative])
+                self.assertEqual((self.repo / source).read_bytes(), sources[relative])
         self.assertFalse((self.target / '.local/state/dotfiles/backups').exists())
 
-    def test_migrates_only_untracked_overrides_with_backups(self):
+    def test_migrates_legacy_links_with_complete_local_backups(self):
         for relative, source in LOCAL.items():
             path = self.repo / source
             path.write_text(f'host edits for {relative}\n')
-            (self.target / relative).symlink_to(path)
+        legacy = {**LOCAL, **HOST}
+        originals = {relative: (self.repo / source).read_bytes() for relative, source in legacy.items()}
+        for relative, source in legacy.items():
+            destination = self.target / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.symlink_to(self.repo / source)
         result = self.run_config()
         self.assertEqual(result.returncode, 0, result.stderr)
         backup, = (self.target / '.local/state/dotfiles/backups').iterdir()
-        for relative, source in LOCAL.items():
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o700)
+        for relative, source in legacy.items():
             path = self.target / relative
             self.assertFalse(path.is_symlink())
-            self.assertEqual(path.read_bytes(), (self.repo / source).read_bytes())
-            self.assertEqual((backup / relative).read_bytes(), path.read_bytes())
+            if relative == PLIST:
+                settings = plistlib.loads(path.read_bytes())
+                expected = plistlib.loads(originals[relative])
+                expected['ProgramArguments'][0] = str(self.target / '.local/bin/codex-limit-watch')
+                self.assertEqual(settings, expected)
+            else:
+                self.assertEqual(path.read_bytes(), originals[relative])
+            self.assertEqual((backup / relative).read_bytes(), originals[relative])
+            self.assertEqual((self.repo / source).read_bytes(), originals[relative])
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.run_stow()
+        for relative in HOST:
+            self.assertFalse((self.target / relative).is_symlink())
 
     def test_broken_or_foreign_local_link_fails_before_writes(self):
-        link = self.target / '.gitconfig.local'
-        for destination in (self.root / 'foreign', self.repo / LOCAL['.gitconfig.local']):
-            link.symlink_to(destination)
-            result = self.run_config()
-            self.assertNotEqual(result.returncode, 0)
-            self.assertTrue(link.is_symlink())
-            self.assertFalse((self.target / '.zshrc.local').exists())
-            link.unlink()
+        for relative in ('.gitconfig.local', CONFIG, PLIST):
+            source = {**LOCAL, **HOST}[relative]
+            legacy = self.repo / source
+            legacy.unlink(missing_ok=True)
+            link = self.target / relative
+            link.parent.mkdir(parents=True, exist_ok=True)
+            for destination in (self.root / 'foreign', legacy):
+                with self.subTest(relative=relative, destination=destination):
+                    link.symlink_to(destination)
+                    result = self.run_config()
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertTrue(link.is_symlink())
+                    self.assertFalse((self.target / '.zshrc.local').exists())
+                    link.unlink()
+
+    def test_invalid_plist_seed_fails_before_writes(self):
+        (self.repo / '_templates/com.kvams.codex-limit-watch.plist').write_text('invalid plist')
+        result = self.run_config()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(list(self.target.iterdir()), [])
+
+    def test_config_changed_after_preview_is_preserved(self):
+        spec = importlib.util.spec_from_file_location('local_config', self.repo / '_scripts/local-config.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        config = self.target / CONFIG
+        config.parent.mkdir()
+        config.symlink_to(self.repo / HOST[CONFIG])
+        changes = module.plan(self.target)
+        original = config.read_bytes()
+        config.write_bytes(original + b'# Concurrent app edit\n')
+        with self.assertRaisesRegex(ValueError, 'Settings changed during migration'):
+            module.install(self.target, changes)
+        self.assertTrue(config.is_symlink())
+        self.assertEqual(config.read_bytes(), original + b'# Concurrent app edit\n')
+        backup, = (self.target / '.local/state/dotfiles/backups').iterdir()
+        self.assertEqual((backup / CONFIG).read_bytes(), original)
 
     def test_stow_keeps_previously_untracked_backups_local(self):
         source = self.repo / 'STOWED/agents/.codex/config.toml.bak'
