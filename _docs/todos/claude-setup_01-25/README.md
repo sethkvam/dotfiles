@@ -2,7 +2,7 @@
 
 Captured locally on 2026-09-29 from the revised checklist.
 
-Items **1–2 are done** and **4 is in progress**, per the user's latest update. These statuses supersede the earlier snapshot saying no Claude items were complete. Items 3 and 5–15 remain open; 16–20 are optional; 21–25 are ongoing decisions. Statuses record the user's report; this capture does not independently verify live configuration or fresh-session loading.
+Items **1–2 are done** and **4 is in progress**, per the user's latest update. **3 is in progress** through the local catalog/profile experiment; its live skill links remain pending. These statuses supersede the earlier snapshot saying no Claude items were complete. Items 5–15 remain open; 16–20 are optional; 21–25 are ongoing decisions. Statuses record the user's report and the named experiment; this capture does not independently verify live configuration or fresh-session loading.
 
 The checklist's source review examined eight newer commits, from `4ceb09e6` through `b15bd90d`: retirement of the tracked Codex base config, a one-time seed, and a read-only drift check. [ADR 0003](../../../docs/adr/0003-host-owned-codex-base-config.md) covers Codex. The revised checklist applies the same ownership direction to Claude: track selected initial defaults and keep live settings host-owned.
 
@@ -14,7 +14,7 @@ Original estimate: 60–90 minutes.
 
 - [x] 1. [REVISED: Add a Claude settings seed](01-claude-settings-seed.md) — **Done**; 10–15 minutes.
 - [x] 2. [Connect shared global instructions](02-shared-global-instructions.md) — **Done**; 5–10 minutes.
-- [ ] 3. [Expose five starter skills](03-starter-skills.md) — **Todo**; 10–15 minutes.
+- [ ] 3. [Expose five starter skills](03-starter-skills.md) — **In progress**; catalog/profile experiment available, live links pending; original estimate 10–15 minutes.
 - [ ] 4. [REVISED: Register the guard in local Claude settings](04-local-claude-guard.md) — **In progress**; 15–25 minutes.
 - [ ] 5. [REVISED: Verify preservation and actual loading](05-preservation-and-loading.md) — **Todo**; 15–25 minutes.
 

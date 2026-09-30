@@ -1,0 +1,924 @@
+import { Database } from "bun:sqlite";
+import { createHash } from "node:crypto";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  lstatSync,
+} from "node:fs";
+import { dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
+import { homedir } from "node:os";
+
+const HERE = import.meta.dir;
+export const DEFAULT_REPO = resolve(HERE, "../..");
+const digest = (s: string) => createHash("sha256").update(s).digest("hex");
+const now = () => new Date().toISOString();
+type Row = Record<string, any>;
+type Root = {
+  path: string;
+  origin: string;
+  agent?: string;
+  scope?: string;
+  external?: boolean;
+};
+const text = (v: any): string | null =>
+  typeof v === "string" || typeof v === "number" ? String(v) : null;
+
+export function openCatalog(path: string) {
+  if (path !== ":memory:")
+    mkdirSync(dirname(resolve(path)), { recursive: true, mode: 0o700 });
+  const db = new Database(path, { create: true, strict: true });
+  db.run("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+  const version = (db.query("PRAGMA user_version").get() as Row).user_version;
+  if (version > 1) throw new Error("This catalog uses a newer schema.");
+  db.run(readFileSync(join(HERE, "schema.sql"), "utf8"));
+  return db;
+}
+
+export function parseSkill(raw: string) {
+  const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!match) throw new Error("Missing YAML frontmatter");
+  const meta = Bun.YAML.parse(match[1]) as Row;
+  if (
+    !meta ||
+    typeof meta.name !== "string" ||
+    typeof meta.description !== "string"
+  ) {
+    throw new Error("SKILL.md needs string name and description fields");
+  }
+  return { meta, body: raw.slice(match[0].length) };
+}
+
+// Traverse skill roots only. Never scan sessions, credentials, project contents, or trash.
+function skillFiles(
+  base: string,
+  warnings: string[],
+  depth = 0,
+  ancestors = new Set<string>(),
+): string[] {
+  if (!existsSync(base)) return [];
+  try {
+    const canonical = realpathSync(base);
+    if (depth > 12 || ancestors.has(canonical)) return [];
+    if (existsSync(join(base, "SKILL.md"))) return [join(base, "SKILL.md")];
+    const next = new Set(ancestors).add(canonical);
+    return readdirSync(base, { withFileTypes: true }).flatMap((entry) => {
+      if (entry.name.startsWith(".") && entry.name !== ".system") return [];
+      const path = join(base, entry.name);
+      return entry.isDirectory() ||
+        (entry.isSymbolicLink() &&
+          existsSync(path) &&
+          statSync(path).isDirectory())
+        ? skillFiles(path, warnings, depth + 1, next)
+        : [];
+    });
+  } catch (error) {
+    warnings.push(`Cannot scan ${base}: ${error}`);
+    return [];
+  }
+}
+
+function readObject(path: string, warnings: string[], toml = false): Row {
+  if (!existsSync(path)) return {};
+  try {
+    return toml
+      ? (Bun.TOML.parse(readFileSync(path, "utf8")) as Row)
+      : JSON.parse(readFileSync(path, "utf8"));
+  } catch (error) {
+    warnings.push(`Cannot parse ${path}: ${error}`);
+    return {};
+  }
+}
+
+export function scanCatalog(
+  db: Database,
+  repo = DEFAULT_REPO,
+  home = homedir(),
+) {
+  repo = realpathSync(repo);
+  home = realpathSync(home);
+  const started = performance.now(),
+    warnings: string[] = [];
+  const tracked = join(repo, "STOWED/agents");
+  const lock =
+    readObject(join(tracked, "skills-lock.json"), warnings).skills ?? {};
+  const codex = readObject(join(home, ".codex/config.toml"), warnings, true);
+  const claude = readObject(join(home, ".claude/settings.json"), warnings);
+  const roots: Root[] = [
+    { path: join(tracked, ".agents/skills"), origin: "shared library" },
+    { path: join(tracked, ".codex/skills"), origin: "tracked Codex" },
+    {
+      path: join(tracked, ".config/opencode/skills"),
+      origin: "tracked OpenCode",
+    },
+    {
+      path: join(home, ".agents/skills"),
+      origin: "shared library",
+      agent: "codex",
+      scope: "global",
+    },
+    {
+      path: join(home, ".codex/skills"),
+      origin: "Codex local",
+      agent: "codex",
+      scope: "global",
+    },
+    {
+      path: join(home, ".claude/skills"),
+      origin: "Claude local",
+      agent: "claude",
+      scope: "global",
+    },
+    {
+      path: join(home, ".codex/plugins/cache"),
+      origin: "plugin cache",
+      external: true,
+    },
+  ];
+  if (home === homedir())
+    roots.push({
+      path: "/etc/codex/skills",
+      origin: "admin",
+      agent: "codex",
+      scope: "global",
+      external: true,
+    });
+  const projects = db
+    .query("SELECT DISTINCT project_path FROM profiles WHERE scope='project'")
+    .all() as Row[];
+  for (const p of projects) {
+    roots.push({
+      path: join(p.project_path, ".agents/skills"),
+      origin: "project local",
+      agent: "codex",
+      scope: p.project_path,
+    });
+    roots.push({
+      path: join(p.project_path, ".claude/skills"),
+      origin: "project local",
+      agent: "claude",
+      scope: p.project_path,
+    });
+  }
+  const skills = new Map<string, Row>(),
+    exposures: Row[] = [];
+  for (const root of roots)
+    for (const file of skillFiles(root.path, warnings)) {
+      try {
+        const path = realpathSync(file),
+          id = digest(path).slice(0, 24);
+        const raw = readFileSync(path, "utf8"),
+          { meta, body } = parseSkill(raw);
+        const managedSync = file.includes(
+          `${sep}.claude${sep}skills${sep}synced${sep}`,
+        );
+        const system = file.includes(`${sep}.system${sep}`);
+        if (!skills.has(id)) {
+          const inRepo = path.startsWith(tracked + sep);
+          // Lock identity follows the installed folder, not a possibly customized frontmatter name.
+          const locked = inRepo
+            ? (lock[dirname(path).split(sep).at(-1)!] ?? {})
+            : {};
+          const upstreamPath = join(dirname(path), "UPSTREAM.md");
+          const upstream =
+            inRepo && existsSync(upstreamPath)
+              ? readFileSync(upstreamPath, "utf8")
+              : "";
+          const provenanceUrl = upstream.match(
+            /Repository:\s*(https:\/\/github\.com\/[^\s]+)/,
+          )?.[1];
+          const source =
+            locked.source ??
+            provenanceUrl?.replace("https://github.com/", "") ??
+            (inRepo ? "sethkvam/dotfiles" : null);
+          const cacheParts =
+            root.origin === "plugin cache"
+              ? relative(root.path, file).split(sep)
+              : [];
+          const author =
+            text(meta.author ?? meta.metadata?.author) ??
+            source?.split("/")[0] ??
+            (system || cacheParts[0]?.startsWith("openai-") ? "OpenAI" : null);
+          const revision =
+            text(locked.ref) ??
+            upstream.match(/Revision:\s*`([^`]+)`/)?.[1] ??
+            null;
+          const git = inRepo
+            ? Bun.spawnSync([
+                "git",
+                "-C",
+                repo,
+                "log",
+                "-1",
+                "--format=%cI",
+                "--",
+                relative(repo, dirname(path)),
+              ])
+            : null;
+          const gitDate =
+            git?.exitCode === 0 ? git.stdout.toString().trim() : "";
+          const modified = statSync(path).mtime;
+          const validModified = modified.getTime() > 86400000;
+          skills.set(id, {
+            id,
+            name: meta.name,
+            description: meta.description,
+            author,
+            author_basis: text(meta.author ?? meta.metadata?.author)
+              ? "declared author"
+              : source
+                ? "repository owner"
+                : author
+                  ? "provider"
+                  : "unknown",
+            source,
+            source_url:
+              provenanceUrl ?? (source ? `https://github.com/${source}` : null),
+            version: text(meta.version ?? meta.metadata?.version),
+            revision,
+            package_version: cacheParts.length > 3 ? cacheParts[2] : null,
+            updated_at:
+              gitDate || (validModified ? modified.toISOString() : ""),
+            updated_basis: gitDate
+              ? "local Git commit (skill directory)"
+              : validModified
+                ? "filesystem modification (SKILL.md)"
+                : "unknown (archive timestamp)",
+            content_hash: digest(raw),
+            installer_hash: text(locked.computedHash),
+            path,
+            origin: managedSync
+              ? "Claude sync"
+              : system
+                ? "Codex system"
+                : root.origin,
+            external: Number(managedSync || system || !!root.external),
+            available: 1,
+            frontmatter: JSON.stringify(meta),
+            body,
+          });
+        }
+        if (root.agent) {
+          const disabled =
+            root.agent === "codex" &&
+            (codex.skills?.config ?? []).some((c: Row) => {
+              if (typeof c.path !== "string") return false;
+              const configured = c.path.startsWith("~/")
+                ? join(home, c.path.slice(2))
+                : c.path;
+              return (
+                c.enabled === false &&
+                [path, dirname(path), file, dirname(file)].includes(
+                  existsSync(configured)
+                    ? realpathSync(configured)
+                    : configured,
+                )
+              );
+            });
+          const state =
+            root.agent === "claude"
+              ? (claude.skillOverrides?.[skills.get(id)!.name] ?? "on")
+              : disabled
+                ? "off"
+                : "on";
+          exposures.push({
+            skill_id: id,
+            agent: root.agent,
+            scope: root.scope,
+            path: file,
+            state,
+          });
+        }
+      } catch (error) {
+        warnings.push(`${file}: ${error}`);
+      }
+    }
+  // Project overrides affect observed exposure only in that project; global rows stay global.
+  for (const p of projects) {
+    const cc = readObject(
+      join(p.project_path, ".codex/config.toml"),
+      warnings,
+      true,
+    );
+    const cs = {
+      ...readObject(join(p.project_path, ".claude/settings.json"), warnings)
+        .skillOverrides,
+      ...readObject(
+        join(p.project_path, ".claude/settings.local.json"),
+        warnings,
+      ).skillOverrides,
+    };
+    for (const e of exposures.filter((e) => e.scope === p.project_path)) {
+      if (e.agent === "claude")
+        e.state = cs[skills.get(e.skill_id)!.name] ?? e.state;
+      else if (
+        (cc.skills?.config ?? []).some(
+          (c: Row) =>
+            c.enabled === false &&
+            [e.path, skills.get(e.skill_id)!.path].includes(c.path),
+        )
+      )
+        e.state = "off";
+    }
+  }
+  db.transaction(() => {
+    db.run(
+      "UPDATE skills SET available=0; DELETE FROM exposures; DELETE FROM relationships WHERE kind='mentions';",
+    );
+    for (const s of skills.values()) {
+      const keys = Object.keys(s);
+      db.query(
+        `INSERT INTO skills (${keys.join(",")}) VALUES (${keys.map(() => "?").join(",")}) ON CONFLICT(id) DO UPDATE SET ${keys
+          .filter((k) => k !== "id")
+          .map((k) => `${k}=excluded.${k}`)
+          .join(",")}`,
+      ).run(...keys.map((k) => s[k]));
+    }
+    for (const e of exposures)
+      db.query("INSERT OR REPLACE INTO exposures VALUES (?,?,?,?,?)").run(
+        e.skill_id,
+        e.agent,
+        e.scope,
+        e.path,
+        e.state,
+      );
+    const local = [...skills.values()].filter((s) => !s.external);
+    for (const s of local)
+      for (const other of local) {
+        if (s.id === other.id) continue;
+        const escaped = other.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        if (
+          new RegExp(
+            `(?:\\$${escaped}\\b|\x60${escaped}\x60|skills/${escaped}(?:/|\\b))`,
+          ).test(s.body)
+        ) {
+          db.query("INSERT OR IGNORE INTO relationships VALUES (?,?,?,?)").run(
+            s.id,
+            other.id,
+            "mentions",
+            "Named reference in SKILL.md; not a required dependency",
+          );
+        }
+      }
+    const setMeta = db.query("INSERT OR REPLACE INTO meta VALUES (?,?)");
+    setMeta.run("scanned_at", now());
+    setMeta.run("repo", repo);
+    setMeta.run("home", home);
+    setMeta.run("warnings", JSON.stringify(warnings));
+    seedCatalog(db);
+  })();
+  return {
+    skills: skills.size,
+    exposures: exposures.length,
+    warnings,
+    elapsed_seconds: +((performance.now() - started) / 1000).toFixed(2),
+  };
+}
+
+function seedCatalog(db: Database) {
+  if (db.query("SELECT 1 FROM meta WHERE key='seeded'").get()) return;
+  const rows = db
+    .query("SELECT * FROM skills WHERE available=1 AND external=0")
+    .all() as Row[];
+  const find = (name: string) => rows.find((s) => s.name === name);
+  const starter = [
+    "i-have-adhd",
+    "diagnosing-bugs",
+    "pr-writing",
+    "progress-check",
+    "useful-tests",
+  ];
+  const groups = [
+    [
+      "starter",
+      "Five starter skills",
+      "The exact selection from TODO 03.",
+      starter,
+      "TODO 03",
+    ],
+    [
+      "engineering",
+      "Engineering workflow",
+      "Diagnosis, implementation, tests, review, and shipping. A suggested mix; choose the methods you prefer.",
+      [
+        "diagnosing-bugs",
+        "implement",
+        "useful-tests",
+        "tdd",
+        "code-review",
+        "pr-writing",
+        "git-ship",
+      ],
+      "suggested",
+    ],
+    [
+      "planning",
+      "Planning & architecture",
+      "Discovery, decision maps, specifications, and architecture review.",
+      [
+        "research",
+        "grill-me",
+        "wayfinder",
+        "wayfinder-maps",
+        "domain-modeling",
+        "to-spec",
+        "to-tickets",
+        "arch-review",
+        "codebase-design",
+      ],
+      "suggested",
+    ],
+    [
+      "apple",
+      "Apple development",
+      "Several authors cover Swift and Apple APIs. Treat overlapping experts as choices.",
+      rows
+        .filter((s) =>
+          /swift|xcode|app-intents|apple-|core-data|app-resizability|document-based/.test(
+            s.name,
+          ),
+        )
+        .map((s) => s.name),
+      "suggested",
+    ],
+    [
+      "design",
+      "Design & motion",
+      "Planning, visual review, UI experiments, and animation.",
+      rows
+        .filter((s) =>
+          /design|animat|prototype|visual-|mobile-native/.test(s.name),
+        )
+        .map((s) => s.name),
+      "suggested",
+    ],
+    [
+      "handoff",
+      "Sessions & handoffs",
+      "Save context and coordinate work across agents.",
+      [
+        "claude-handoff",
+        "handoff",
+        "save-session",
+        "resume-session",
+        "progress-check",
+        "lead-dev-orchestrator",
+      ],
+      "suggested",
+    ],
+    [
+      "plannotator",
+      "Plannotator",
+      "Review and annotate plans, diffs, and documents with the Plannotator tool.",
+      rows.filter((s) => s.name.startsWith("plannotator")).map((s) => s.name),
+      "suggested",
+    ],
+  ];
+  for (const [id, name, description, members, basis] of groups) {
+    db.query("INSERT INTO groups VALUES (?,?,?,?)").run(
+      id as string,
+      name as string,
+      description as string,
+      basis as string,
+    );
+    for (const member of members as string[])
+      if (find(member))
+        db.query("INSERT OR IGNORE INTO group_skills VALUES (?,?)").run(
+          id as string,
+          find(member)!.id,
+        );
+  }
+  for (const agent of ["codex", "claude"]) {
+    const id = `starter-${agent}`;
+    db.query("INSERT INTO profiles VALUES (?,?,?,?,?,?)").run(
+      id,
+      `Starter · ${agent === "codex" ? "Codex" : "Claude"}`,
+      agent,
+      "global",
+      null,
+      now(),
+    );
+    for (const name of starter)
+      if (find(name))
+        db.query("INSERT INTO profile_skills VALUES (?,?)").run(
+          id,
+          find(name)!.id,
+        );
+  }
+  db.query("INSERT INTO meta VALUES ('seeded','1')").run();
+}
+
+export function catalogState(db: Database) {
+  const meta = Object.fromEntries(
+    (db.query("SELECT * FROM meta").all() as Row[]).map((m) => [
+      m.key,
+      m.value,
+    ]),
+  );
+  return {
+    skills: db
+      .query(
+        "SELECT id,name,description,author,author_basis,source,source_url,version,revision,package_version,updated_at,updated_basis,content_hash,path,origin,external,available FROM skills ORDER BY name,origin,path",
+      )
+      .all(),
+    exposures: db.query("SELECT * FROM exposures").all(),
+    groups: db
+      .query(
+        "SELECT * FROM groups ORDER BY CASE WHEN id='starter' THEN 0 ELSE 1 END,name",
+      )
+      .all(),
+    group_skills: db.query("SELECT * FROM group_skills").all(),
+    relationships: db.query("SELECT * FROM relationships").all(),
+    profiles: db.query("SELECT * FROM profiles ORDER BY name").all(),
+    profile_skills: db.query("SELECT * FROM profile_skills").all(),
+    scanned_at: meta.scanned_at,
+    warnings: JSON.parse(meta.warnings ?? "[]"),
+    home: meta.home,
+  };
+}
+
+function requiredString(v: any, name: string) {
+  if (typeof v !== "string" || !v.trim() || v.length > 4096)
+    throw new Error(`Provide ${name}`);
+  return v.trim();
+}
+
+export function saveProfile(db: Database, input: Row) {
+  const id = input.id ?? crypto.randomUUID(),
+    name = requiredString(input.name, "a profile name");
+  if (
+    !["codex", "claude"].includes(input.agent) ||
+    !["global", "project"].includes(input.scope)
+  )
+    throw new Error("Choose an agent and scope");
+  const project =
+    input.scope === "project"
+      ? requiredString(input.project_path, "an absolute project directory")
+      : null;
+  if (
+    project &&
+    (!isAbsolute(project) ||
+      !existsSync(project) ||
+      !statSync(project).isDirectory())
+  )
+    throw new Error("Project must be an existing absolute directory");
+  const members = validateMembers(db, input.skill_ids);
+  const duplicate = members.map(
+    (id) =>
+      (db.query("SELECT name FROM skills WHERE id=?").get(id) as Row).name,
+  );
+  if (new Set(duplicate).size !== duplicate.length)
+    throw new Error("Choose one version/source per skill name");
+  db.transaction(() => {
+    db.query(
+      "INSERT INTO profiles VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,agent=excluded.agent,scope=excluded.scope,project_path=excluded.project_path,updated_at=excluded.updated_at",
+    ).run(id, name, input.agent, input.scope, project, now());
+    db.query("DELETE FROM profile_skills WHERE profile_id=?").run(id);
+    for (const skill of members)
+      db.query("INSERT INTO profile_skills VALUES (?,?)").run(id, skill);
+  })();
+  return { id };
+}
+
+function validateMembers(db: Database, members: any): string[] {
+  if (
+    !Array.isArray(members) ||
+    members.some(
+      (id) =>
+        typeof id !== "string" ||
+        !db.query("SELECT 1 FROM skills WHERE id=?").get(id),
+    )
+  )
+    throw new Error("Unknown skill selection");
+  return [...new Set(members)] as string[];
+}
+
+export function saveGroup(db: Database, input: Row) {
+  const id = input.id ?? crypto.randomUUID(),
+    members = validateMembers(db, input.skill_ids);
+  const name = requiredString(input.name, "a group name");
+  const description =
+    typeof input.description === "string" ? input.description : "";
+  db.transaction(() => {
+    db.query(
+      "INSERT INTO groups VALUES (?,?,?,'user') ON CONFLICT(id) DO UPDATE SET name=excluded.name,description=excluded.description,basis='user'",
+    ).run(id, name, description);
+    db.query("DELETE FROM group_skills WHERE group_id=?").run(id);
+    for (const skill of members)
+      db.query("INSERT INTO group_skills VALUES (?,?)").run(id, skill);
+  })();
+  return { id };
+}
+
+export function activationPlan(db: Database, profileId: string) {
+  const profile = db
+    .query("SELECT * FROM profiles WHERE id=?")
+    .get(profileId) as Row;
+  if (!profile) throw new Error("Unknown profile");
+  const home = (
+    db.query("SELECT value FROM meta WHERE key='home'").get() as Row
+  ).value;
+  const base = profile.scope === "global" ? home : profile.project_path;
+  const directory = join(
+    base,
+    profile.agent === "codex" ? ".agents/skills" : ".claude/skills",
+  );
+  const skills = db
+    .query("SELECT * FROM skills WHERE external=0")
+    .all() as Row[];
+  const selected = new Set(
+    (
+      db
+        .query("SELECT skill_id FROM profile_skills WHERE profile_id=?")
+        .all(profileId) as Row[]
+    ).map((s) => s.skill_id),
+  );
+  const allSelected = db
+    .query(
+      "SELECT s.* FROM skills s JOIN profile_skills p ON p.skill_id=s.id WHERE p.profile_id=?",
+    )
+    .all(profileId) as Row[];
+  const exposures = (
+    db
+      .query("SELECT * FROM exposures WHERE agent=?")
+      .all(profile.agent) as Row[]
+  ).filter((e) => e.scope === "global" || e.scope === base);
+  const warnings: string[] = [],
+    blockers: string[] = [],
+    links: Row[] = [],
+    settings: Row[] = [];
+  const settingsFile = join(
+    base,
+    profile.agent === "codex"
+      ? ".codex/config.toml"
+      : profile.scope === "project"
+        ? ".claude/settings.local.json"
+        : ".claude/settings.json",
+  );
+  for (const s of allSelected) {
+    if (!s.available || !existsSync(s.path))
+      blockers.push(
+        `${s.name}: source is missing; rescan and choose an available source.`,
+      );
+    if (s.external)
+      blockers.push(
+        `${s.name}: ${s.origin} is managed by its provider; configure it there.`,
+      );
+    if (
+      !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(s.name) ||
+      ["synced", "anthropic-skills"].includes(s.name.toLowerCase())
+    )
+      blockers.push(`${s.name}: cannot create a portable local skill link.`);
+    if (s.origin === "tracked OpenCode" || s.origin === "tracked Codex")
+      warnings.push(
+        `${s.name}: check agent-specific tools and instructions before sharing.`,
+      );
+  }
+  const configs =
+    profile.agent === "codex"
+      ? (readObject(settingsFile, warnings, true).skills?.config ?? [])
+      : [];
+  if (profile.agent === "claude") {
+    const names = new Map<string, Row[]>();
+    for (const s of skills)
+      if (selected.has(s.id) || exposures.some((e) => e.skill_id === s.id))
+        names.set(s.name, [...(names.get(s.name) ?? []), s]);
+    for (const [name, same] of names)
+      if (same.length > 1 && same.some((s) => selected.has(s.id)))
+        blockers.push(
+          `${name}: multiple sources are exposed or selected; Claude overrides apply by name. Resolve the collision first.`,
+        );
+  }
+  for (const s of skills) {
+    const wanted = selected.has(s.id),
+      observed = exposures.filter((e) => e.skill_id === s.id);
+    if (!wanted && !observed.length) continue;
+    let paths = [...new Set(observed.map((e) => e.path))];
+    if (wanted && !paths.length) {
+      const target = join(directory, s.name);
+      try {
+        lstatSync(target);
+        blockers.push(
+          `${s.name}: ${target} already exists. Existing files and links need an explicit ownership decision.`,
+        );
+      } catch (error: any) {
+        if (error.code !== "ENOENT") throw error;
+      }
+      links.push({ source: dirname(s.path), target });
+      paths = [join(target, "SKILL.md")];
+    }
+    if (profile.agent === "codex") {
+      // Also update any existing configuration aliases that resolve to this same skill.
+      for (const c of configs)
+        if (typeof c.path === "string") {
+          const cp = c.path.startsWith("~/")
+            ? join(home, c.path.slice(2))
+            : c.path;
+          if (
+            existsSync(cp) &&
+            [s.path, dirname(s.path)].includes(realpathSync(cp))
+          )
+            paths.push(c.path);
+        }
+      for (const path of new Set(paths))
+        settings.push({ path, enabled: wanted });
+    } else settings.push({ name: s.name, state: wanted ? "on" : "off" });
+  }
+  for (const r of db
+    .query("SELECT * FROM relationships WHERE kind='requires'")
+    .all() as Row[]) {
+    if (selected.has(r.from_id) && !selected.has(r.to_id))
+      blockers.push(
+        `A selected skill has an unselected required skill: ${r.evidence}`,
+      );
+  }
+  let fragment: string;
+  if (profile.agent === "codex")
+    fragment = settings
+      .map(
+        (s) =>
+          `[[skills.config]]\npath = ${JSON.stringify(s.path)}\nenabled = ${s.enabled}`,
+      )
+      .join("\n\n");
+  else
+    fragment = JSON.stringify(
+      {
+        skillOverrides: Object.fromEntries(
+          settings.map((s) => [s.name, s.state]),
+        ),
+      },
+      null,
+      2,
+    );
+  return {
+    profile,
+    settings_file: settingsFile,
+    links,
+    settings,
+    fragment,
+    warnings: [...new Set(warnings)],
+    blockers: [...new Set(blockers)],
+    notes: [
+      "Preview only. No agent settings or skill files have been changed.",
+      "Merge these values into existing settings; do not replace the file or append duplicate Codex entries.",
+      "This profile selects local skills only. Bundled, synced, plugin, and admin skills remain provider-managed.",
+      "Observed exposure comes from the filesystem and settings, not a verified agent session.",
+      profile.scope === "project"
+        ? "Project settings can refine globally exposed local skills. Trust and agent configuration precedence still apply."
+        : "Global selections apply across projects unless project settings override them.",
+      profile.agent === "codex"
+        ? "Restart Codex after changing its configuration."
+        : "Check /skills in a fresh Claude session after applying reviewed changes.",
+    ],
+  };
+}
+
+export function createHandler(
+  db: Database,
+  repo = DEFAULT_REPO,
+  home = homedir(),
+  allowedOrigin = "",
+) {
+  if (allowedOrigin && new URL(allowedOrigin).origin !== allowedOrigin)
+    throw new Error("--allow-origin must be an exact HTTP(S) origin without a path");
+  if (allowedOrigin && !/^https?:\/\//.test(allowedOrigin))
+    throw new Error("--allow-origin must use HTTP or HTTPS");
+  return async (request: Request) => {
+    const url = new URL(request.url);
+    const json = (data: any, status = 200) =>
+      Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+    // Binding stays loopback; a private proxy can opt into one exact external origin.
+    if (
+      !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) &&
+      url.origin !== allowedOrigin
+    )
+      return json({ error: "Allowed host required" }, 403);
+    if (
+      request.headers.get("origin") &&
+      request.headers.get("origin") !== url.origin
+    )
+      return json({ error: "Same-origin access required" }, 403);
+    try {
+      if (request.method === "GET" && url.pathname === "/api/catalog")
+        return json(catalogState(db));
+      if (request.method === "GET" && url.pathname === "/api/skill") {
+        const row = db
+          .query("SELECT * FROM skills WHERE id=?")
+          .get(url.searchParams.get("id"));
+        return row ? json(row) : json({ error: "Unknown skill" }, 404);
+      }
+      if (request.method === "GET" && url.pathname === "/api/plan")
+        return json(activationPlan(db, url.searchParams.get("profile") ?? ""));
+      if (request.method === "POST") {
+        if (
+          !request.headers
+            .get("content-type")
+            ?.startsWith("application/json") ||
+          request.headers.get("x-skill-catalog") !== "1"
+        )
+          return json({ error: "JSON catalog request required" }, 403);
+        const input = (await request.json()) as Row;
+        if (url.pathname === "/api/scan")
+          return json(scanCatalog(db, repo, home));
+        if (url.pathname === "/api/profile")
+          return json(saveProfile(db, input));
+        if (url.pathname === "/api/group") return json(saveGroup(db, input));
+        if (url.pathname === "/api/relationship") {
+          if (
+            !["complements", "alternative", "requires"].includes(input.kind) ||
+            input.from_id === input.to_id
+          )
+            throw new Error(
+              "Choose a relationship between two different skills",
+            );
+          validateMembers(db, [input.from_id, input.to_id]);
+          if (input.remove === true)
+            db.query(
+              "DELETE FROM relationships WHERE from_id=? AND to_id=? AND kind=?",
+            ).run(input.from_id, input.to_id, input.kind);
+          else
+            db.query(
+              "INSERT OR REPLACE INTO relationships VALUES (?,?,?,?)",
+            ).run(
+              input.from_id,
+              input.to_id,
+              input.kind,
+              requiredString(input.evidence, "a reason for the relationship"),
+            );
+          return json({ saved: true });
+        }
+      }
+      const staticFiles: Record<string, string> = {
+        "/": "index.html",
+        "/app.js": "app.js",
+        "/theme.js": "theme.js",
+        "/style.css": "style.css",
+      };
+      if (request.method === "GET" && staticFiles[url.pathname])
+        return new Response(
+          Bun.file(join(HERE, "static", staticFiles[url.pathname])),
+          {
+            headers: {
+              "Content-Security-Policy":
+                "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'",
+              "X-Content-Type-Options": "nosniff",
+              "Referrer-Policy": "no-referrer",
+            },
+          },
+        );
+      return json({ error: "Not found" }, 404);
+    } catch (error: any) {
+      return json({ error: error.message }, 400);
+    }
+  };
+}
+
+if (import.meta.main) {
+  const args = process.argv.slice(2);
+  const option = (key: string, fallback: string) => {
+    const i = args.indexOf(key);
+    return i < 0 ? fallback : (args[i + 1] ?? fallback);
+  };
+  const repo = resolve(option("--repo", DEFAULT_REPO)),
+    home = resolve(option("--home", homedir()));
+  const dbPath = resolve(option("--db", join(HERE, "data/catalog.sqlite3")));
+  const db = openCatalog(dbPath);
+  if (args[0] === "plan") {
+    console.log(
+      JSON.stringify(
+        activationPlan(db, option("--profile", "starter-claude")),
+        null,
+        2,
+      ),
+    );
+    db.close();
+  } else {
+    console.log(
+      JSON.stringify(
+        { database: dbPath, ...scanCatalog(db, repo, home) },
+        null,
+        2,
+      ),
+    );
+    if (args[0] === "scan") db.close();
+    else {
+      const server = Bun.serve({
+        hostname: "127.0.0.1",
+        port: Number(option("--port", "4317")),
+        maxRequestBodySize: 1024 * 1024,
+        fetch: createHandler(db, repo, home, option("--allow-origin", "")),
+      });
+      console.log(`Skill catalog: ${server.url} (profiles and previews only)`);
+      const stop = () => {
+        server.stop(true);
+        db.close();
+        process.exit(0);
+      };
+      process.on("SIGINT", stop);
+      process.on("SIGTERM", stop);
+    }
+  }
+}

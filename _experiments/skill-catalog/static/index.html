@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#141c18" />
+    <title>Skill cabinet</title>
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <span class="brand-icon" aria-hidden="true">✳</span>
+        <div>
+          <h1>Skill cabinet</h1>
+          <p>One collection. Different working sets.</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <span class="experiment">LOCAL EXPERIMENT</span
+        ><button id="theme-toggle" type="button" aria-pressed="true">Dark mode</button
+        ><button id="rescan">Rescan skills</button>
+      </div>
+    </header>
+    <div class="workspace">
+      <aside class="sidebar" aria-label="Collection filters">
+        <div class="section-label">COLLECTION</div>
+        <button id="all" class="nav" aria-pressed="false">
+          All skills <span id="total">—</span>
+        </button>
+        <button id="local" class="nav" aria-pressed="false">
+          Shareable local skills <span id="local-count">—</span>
+        </button>
+        <button id="external" class="nav" aria-pressed="false">
+          Managed by providers <span id="external-count">—</span>
+        </button>
+        <div class="section-label split">
+          GROUPS
+          <button
+            id="new-group"
+            class="icon-button"
+            aria-label="Create a group"
+          >
+            +
+          </button>
+        </div>
+        <div id="groups"></div>
+        <div class="sidebar-foot">
+          <strong>Built for choosing</strong>
+          <p>
+            Save a working set, then review its proposed changes. Selections
+            stay in this catalog.
+          </p>
+          <small id="scan-time"></small>
+        </div>
+      </aside>
+      <main>
+        <section class="profile-panel" aria-label="Activation profile">
+          <div class="profile-top">
+            <div>
+              <div class="section-label">WORKING SET</div>
+              <label class="sr-only" for="profile">Profile</label
+              ><select id="profile"></select>
+            </div>
+            <button id="new-profile">Create profile</button>
+          </div>
+          <div class="profile-bottom">
+            <div>
+              <span id="target" class="target"></span
+              ><span id="selected-count"></span>
+              <p id="profile-path"></p>
+            </div>
+            <div class="profile-actions">
+              <button id="save-profile">Save selections</button
+              ><button id="preview" class="primary">
+                Preview changes <span aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </div>
+          <p class="profile-note">
+            Profile selections are drafts. Saving does not change Codex or
+            Claude.
+          </p>
+        </section>
+        <section
+          class="collection"
+          aria-busy="true"
+          aria-labelledby="collection-title"
+        >
+          <div class="collection-heading">
+            <div>
+              <h2 id="collection-title">All skills</h2>
+              <p id="collection-description">
+                Browse the collection and choose what belongs in your working
+                set.
+              </p>
+            </div>
+            <span
+              id="result-count"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            ></span>
+          </div>
+          <div class="filters">
+            <label class="search"
+              ><span aria-hidden="true">⌕</span
+              ><input
+                id="search"
+                type="search"
+                placeholder="Search skills, authors, or descriptions"
+                aria-label="Search skills" /></label
+            ><select id="author" aria-label="Filter by author">
+              <option value="">All authors</option></select
+            ><select id="origin" aria-label="Filter by source">
+              <option value="">All sources</option>
+            </select>
+          </div>
+          <div class="batch">
+            <div>
+              <button id="select-visible">Select visible</button
+              ><button id="clear-visible">Deselect visible</button>
+            </div>
+            <button id="edit-group" hidden>Edit this group</button>
+          </div>
+          <div class="list-header">
+            <span>IN SET</span><span>SKILL / PURPOSE</span
+            ><span>PROVENANCE</span>
+          </div>
+          <div id="skills">
+            <p class="empty">Loading your skill collection…</p>
+          </div>
+        </section>
+      </main>
+      <aside id="detail" class="detail" aria-label="Skill details">
+        <div class="detail-empty">
+          <span aria-hidden="true">✳</span>
+          <h2>A closer look</h2>
+          <p>
+            Choose a skill to see its instructions, provenance, and connections.
+          </p>
+          <p class="muted">
+            Groups overlap. A relationship is useful context, not an instruction
+            to enable everything.
+          </p>
+        </div>
+      </aside>
+    </div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <dialog id="profile-dialog" aria-labelledby="profile-dialog-title">
+      <form id="profile-form">
+        <div class="dialog-header">
+          <h2 id="profile-dialog-title">Create a working set</h2>
+          <button type="button" class="close" aria-label="Close profile dialog">
+            ×
+          </button>
+        </div>
+        <label
+          >Name (required)<input
+            name="name"
+            required
+            placeholder="Apple work · Claude"
+        /></label>
+        <div class="form-pair">
+          <label
+            >Agent<select name="agent">
+              <option value="claude">Claude</option>
+              <option value="codex">Codex</option>
+            </select></label
+          ><label
+            >Scope<select name="scope">
+              <option value="global">Global</option>
+              <option value="project">Specific project</option>
+            </select></label
+          >
+        </div>
+        <label id="project-field" hidden
+          >Project directory (required)<input
+            name="project_path"
+            placeholder="/Users/you/projects/example" /></label
+        ><label class="check-label"
+          ><input type="checkbox" name="copy" checked />Start with the current
+          selection</label
+        >
+        <p id="profile-form-error" class="form-error" role="alert" hidden></p>
+        <p class="muted">
+          Global skills remain available in projects. The preview includes
+          project settings to refine their visibility.
+        </p>
+        <div class="dialog-actions">
+          <button class="primary" type="submit" data-busy-label="Creating…">
+            Create profile
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="group-dialog" aria-labelledby="group-dialog-title">
+      <form id="group-form">
+        <div class="dialog-header">
+          <h2 id="group-dialog-title">Create a group</h2>
+          <button type="button" class="close" aria-label="Close group dialog">
+            ×
+          </button>
+        </div>
+        <label
+          >Name (required)<input
+            name="name"
+            required
+            placeholder="My daily tools" /></label
+        ><label
+          >Description<textarea
+            name="description"
+            rows="3"
+            placeholder="When these skills are useful together"
+          ></textarea>
+        </label>
+        <p id="group-members-note" class="muted"></p>
+        <div class="group-members" id="group-members"></div>
+        <p id="group-form-error" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="primary" type="submit">Save group</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="plan-dialog" class="wide-dialog" aria-labelledby="plan-title">
+      <div class="dialog-header">
+        <div>
+          <div class="section-label">ACTIVATION PREVIEW</div>
+          <h2 id="plan-title"></h2>
+        </div>
+        <button class="close" aria-label="Close preview">×</button>
+      </div>
+      <div id="plan-content"></div>
+      <div class="dialog-actions">
+        <button id="download-plan">Download plan</button
+        ><button class="close">Close preview</button>
+      </div>
+    </dialog>
+  </body>
+</html>

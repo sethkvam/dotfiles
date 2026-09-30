@@ -1,0 +1,269 @@
+{
+  "axe_version": "4.13.0",
+  "bun_version": "1.4.2",
+  "validation_transport": "Temporary GET-only loopback proxy to the unchanged app, with local axe script added to HTML.",
+  "keyboard": {
+    "sameNode": true,
+    "focused": true,
+    "expanded": "true"
+  },
+  "starter": {
+    "violations": [],
+    "passes": 42,
+    "incomplete": [
+      {
+        "id": "color-contrast",
+        "nodes": [[".search > span[aria-hidden=\"true\"]"]]
+      }
+    ]
+  },
+  "all": {
+    "violations": [],
+    "passes": 42,
+    "incomplete": [
+      {
+        "id": "color-contrast",
+        "nodes": [[".search > span[aria-hidden=\"true\"]"]]
+      }
+    ],
+    "rows": 319
+  },
+  "search": [
+    {
+      "query": "swift",
+      "rows": 25,
+      "ms": 5.6
+    },
+    {
+      "query": "design",
+      "rows": 41,
+      "ms": 0.6
+    },
+    {
+      "query": "mattpocock",
+      "rows": 38,
+      "ms": 0.9
+    },
+    {
+      "query": "",
+      "rows": 319,
+      "ms": 3.3
+    },
+    {
+      "query": "test",
+      "rows": 29,
+      "ms": 0.8
+    }
+  ],
+  "empty": {
+    "rows": 0,
+    "text": "No skills match this collection and its filters.Browse all skills",
+    "action": true,
+    "recoveredRows": 319,
+    "focused": "search"
+  },
+  "plan": {
+    "violations": [],
+    "passes": 15,
+    "incomplete": [],
+    "title": "Starter · Claude",
+    "focusRestored": true
+  },
+  "profile": {
+    "violations": [],
+    "passes": 20,
+    "incomplete": [
+      {
+        "id": "color-contrast",
+        "nodes": [["#profile-form-error"], ["#profile-form > .muted"]]
+      }
+    ],
+    "error": {
+      "visible": true,
+      "insideModal": true,
+      "focused": "project_path",
+      "invalid": "true",
+      "describedBy": "profile-form-error",
+      "text": "Choose an existing project directory using its full absolute path, then try again."
+    }
+  },
+  "group": {
+    "violations": [],
+    "passes": 17,
+    "incomplete": [
+      {
+        "id": "color-contrast",
+        "nodes": [
+          ["#group-members-note"],
+          ["label:nth-child(8)"],
+          ["label:nth-child(9)"]
+        ]
+      }
+    ]
+  },
+  "contrast": [
+    {
+      "selector": ".nav.active span",
+      "foreground": "rgb(84, 99, 91)",
+      "background": "rgb(224, 233, 218)",
+      "ratio": 5.08
+    },
+    {
+      "selector": ".profile-note",
+      "foreground": "rgb(84, 99, 91)",
+      "background": "rgb(240, 245, 236)",
+      "ratio": 5.73
+    },
+    {
+      "selector": ".skill-description",
+      "foreground": "rgb(84, 99, 91)",
+      "background": "rgb(249, 250, 246)",
+      "ratio": 6.05
+    },
+    {
+      "selector": ".provenance small",
+      "foreground": "rgb(84, 99, 91)",
+      "background": "rgb(249, 250, 246)",
+      "ratio": 6.05
+    },
+    {
+      "selector": ".section-label",
+      "foreground": "rgb(84, 99, 91)",
+      "background": "rgb(242, 245, 239)",
+      "ratio": 5.76
+    },
+    {
+      "selector": "#profile-form-error",
+      "foreground": "rgb(137, 60, 38)",
+      "background": "rgb(249, 231, 223)",
+      "ratio": 6.4
+    },
+    {
+      "selector": "#profile-form > .muted",
+      "foreground": "rgb(84, 99, 91)",
+      "background": "rgb(255, 255, 255)",
+      "ratio": 6.34
+    },
+    {
+      "selector": "#group-members-note",
+      "foreground": "rgb(84, 99, 91)",
+      "background": "rgb(255, 255, 255)",
+      "ratio": 6.34
+    },
+    {
+      "selector": "#group-members label:nth-child(8)",
+      "foreground": "rgb(38, 60, 57)",
+      "background": "rgb(255, 255, 255)",
+      "ratio": 11.75
+    },
+    {
+      "selector": "#group-members label:nth-child(9)",
+      "foreground": "rgb(38, 60, 57)",
+      "background": "rgb(255, 255, 255)",
+      "ratio": 11.75
+    }
+  ],
+  "responsive": [
+    {
+      "width": 320,
+      "scroll": 305,
+      "small": 0
+    },
+    {
+      "width": 390,
+      "scroll": 375,
+      "small": 0
+    },
+    {
+      "width": 768,
+      "scroll": 753,
+      "small": 0
+    },
+    {
+      "width": 1024,
+      "scroll": 1009,
+      "small": 0
+    }
+  ],
+  "textScaling": [
+    {
+      "width": 320,
+      "scroll": 305,
+      "previewRight": 274
+    },
+    {
+      "width": 390,
+      "scroll": 375,
+      "previewRight": 279.02
+    },
+    {
+      "width": 768,
+      "scroll": 753,
+      "previewRight": 710.41
+    },
+    {
+      "width": 1024,
+      "scroll": 1009,
+      "previewRight": 493.63
+    }
+  ],
+  "narrowKeyboard": {
+    "heading": "diagnosing-bugs",
+    "focused": "detail-title",
+    "returned": true
+  },
+  "recovery": {
+    "failure": {
+      "retry": true,
+      "unreadyDisabled": true,
+      "text": "Could not load the skill collection. Check that the local server is running, then try again.Try again"
+    },
+    "loading": {
+      "busy": "true",
+      "text": "Loading your skill collection…"
+    },
+    "success": {
+      "rows": 5,
+      "focused": "search",
+      "controlsEnabled": true,
+      "status": "Skill collection loaded."
+    }
+  },
+  "saveFixture": {
+    "initialFocus": true,
+    "focus": "preview",
+    "tag": "BUTTON",
+    "disabled": true,
+    "selected": "4 selected",
+    "status": "Selections saved. Agent settings are unchanged.",
+    "latestSource": true
+  },
+  "finalFixtureAxe": {
+    "violations": [],
+    "passes": 36,
+    "incomplete": [
+      {
+        "id": "color-contrast",
+        "nodes": [
+          ["button[data-group=\"design\"]"],
+          ["button[data-group=\"design\"] > span"],
+          ["button[data-group=\"engineering\"]"],
+          ["button[data-group=\"engineering\"] > span"],
+          ["button[data-group=\"planning\"]"],
+          ["button[data-group=\"planning\"] > span"],
+          ["button[data-group=\"plannotator\"]"],
+          ["button[data-group=\"plannotator\"] > span"],
+          ["button[data-group=\"handoff\"]"],
+          ["button[data-group=\"handoff\"] > span"],
+          [".search > span[aria-hidden=\"true\"]"]
+        ]
+      }
+    ]
+  },
+  "relationSaveFixture": {
+    "tag": "H2",
+    "className": "detail-title",
+    "heading": "diagnosing-bugs",
+    "status": "Relationship saved."
+  }
+}
