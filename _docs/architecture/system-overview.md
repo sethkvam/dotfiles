@@ -59,6 +59,9 @@ flowchart TD
         %% source[bupdUpdater]: STOWED/zsh/.zshrc, _scripts/bupd-updates.sh, _scripts/test-bupd-updates.py
         bupdUpdater["Upfront approvals and staged tool updates"]
 
+        %% source[homebrew_Brewfile_gum]: homebrew/Brewfile, _scripts/bupd-updates.sh
+        homebrew_Brewfile_gum["Gum terminal checklists and confirmations"]
+
         %% source[codexEnvironment]: .codex/environments/environment.toml, _scripts/check.py, _scripts/test-*.py, _scripts/test-bash-guard.sh
         codexEnvironment["Codex worktree environment"]
 
@@ -220,6 +223,8 @@ flowchart TD
     bunGlobalInstaller -->|manual exact restore| packageManagers
     bupdUpdater -->|approved updates| packageManagers
     bupdUpdater -->|updates exact pins| toolManifests
+    bupdUpdater -->|review and confirm| homebrew_Brewfile_gum
+    packageManagers -->|Homebrew installs| homebrew_Brewfile_gum
     codexEnvironment -->|setup and actions| codexWorktree
     blender_mcp -->|manual init or update| gitmodules_tool
     macosDefaults -->|manual script| macosDefaultsCli

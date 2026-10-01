@@ -18,6 +18,7 @@ AI_SOURCES = (
     "STOWED/ai-credits/.local/share/ai-credits/swiftbar/ai-credits.30s.sh",
 )
 SHELLCHECK_SOURCES = (
+    "_scripts/bupd-updates.sh",
     "_scripts/stowfile.sh",
     "_scripts/brewfile-install.sh",
     "_scripts/brewfile-update.sh",

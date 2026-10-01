@@ -22,6 +22,8 @@ brew "eza"
 brew "fzf"
 # GitHub command-line tool
 brew "gh"
+# Interactive checklists and confirmations for shell workflows
+brew "gum"
 # Syntax-highlighting pager for git and diff output
 brew "git-delta"
 # Quickly rewrite git repository history
