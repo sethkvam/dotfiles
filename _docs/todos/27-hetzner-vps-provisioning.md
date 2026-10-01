@@ -30,6 +30,20 @@ The thread found the plan on local `master`, originally added on 2026-07-15 and 
 
 - [ ] **Medium: Broaden final network verification.** Gate 9 tests public IPv4 SSH and then concludes that no public TCP service is exposed. Add explicit external TCP checks for each configured public address family, including IPv6, and require fresh private SSH connections after a reboot following Tailscale/UFW lockdown. Distinguish connection timeout/refusal from authentication failure, and retain evidence for the claimed perimeter.
 
+- [ ] **Required for web development: Provision and prove headless browser feedback.** Requested in this thread on 2026-10-01. Follow [development Phase 5a](../hetzner-vps-agent-coding-plan.md#phase-5a---give-the-agent-a-clickable-debuggable-web-app): install compatible Playwright CLI/Chromium tooling, keep the dev server and browser control local, configure the actual VPS agent's access, and run the sample-app gate. The agent must start the app, fill/click, view screenshots, diagnose an intentional error using browser/server evidence, fix the source, reload, and verify the result. Record versions and private before/after artifacts; verify cleanup and fixture reset. Guidance is updated; provisioning and live proof remain pending.
+
+## Headless browser workflow decision
+
+- **Recorded:** 2026-10-01, from this thread: the user wants an agent with access
+  to a clickable, debuggable dev server and accepts headless browser execution.
+- **Chosen setup:** Codex, a loopback dev server, and headless Chromium controlled
+  through Playwright CLI run as `coder` on the VPS. Optional Mac viewing uses an
+  SSH tunnel; browser origin access is checked separately from command access.
+- **Guidance:** The development plan, hardening handoff, research sources, and
+  architecture overview now include this workflow and its live acceptance gate.
+- **Evidence boundary:** The five original readiness findings remain open.
+  Documenting the browser workflow does not establish installed or live behavior.
+
 ## Evidence from this thread
 
 - Bash syntax checks and ShellCheck passed for all eight scripts in **0.83 seconds**.
@@ -39,4 +53,4 @@ The thread found the plan on local `master`, originally added on 2026-07-15 and 
 
 ## Completion criteria
 
-The five findings have focused fixes or documented decisions. The plan, checklist, scripts, and research agree on prerequisites and security boundaries. Relevant syntax/static checks and meaningful local regression checks pass. Record live provisioning evidence separately when the procedure is exercised on the VPS; local checks alone do not establish operational readiness.
+The five readiness findings have focused fixes or documented decisions. The plan, checklist, scripts, and research agree on prerequisites and security boundaries. Relevant syntax/static checks and meaningful local regression checks pass. For web development, Phase 5a's agent-driven headless browser gate also passes on the VPS. Record live provisioning and browser evidence separately when the procedure is exercised; local checks alone do not establish operational readiness.

@@ -5,6 +5,10 @@ Ubuntu, Tailscale access-control, key-expiry, and snapshot/clone guidance was
 refreshed on 2026-08-11. This is the source record for
 `_docs/hetzner-vps-agent-coding-plan.md`, not a command-by-command runbook.
 
+The headless browser section was checked against current official Playwright
+and OpenAI guidance on 2026-10-01. This refresh records the chosen development
+workflow; no browser packages were installed and no VPS browser gate was run.
+
 ## Hetzner access and perimeter
 
 - A Cloud server created without an SSH key receives an emailed root password,
@@ -171,6 +175,41 @@ Operational implication: install and authenticate as the non-sudo coding user,
 start with approvals plus workspace-write sandboxing and network disabled, and
 do not give that account the Docker socket, provider API tokens, broad GitHub
 credentials, or a forwarded general-purpose SSH agent.
+
+## Headless browser feedback for web development
+
+The chosen web-development environment runs Codex, the loopback dev server,
+and headless Chromium as `coder` on the VPS. Playwright CLI gives the agent
+browser interaction and inspection; development Phase 5a records the manual
+setup and a live edit/inspect/interact/debug/reload acceptance check.
+
+- Playwright CLI supports coding-agent browser control, a project-local CLI
+  where compatible, and browser/dependency installation. It requires Node.js;
+  use a supported project runtime and a reviewed, recorded tool version:
+  [CLI installation](https://playwright.dev/agent-cli/installation).
+- The CLI supports headless execution, in-memory profiles, named sessions,
+  launch options, an output directory, and browser origin filtering. These are
+  tool controls to verify on the chosen host, not a replacement for OS isolation:
+  [CLI configuration](https://playwright.dev/agent-cli/configuration).
+- Playwright's `chromium` channel uses the full browser's headless mode. Browser
+  binaries are tied to the Playwright version; provision matching binaries and
+  Ubuntu dependencies: [browser guidance](https://playwright.dev/docs/browsers).
+- Snapshot refs support clicks and form input. Screenshots provide visual
+  evidence; request details, console output, and traces support diagnosis:
+  [interaction](https://playwright.dev/agent-cli/commands/interaction),
+  [screenshots](https://playwright.dev/agent-cli/commands/screenshots-pdf),
+  [console](https://playwright.dev/agent-cli/commands/console-eval),
+  [requests](https://playwright.dev/agent-cli/commands/network-routing),
+  [tracing](https://playwright.dev/agent-cli/commands/tracing).
+- Codex command sandbox network settings do not govern every browser/MCP
+  surface. Check the controls on the actual execution path:
+  [OpenAI permissions](https://learn.chatgpt.com/docs/permissions#what-the-network-proxy-does-not-control).
+
+Operational implication: keep the app and browser control local, allow only
+the development origins required by the project, and use an SSH tunnel for
+optional Mac viewing. Provide private, ignored browser artifacts and resettable
+fixtures. Require the actual VPS agent to view the screenshots and fix a
+reproduced error before calling the browser workflow ready.
 
 ## Development-tool baseline
 

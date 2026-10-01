@@ -5,3 +5,6 @@ python = "3.14"
 go = "1.27"
 java = "temurin-25"
 usage = "6.12"
+
+[settings]
+auto_update = false

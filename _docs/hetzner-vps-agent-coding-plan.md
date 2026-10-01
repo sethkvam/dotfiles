@@ -6,11 +6,18 @@ Bring a newly provisioned Hetzner Ubuntu VPS from first contact to a secure,
 rebuildable coding host where an AI coding agent can work as an unprivileged
 user in one repository worktree at a time.
 
+For web projects, the agent must also be able to operate a real headless browser
+against the running dev server, inspect screenshots and errors, and verify its
+changes through the UI. This browser workflow is part of development readiness.
+
 Last guidance refresh: 2026-08-12. The hardening checklist is the executable
 operator sequence; this document describes the surrounding development model.
 On a fresh server, the preferred implementation is the checklist's resumable
 `setup.sh` entrypoint; the individual component scripts remain review and
 rollback seams rather than commands the operator must run separately.
+
+Headless browser guidance checked: 2026-10-01. The setup and acceptance steps
+below are manual; the VPS browser workflow has not been exercised live.
 
 The target is an **interactive development host**, not a public application
 server and not an unattended general-purpose agent service. No web IDE,
@@ -302,6 +309,152 @@ Gate:
 - It cannot sudo or silently use host/cloud credentials.
 - The user can revoke agent authentication and reproduce login.
 
+## Phase 5a - Give the agent a clickable, debuggable web app
+
+The default for web development is Codex, the dev server, and headless Chromium
+running as `coder` on the same VPS. Use Playwright CLI for browser control.
+The agent must complete this loop: edit code, reload, click through the affected
+flow, inspect the rendered result and errors, then fix and repeat. A headless
+browser renders the app and supports screenshots and interaction; a visible
+window is optional for human observation.
+
+### Set up the browser tools
+
+1. Complete host hardening and the Phase 5 sandbox checks first. Resolve the
+   sandbox prerequisites tracked in the [readiness TODO](todos/27-hetzner-vps-provisioning.md).
+2. Install a supported Node.js release as `coder` for Playwright CLI, following
+   the selected project's runtime version. Node is needed for these browser
+   tools even though the native Codex CLI does not require it.
+3. Prefer the project's existing, locked Playwright version when it provides
+   the documented CLI. Otherwise install a reviewed, exact `@playwright/cli`
+   version in a user-owned tools directory and make `playwright-cli` available
+   to the agent. Record Node, Codex, CLI, and browser versions and Ubuntu support;
+   refresh commands against that version's documentation before installation.
+4. Have `admin` install the reviewed Ubuntu browser dependencies. As `coder`,
+   install the matching Chromium binary with the selected tool's browser
+   installer. Keep browser execution and user state owned by `coder`.
+5. Give each worktree its own browser session and in-memory profile. Make
+   screenshot files readable through the agent's image-viewing tool, and make
+   snapshots, request details, console output, and dev-server logs available.
+   Verify those capabilities in the actual VPS agent session.
+
+The examples below use `playwright-cli`. With a compatible project-local
+Playwright dependency, use `npx --no-install playwright cli` instead. Keep
+runtime commands on the installed version so a browser action does not download
+or upgrade tooling implicitly.
+
+### Keep the app and browser access local
+
+Bind the dev server explicitly to `127.0.0.1`, using a recorded port such as
+`5173`. Record the start/stop commands, readiness URL, log path, and fixture-reset
+command in the project's instructions. Use development-only accounts and data.
+Give concurrent worktrees different ports and session names.
+
+Keep command network access off by default. Configure the local binding and
+loopback access needed by the app and browser through the permission system
+supported by the recorded Codex version, or narrowly approved commands. Prove
+that it works in the actual session; `network_access = false` alone does not
+establish a usable localhost workflow. Browser or MCP processes have their own
+controls, so command sandbox settings are not proof of their network boundary.
+
+For the reviewed CLI schema, a worktree-local `.playwright/cli.config.json`
+can start with:
+
+```json
+{
+  "browser": {
+    "browserName": "chromium",
+    "isolated": true,
+    "launchOptions": {
+      "channel": "chromium",
+      "headless": true,
+      "chromiumSandbox": true
+    },
+    "contextOptions": { "viewport": { "width": 1280, "height": 720 } }
+  },
+  "network": { "allowedOrigins": ["http://127.0.0.1:5173"] },
+  "outputDir": ".agent-browser"
+}
+```
+
+The `chromium` channel selects the full browser's headless mode. Validate the
+resolved configuration and sandboxed launch on the selected Ubuntu release.
+Add other local app/API origins only when the project needs them. The browser
+origin filter is a scoped tool control, not an OS isolation boundary; verify
+its behavior. For untrusted projects, apply Phase 7's stronger boundary to the
+dev server and browser together. Keep `.agent-browser/` and generated
+`.playwright-cli/` files ignored and private; traces can contain request bodies,
+cookies, and development data. Keep browser debugging/control endpoints local.
+
+For optional human viewing, run this on the Mac using the tested Tailscale SSH
+alias, then open `http://127.0.0.1:5173` locally:
+
+```sh
+ssh -N -L 127.0.0.1:5173:127.0.0.1:5173 hetzner-coder
+```
+
+The browser workflow needs no new public or tailnet dev-port rule. Tools from
+a Mac/T3 session must be configured separately for a VPS Codex CLI session;
+prove that the agent on the VPS can operate its own browser.
+
+### Prove the complete feedback loop
+
+Use a disposable web app with a form/button, a visible result, and a harmless
+intentional console or local API error. Start its dev server with the recorded
+command. Run the following as `coder` from that worktree, exporting the unique
+session name into the agent's environment too:
+
+```sh
+export PLAYWRIGHT_CLI_SESSION=smoke-web-5173
+playwright-cli open http://127.0.0.1:5173 --config=.playwright/cli.config.json
+playwright-cli tracing-start
+playwright-cli snapshot
+```
+
+Have the agent fill and click elements using the returned snapshot refs, then
+capture and inspect the result:
+
+```sh
+playwright-cli screenshot
+playwright-cli console error
+playwright-cli requests
+```
+
+The agent must identify the intentional error using browser/server evidence,
+fix the app source, and clear the browser logs before reloading so the new
+evidence describes the corrected run:
+
+```sh
+playwright-cli console --clear
+playwright-cli requests --clear
+playwright-cli reload
+```
+
+Repeat the flow and inspect a new screenshot, console output, request details,
+and server logs. Capture the before/after result and the absence of the
+intentional error. Save the trace and close only this worktree's session:
+
+```sh
+playwright-cli tracing-stop
+playwright-cli close
+```
+
+Gate:
+
+- The actual VPS agent starts the app, navigates, fills/clicks, and visually
+  inspects its screenshots; producing image files alone does not pass.
+- It diagnoses the intentional error, fixes the source, and confirms the
+  corrected UI and browser/server evidence after reload.
+- The browser origin policy permits required local requests and rejects an
+  unapproved destination; check the dev listener and public IPv4/IPv6 perimeter.
+- Versions, commands, and private artifact paths are recorded. The browser and
+  dev server stop cleanly, and fixture data can be reset for another run.
+
+This is a live development gate, separate from shell lint and host hardening.
+Record its result when provisioned. Browser installation alone does not pass it.
+Official sources and the scope of this guidance refresh are in the companion
+[research document](hetzner-vps-agent-coding-research.md#headless-browser-feedback-for-web-development).
+
 ## Phase 6 - Set up Git access without handing the agent a master key
 
 Choose access per repository:
@@ -445,7 +598,8 @@ Rebuild drill:
 
 ## Tonight's stopping point
 
-A safe first-night milestone is the end of Phase 5:
+A safe first-night milestone is the end of Phase 5, including Phase 5a for web
+development:
 
 - patched Ubuntu host;
 - tested `admin` and non-sudo `coder` users;
@@ -456,6 +610,7 @@ A safe first-night milestone is the end of Phase 5:
 - minimal CLI tools;
 - Codex installed with approvals and workspace-write sandboxing;
 - disposable local smoke test passed;
+- for web projects, the agent-driven headless browser feedback loop passed;
 - backups enabled and one reusable pre-Tailscale baseline snapshot taken.
 
 Stop there. Private-repository write credentials, rootless containers, dotfiles
@@ -476,6 +631,10 @@ failure modes.
 - [ ] Automatic security updates are enabled and observable.
 - [ ] Agent runs only as `coder`, in workspace-write mode, with approvals.
 - [ ] Agent network access is off by default.
+- [ ] For web projects, Phase 5a passed in the actual VPS agent session: start,
+      inspect, interact, diagnose, fix, reload, and verify the app.
+- [ ] Dev servers and browser control endpoints remain local; optional Mac
+      viewing uses an SSH tunnel, and browser access has its own scoped policy.
 - [ ] No production or general-purpose credentials exist on the VPS.
 - [ ] Git credentials are repository-scoped and revocable.
 - [ ] One task maps to one worktree.

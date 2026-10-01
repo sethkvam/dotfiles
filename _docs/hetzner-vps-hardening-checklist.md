@@ -9,6 +9,9 @@ Last guidance refresh: 2026-08-12. The bundle supports both Ubuntu releases,
 but it has only received local/static validation; its behavior on your VPS is
 not proven until every live gate below passes.
 
+Headless browser development guidance added: 2026-10-01. After hardening,
+web projects must pass the agent-driven browser gate in development Phase 5a.
+
 The scripts live in `_scripts/hetzner-vps/`. The preferred entrypoint is
 `setup.sh`: transfer the directory once, run that one script on the fresh VPS,
 and resume its installed `hetzner-agent-bootstrap` command after planned
@@ -34,7 +37,7 @@ one-stop entrypoint performs.
 | 9 | VPS and Hetzner | Dry-run/apply `30-lockdown-ufw-tailscale.sh`, then remove public SSH | SSH over Tailscale works; public-IP SSH fails |
 | 10 | VPS and Hetzner | Run `90-verify.sh` and sign off manual warnings | Zero verifier failures |
 | 11 | Hetzner Console | Optionally take a non-clonable disaster-recovery snapshot | Restore restrictions are recorded with the snapshot |
-| 12 | VPS | Begin isolated development setup | No personal/control-plane credentials are installed |
+| 12 | VPS | Set up isolated development and headless browser feedback for web projects | No personal/control-plane credentials; the VPS agent passes development Phase 5a |
 
 ## Safety rules
 
@@ -700,6 +703,26 @@ Only now proceed to the development phases in
 - use repository-scoped Git credentials;
 - do not add `coder` to the rootful `docker` group;
 - use rootless containers or a disposable VPS for untrusted code.
+
+For web projects, complete [development Phase 5a](hetzner-vps-agent-coding-plan.md#phase-5a---give-the-agent-a-clickable-debuggable-web-app)
+before calling the agent environment ready:
+
+- [ ] Record compatible Node, Codex, Playwright CLI, and Chromium versions;
+      `admin` installs reviewed OS dependencies and `coder` runs the tools.
+- [ ] The dev server binds to loopback, with start/stop, readiness, log, and
+      fixture-reset instructions; each worktree has its own port and session.
+- [ ] The actual VPS agent can navigate, fill/click, view screenshots, inspect
+      console/request errors, and read server logs.
+- [ ] The agent diagnoses an intentional local error, fixes the app, reloads,
+      and verifies the corrected UI with before/after evidence.
+- [ ] Browser access is scoped and checked separately from command sandbox
+      access. The public IPv4/IPv6 perimeter remains closed to dev/control ports.
+- [ ] Browser profiles and artifacts stay private; the browser/dev server stop
+      cleanly and fixtures can be reset. Optional Mac viewing uses an SSH tunnel.
+
+`setup.sh` and `90-verify.sh` cover host hardening. These development checks
+require a running app and the real agent/browser session; record that evidence
+separately from the host verifier's result.
 
 ## Emergency rollback
 
