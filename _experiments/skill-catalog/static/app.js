@@ -239,6 +239,17 @@ function renderProfile() {
   $("#profile-path").textContent =
     p.scope === "project" ? p.project_path : "User-wide working set";
   $("#save-profile").disabled = !dirty;
+  const runs = state.activations || [];
+  $("#activation-runs").innerHTML = runs.length
+    ? runs
+        .map(
+          (run) =>
+            `<div class="activation-run"><div><strong>${esc(run.profile_name)}</strong><span>${esc(run.agent)} · ${esc(run.scope)} · ${esc(run.status.replaceAll("_", " "))} · ${esc(new Date(run.created_at).toLocaleString())}</span><code>${esc(run.settings_file)}</code></div>${["applied", "applying", "undoing", "recovery_required"].includes(run.status) ? `<button data-undo="${esc(run.id)}" aria-label="Undo apply of ${esc(run.profile_name)}">Undo</button>` : ""}</div>`,
+        )
+        .join("")
+    : '<p class="muted">No profiles have been applied from this cabinet yet.</p>';
+  for (const button of document.querySelectorAll("[data-undo]"))
+    button.onclick = () => undoRun(button.dataset.undo, button);
 }
 function renderList() {
   const focused = $("#skills").contains(document.activeElement)
@@ -539,15 +550,101 @@ $("#preview").onclick = guard(async () => {
   try {
     if (dirty) await saveCurrent();
     plan = await api("/api/plan?profile=" + encodeURIComponent(profileId));
+    $("#apply-error").hidden = true;
+    $("#apply-result").hidden = true;
+    $("#apply-plan").textContent = "Apply profile";
+    $("#apply-plan").disabled = !!plan.blockers.length || !plan.change_count;
     $("#plan-title").textContent = plan.profile.name;
     $("#plan-content").innerHTML =
-      `<div class="plan-message">Preview only · ${plan.links.length} proposed links · ${plan.settings.length} visibility settings</div>${plan.blockers.map((b) => `<p class="plan-message blocker">${esc(b)}</p>`).join("")}${plan.warnings.map((w) => `<p class="plan-message warning">${esc(w)}</p>`).join("")}<h3>Proposed skill links</h3>${plan.links.length ? `<div class="plan-links">${plan.links.map((l) => `<div><code>${esc(l.target)}</code><span>↳ ${esc(l.source)}</span></div>`).join("")}</div>` : '<p class="muted">Selected skills already have observed exposure.</p>'}<h3>Settings to merge</h3><p class="muted"><code>${esc(plan.settings_file)}</code></p><pre>${esc(plan.fragment || "No settings changes proposed.")}</pre><h3>Review notes</h3><ul>${plan.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>`;
+      `<div class="plan-message">${plan.blockers.length ? "Apply blocked · review the items below" : plan.change_count ? `${plan.change_count} file changes ready for review` : "This profile already matches the files on disk"} · ${plan.links.length} new links</div><p class="muted">Apply sets the complete local working set for ${esc(plan.profile.agent)} · ${esc(plan.profile.scope)}. ${plan.settings.filter((s) => s.enabled === false || s.state === "off").length} exposed local skills or paths are set to off; ${plan.settings.filter((s) => s.enabled === true || s.state === "on").length} are set to on. Backups stay in this cabinet for Undo.</p>${plan.blockers.map((b) => `<p class="plan-message blocker">${esc(b)}</p>`).join("")}${plan.warnings.map((w) => `<p class="plan-message warning">${esc(w)}</p>`).join("")}<h3>Proposed skill links</h3>${plan.links.length ? `<div class="plan-links">${plan.links.map((l) => `<div><code>${esc(l.target)}</code><span>↳ ${esc(l.source)}</span></div>`).join("")}</div>` : '<p class="muted">Selected skills already have observed exposure.</p>'}<h3>Settings to merge</h3><p class="muted"><code>${esc(plan.settings_file)}</code></p><pre>${esc(plan.fragment || "No settings changes proposed.")}</pre><h3>Review notes</h3><ul>${plan.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>`;
     $("#plan-dialog").showModal();
   } finally {
     button.disabled = false;
     button.innerHTML = label;
   }
 });
+$("#plan-dialog").addEventListener("cancel", (event) => {
+  if ($("#plan-dialog").getAttribute("aria-busy") === "true")
+    event.preventDefault();
+});
+$("#apply-plan").onclick = async () => {
+  if (!plan?.review_id || $("#apply-plan").disabled) return;
+  const dialog = $("#plan-dialog"),
+    button = $("#apply-plan");
+  dialog.setAttribute("aria-busy", "true");
+  for (const control of dialog.querySelectorAll("button"))
+    control.disabled = true;
+  button.textContent = "Applying…";
+  $("#apply-error").hidden = true;
+  let applied = false;
+  try {
+    const result = await api("/api/apply", { review_id: plan.review_id });
+    applied = true;
+    button.textContent =
+      result.status === "applied" ? "Applied" : "Already matches";
+    const instruction =
+      plan.profile.agent === "codex"
+        ? "Restart Codex to load the changed settings."
+        : "Check /skills in a fresh Claude session.";
+    $("#apply-result").textContent =
+      result.status === "applied"
+        ? `Profile applied. ${instruction} Undo is available under Apply history and undo.`
+        : result.message;
+    $("#apply-result").hidden = false;
+    $("#plan-content .plan-message").textContent =
+      result.status === "applied"
+        ? "Profile applied"
+        : "Profile already matches";
+    $("#plan-content ul li").textContent =
+      result.status === "applied"
+        ? "These reviewed changes have been applied. Undo is available in Apply history."
+        : "No file changes were needed.";
+    await load(true);
+  } catch (error) {
+    $("#apply-error").textContent = applied
+      ? `Profile applied, but the collection could not refresh. Reload the cabinet to see Apply history. ${error.message}`
+      : `${error.message} Close this preview and preview again to retry.`;
+    $("#apply-error").hidden = false;
+    $("#apply-error").focus();
+    button.textContent = applied ? "Applied" : "Preview again to retry";
+  } finally {
+    plan.review_id = null;
+    dialog.setAttribute("aria-busy", "false");
+    for (const control of dialog.querySelectorAll("button"))
+      control.disabled = false;
+    button.disabled = true;
+    if (applied && $("#apply-error").hidden) $("#apply-result").focus();
+  }
+};
+async function undoRun(id, button) {
+  if (button.disabled) return;
+  const message = $("#undo-error");
+  message.hidden = true;
+  const controls = [...document.querySelectorAll("[data-undo]")];
+  for (const control of controls) control.disabled = true;
+  button.textContent = "Undoing…";
+  let undone = false;
+  try {
+    await api("/api/undo", { id });
+    undone = true;
+    await load(true);
+    toast(
+      "Apply undone. Restart or refresh the agent to load the restored settings.",
+    );
+    $("#activation-history summary").focus();
+  } catch (error) {
+    message.textContent = undone
+      ? `Apply undone, but the collection could not refresh. Reload the cabinet. ${error.message}`
+      : error.message;
+    message.hidden = false;
+    message.tabIndex = -1;
+    message.focus();
+    button.textContent = undone ? "Undone" : "Undo";
+  } finally {
+    for (const control of controls) control.disabled = false;
+    if (undone) button.disabled = true;
+  }
+}
 $("#download-plan").onclick = () => {
   const a = document.createElement("a"),
     url = URL.createObjectURL(

@@ -38,7 +38,7 @@ flowchart TD
         %% source[issueWorkbenchWeb]: STOWED/agents/.local/bin/issue-workbench-web, STOWED/agents/.local/share/issue-workbench-web/**, _scripts/test-issue-workbench-web.py
         issueWorkbenchWeb["Loopback issue workbench"]
 
-        %% source[_experiments_skill_catalog]: _experiments/skill-catalog/catalog.ts, _experiments/skill-catalog/schema.sql, _experiments/skill-catalog/static/**, _experiments/skill-catalog/README.md
+        %% source[_experiments_skill_catalog]: _experiments/skill-catalog/catalog.ts, _experiments/skill-catalog/activation.ts, _experiments/skill-catalog/schema.sql, _experiments/skill-catalog/static/**, _experiments/skill-catalog/README.md
         _experiments_skill_catalog["Experimental skill catalog and profile UI"]
 
         %% source[_experiments_skill_catalog_tests]: _experiments/skill-catalog/catalog.test.ts
@@ -98,14 +98,17 @@ flowchart TD
     STOWED_agents_plannotator -->|GNU Stow| plannotatorTargets
 
     skillCatalogRuntime["Bun SQLite and manual loopback UI"]
-    skillCatalogState["Private skill catalog and draft profiles"]
-    skillCatalogPlan["Activation preview - live apply pending"]
+    skillCatalogState["Private skill catalog, profiles, and apply backups"]
+    skillCatalogPlan["Reviewed activation preview"]
+    %% source[skillCatalogTargets]: _experiments/skill-catalog/activation.ts, _experiments/skill-catalog/catalog.ts
+    skillCatalogTargets["Local skill links and host or project visibility settings"]
     repository --> _experiments_skill_catalog
     repository --> _experiments_skill_catalog_tests
     _experiments_skill_catalog -->|manual invocation| skillCatalogRuntime
     _experiments_skill_catalog_tests -->|synthetic verification| skillCatalogRuntime
     skillCatalogRuntime -->|import and profile edits| skillCatalogState
     skillCatalogRuntime -->|review only| skillCatalogPlan
+    skillCatalogRuntime -->|explicit apply or undo| skillCatalogTargets
 
     %% source[STOWED_agents_imessage_inbox]: STOWED/agents/.local/share/imessage-todo/inbox.py, STOWED/agents/.local/share/imessage-todo/schema.sql, STOWED/agents/.local/share/imessage-todo/promotion.py, STOWED/agents/.local/share/imessage-todo/migration.py
     STOWED_agents_imessage_inbox["Approved-item inbox source and schema"]
@@ -345,7 +348,7 @@ this repository's provisioning graph. See [the migration handoff](../later.md).
 | Todo shortlist | `STOWED/agents/.local/bin/todo-shortlist`, `STOWED/agents/.local/share/imessage-todo/shortlist.py`, `_scripts/test-todo-shortlist.py` | Manual read-only review of active local items or legacy open todo issues. Only fetched canonical public X text goes to a tool-free model API request; local receipts store UUIDs or legacy issue IDs and dates. Live model quality remains unverified. |
 | Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
 | Issue workbench web review | `STOWED/agents/.local/bin/issue-workbench-web`, `STOWED/agents/.local/share/issue-workbench-web/**`, `_scripts/test-issue-workbench-web.py` | Stow exposes a loopback-only reviewer backed by disposable private SQLite state. An opt-in confirmed handoff creates only an isolated worktree and prompt packet for a separate operator-controlled Codex task. |
-| Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated skill roots into private ignored SQLite state. The loopback UI edits groups and agent/global/project profiles and previews visibility settings and links. Fixture and browser checks cover the catalog; live activation and agent-session loading remain pending. |
+| Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated skill roots into private ignored SQLite state. The loopback UI edits groups and agent/global/project profiles, previews changes, and explicitly applies local links and visibility settings with durable backups and Undo. Temporary-home apply/undo and browser checks cover the implementation; actual host adoption and fresh agent-session loading remain pending. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | Setup and local ownership | `_docs/setup.md`, `_scripts/local-config.py`, `_scripts/local-config-drift-check.py`, `_templates/**`, package ignore files | One manual macOS setup path covers runtime restoration, Stow, tracked settings, and untracked local overrides. The read-only drift checker compares Codex and Claude home settings with their seeds. Initial copies, migration, and drift reports are fixture-tested; a full fresh macOS installation remains unverified. |
 | Claude Bash safeguards | `_templates/claude/settings.json`, `STOWED/agents/.local/share/bash-guard/bash-guard.sh`, `_docs/agent-dev-hardening-operating-guide.md` | A local settings seed registers the Stow-installed shared guard and native permissions. Existing hosts need a deliberate local merge. Fixtures and bounded CLI checks verified the local setup on this Mac; fresh installations and other project policies remain operator checks. |

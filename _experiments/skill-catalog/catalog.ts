@@ -8,7 +8,15 @@ import {
   realpathSync,
   statSync,
   lstatSync,
+  chmodSync,
 } from "node:fs";
+import {
+  activationHistory,
+  applyPrepared,
+  prepareChanges,
+  undoActivation,
+  type PreparedActivation,
+} from "./activation";
 import { dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { homedir } from "node:os";
 
@@ -31,10 +39,16 @@ export function openCatalog(path: string) {
   if (path !== ":memory:")
     mkdirSync(dirname(resolve(path)), { recursive: true, mode: 0o700 });
   const db = new Database(path, { create: true, strict: true });
-  db.run("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
+  db.run(
+    "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;",
+  );
   const version = (db.query("PRAGMA user_version").get() as Row).user_version;
-  if (version > 1) throw new Error("This catalog uses a newer schema.");
+  if (version > 2) throw new Error("This catalog uses a newer schema.");
   db.run(readFileSync(join(HERE, "schema.sql"), "utf8"));
+  // Activation backups can include private host settings.
+  if (path !== ":memory:")
+    for (const file of [path, path + "-wal", path + "-shm"])
+      if (existsSync(file)) chmodSync(file, 0o600);
   return db;
 }
 
@@ -542,6 +556,7 @@ export function catalogState(db: Database) {
     relationships: db.query("SELECT * FROM relationships").all(),
     profiles: db.query("SELECT * FROM profiles ORDER BY name").all(),
     profile_skills: db.query("SELECT * FROM profile_skills").all(),
+    activations: activationHistory(db),
     scanned_at: meta.scanned_at,
     warnings: JSON.parse(meta.warnings ?? "[]"),
     home: meta.home,
@@ -583,7 +598,14 @@ export function saveProfile(db: Database, input: Row) {
   db.transaction(() => {
     db.query(
       "INSERT INTO profiles VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,agent=excluded.agent,scope=excluded.scope,project_path=excluded.project_path,updated_at=excluded.updated_at",
-    ).run(id, name, input.agent, input.scope, project, now());
+    ).run(
+      id,
+      name,
+      input.agent,
+      input.scope,
+      project ? realpathSync(project) : null,
+      now(),
+    );
     db.query("DELETE FROM profile_skills WHERE profile_id=?").run(id);
     for (const skill of members)
       db.query("INSERT INTO profile_skills VALUES (?,?)").run(id, skill);
@@ -685,10 +707,13 @@ export function activationPlan(db: Database, profileId: string) {
         `${s.name}: check agent-specific tools and instructions before sharing.`,
       );
   }
-  const configs =
+  const configured =
     profile.agent === "codex"
       ? (readObject(settingsFile, warnings, true).skills?.config ?? [])
       : [];
+  const configs = Array.isArray(configured) ? configured : [];
+  if (!Array.isArray(configured))
+    blockers.push("Codex skills.config must be an array of tables.");
   if (profile.agent === "claude") {
     const names = new Map<string, Row[]>();
     for (const s of skills)
@@ -771,7 +796,7 @@ export function activationPlan(db: Database, profileId: string) {
     blockers: [...new Set(blockers)],
     notes: [
       "Preview only. No agent settings or skill files have been changed.",
-      "Merge these values into existing settings; do not replace the file or append duplicate Codex entries.",
+      "Apply merges these visibility values into existing settings and preserves unrelated values. Existing skill folders and links are retained.",
       "This profile selects local skills only. Bundled, synced, plugin, and admin skills remain provider-managed.",
       "Observed exposure comes from the filesystem and settings, not a verified agent session.",
       profile.scope === "project"
@@ -784,6 +809,42 @@ export function activationPlan(db: Database, profileId: string) {
   };
 }
 
+export function prepareActivation(
+  db: Database,
+  profileId: string,
+  repo = DEFAULT_REPO,
+  home = homedir(),
+) {
+  const scan = scanCatalog(db, repo, home);
+  const plan = activationPlan(db, profileId);
+  // A failed import can hide an exposed skill that would otherwise be disabled.
+  plan.blockers.push(...scan.warnings);
+  const sources = db
+    .query(
+      "SELECT s.path,s.content_hash FROM skills s JOIN profile_skills p ON p.skill_id=s.id WHERE p.profile_id=? ORDER BY s.path",
+    )
+    .all(profileId) as { path: string; content_hash: string }[];
+  return prepareChanges(plan, realpathSync(home), sources);
+}
+
+export function applyActivation(
+  db: Database,
+  review: PreparedActivation,
+  repo = DEFAULT_REPO,
+  home = homedir(),
+) {
+  const fresh = prepareActivation(db, review.plan.profile.id, repo, home);
+  if (fresh.fingerprint !== review.fingerprint)
+    throw new Error(
+      "The profile, sources, or target files changed since this preview. Preview again before applying.",
+    );
+  const result = applyPrepared(db, fresh);
+  scanCatalog(db, repo, home);
+  return result;
+}
+
+export { undoActivation };
+
 export function createHandler(
   db: Database,
   repo = DEFAULT_REPO,
@@ -791,22 +852,38 @@ export function createHandler(
   allowedOrigin = "",
 ) {
   if (allowedOrigin && new URL(allowedOrigin).origin !== allowedOrigin)
-    throw new Error("--allow-origin must be an exact HTTP(S) origin without a path");
+    throw new Error(
+      "--allow-origin must be an exact HTTP(S) origin without a path",
+    );
   if (allowedOrigin && !/^https?:\/\//.test(allowedOrigin))
     throw new Error("--allow-origin must use HTTP or HTTPS");
+  const proxyOrigin = allowedOrigin ? new URL(allowedOrigin) : null;
+  const reviews = new Map<
+    string,
+    { review: PreparedActivation; expires: number }
+  >();
   return async (request: Request) => {
     const url = new URL(request.url);
+    // Serve terminates TLS before forwarding over loopback HTTP. Honor its
+    // protocol only for the exact explicitly configured proxy host.
+    const origin =
+      proxyOrigin?.protocol === "https:" &&
+      url.protocol === "http:" &&
+      url.host === proxyOrigin.host &&
+      request.headers.get("x-forwarded-proto") === "https"
+        ? proxyOrigin.origin
+        : url.origin;
     const json = (data: any, status = 200) =>
       Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
     // Binding stays loopback; a private proxy can opt into one exact external origin.
     if (
       !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) &&
-      url.origin !== allowedOrigin
+      origin !== allowedOrigin
     )
       return json({ error: "Allowed host required" }, 403);
     if (
       request.headers.get("origin") &&
-      request.headers.get("origin") !== url.origin
+      request.headers.get("origin") !== origin
     )
       return json({ error: "Same-origin access required" }, 403);
     try {
@@ -818,8 +895,25 @@ export function createHandler(
           .get(url.searchParams.get("id"));
         return row ? json(row) : json({ error: "Unknown skill" }, 404);
       }
-      if (request.method === "GET" && url.pathname === "/api/plan")
-        return json(activationPlan(db, url.searchParams.get("profile") ?? ""));
+      if (request.method === "GET" && url.pathname === "/api/plan") {
+        const review = prepareActivation(
+          db,
+          url.searchParams.get("profile") ?? "",
+          repo,
+          home,
+        );
+        for (const [id, entry] of reviews)
+          if (entry.expires < Date.now()) reviews.delete(id);
+        if (reviews.size >= 50) reviews.delete(reviews.keys().next().value!);
+        const id = crypto.randomUUID(),
+          expires = Date.now() + 10 * 60 * 1000;
+        reviews.set(id, { review, expires });
+        return json({
+          ...review.plan,
+          review_id: id,
+          expires_at: new Date(expires).toISOString(),
+        });
+      }
       if (request.method === "POST") {
         if (
           !request.headers
@@ -829,6 +923,27 @@ export function createHandler(
         )
           return json({ error: "JSON catalog request required" }, 403);
         const input = (await request.json()) as Row;
+        if (url.pathname === "/api/apply") {
+          const entry = reviews.get(input.review_id);
+          if (!entry || entry.expires < Date.now())
+            return json(
+              {
+                error:
+                  "This preview expired or was already applied. Preview again.",
+              },
+              409,
+            );
+          reviews.delete(input.review_id);
+          return json(applyActivation(db, entry.review, repo, home));
+        }
+        if (url.pathname === "/api/undo") {
+          const result = undoActivation(
+            db,
+            requiredString(input.id, "an activation run"),
+          );
+          scanCatalog(db, repo, home);
+          return json(result);
+        }
         if (url.pathname === "/api/scan")
           return json(scanCatalog(db, repo, home));
         if (url.pathname === "/api/profile")
@@ -919,7 +1034,7 @@ if (import.meta.main) {
         maxRequestBodySize: 1024 * 1024,
         fetch: createHandler(db, repo, home, option("--allow-origin", "")),
       });
-      console.log(`Skill catalog: ${server.url} (profiles and previews only)`);
+      console.log(`Skill catalog: ${server.url} (review, apply, and undo)`);
       const stop = () => {
         server.stop(true);
         db.close();

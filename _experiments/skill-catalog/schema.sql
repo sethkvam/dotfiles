@@ -63,4 +63,16 @@ CREATE TABLE IF NOT EXISTS profile_skills (
   PRIMARY KEY (profile_id,skill_id)
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY,value TEXT NOT NULL);
-PRAGMA user_version = 1;
+CREATE TABLE IF NOT EXISTS activation_runs (
+  id TEXT PRIMARY KEY,
+  profile_id TEXT NOT NULL,
+  profile_name TEXT NOT NULL,
+  agent TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  settings_file TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('applying','applied','undoing','undone','rolled_back','recovery_required')),
+  journal TEXT NOT NULL,
+  error TEXT
+);
+PRAGMA user_version = 2;

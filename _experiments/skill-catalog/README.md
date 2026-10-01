@@ -19,15 +19,15 @@ For mobile access through an already connected Tailscale network, start the
 loopback server with one explicit private origin, then proxy that port:
 
 ```sh
-bun _experiments/skill-catalog/catalog.ts serve --allow-origin http://your-mac.your-tailnet.ts.net:4317
-tailscale serve --bg --http=4317 http://127.0.0.1:4317
+bun _experiments/skill-catalog/catalog.ts serve --allow-origin https://your-mac.your-tailnet.ts.net
+tailscale serve --bg --https=443 http://127.0.0.1:4317
 ```
 
-Open **http://your-mac.your-tailnet.ts.net:4317/** with Tailscale connected.
+Open **https://your-mac.your-tailnet.ts.net/** with Tailscale connected.
 This mapping is tailnet-only; the Mac and catalog server must remain running.
-Disable just this mapping with `tailscale serve --http=4317 off`.
+Disable just this mapping with `tailscale serve --https=443 off`.
 [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve)
-supports HTTP proxies; the connection between devices is encrypted by Tailscale.
+terminates HTTPS and proxies to the HTTP server bound to loopback.
 The default server command continues to accept only loopback hosts.
 
 The default database is
@@ -54,12 +54,38 @@ is running, or stop the server before copying the directory.
 6. **Preview changes** saves the current selection and displays proposed links,
    a settings fragment to merge, and any conflicts. Download the JSON plan if
    useful.
+7. **Apply profile** in the preview creates the reviewed links and merges visibility
+   settings. It rechecks the profile, sources, and target files before writing.
+   Changes after the preview require a new preview; previews expire after ten minutes.
+8. Restart Codex, or check `/skills` in a fresh Claude session. **Apply history and
+   undo** restores a prior apply when its files still match what the cabinet wrote.
 
-**Saving and previewing only write the catalog.** There is no apply endpoint.
-The experiment never edits agent settings, installs/removes skills, changes
-Claude's `synced` folder, or automatically reconciles anything. Applying a
-reviewed plan is a future, separately chosen step. TODO 03's live links remain
-pending.
+**Saving and previewing only write the catalog. Apply is an explicit step.**
+Each apply stores exact settings bytes, permissions, and link snapshots in the
+private SQLite database before changing files. Settings writes use a temporary
+file and rename; a write failure rolls completed changes back. Undo checks the
+whole run before restoring anything and stops if later edits would be overwritten.
+Interrupted applies or undo operations remain in history for recovery with Undo.
+Recover an interrupted operation before applying another profile.
+
+Existing skill folders and links are never replaced or removed by Apply. Unselected
+exposed local skills are disabled through settings. Undo removes only links that
+the selected apply created, restores settings exactly, and removes empty directories
+it created. Provider-managed skills and Claude's `synced` folder stay with the provider.
+Switching the profile dropdown edits a draft; only Apply changes the target agent.
+
+Codex entries are merged by exact path, including observed aliases. Unrelated
+settings values and Claude hooks/permissions are preserved. Bun's supported TOML
+serializer regenerates Codex comments and formatting; the preview states this
+before Apply. Undo restores the original file including comments. Invalid settings,
+duplicate Codex paths, settings symlinks, and writes through Stow-folded parent
+directories block Apply. Resolve their ownership manually, then preview again.
+
+Backups are stored in `activation_runs`, never returned through the HTTP API.
+The database and its WAL sidecars use owner-only permissions. Keep this local
+database private: backups can include private host settings. The initial schema
+upgrades in place; existing skills, groups, and profiles are retained.
+TODO 03's actual host adoption and fresh agent-session verification remain pending.
 
 Profiles select **local skills**. Bundled/system, admin, plugin-cache, and
 Claude-synced definitions are inspectable, but their activation stays with the
@@ -118,6 +144,7 @@ See [schema.sql](schema.sql) for the complete relational model.
 | `groups`, `group_skills`     | Editable many-to-many skill batches                                   |
 | `relationships`              | Directed typed relationships with evidence                            |
 | `profiles`, `profile_skills` | Agent + global/project target and selected definitions                |
+| `activation_runs`            | Durable apply/undo history and private file backups                   |
 | `meta`                       | Import time, roots, warnings, and initial-seed marker                 |
 
 Symlinked copies of the same file share one skill record. Different files or
@@ -159,7 +186,7 @@ bun _experiments/skill-catalog/catalog.ts scan
 # Print a saved profile's plan without writing agent configuration.
 bun _experiments/skill-catalog/catalog.ts plan --profile starter-claude
 
-# Meaningful fixture checks, writing only temporary directories.
+# Apply/undo regression checks, writing only temporary directories.
 bun test _experiments/skill-catalog/catalog.test.ts
 ```
 
@@ -168,6 +195,12 @@ locations. The server binds only to `127.0.0.1`. Same-origin/Host checks and a
 custom JSON request header protect catalog mutations from other websites.
 `--allow-origin` optionally permits one exact origin through a private proxy;
 cross-origin writes still fail and wildcard hosts are unsupported.
+For HTTPS terminated by the proxy, `X-Forwarded-Proto: https` is honored only
+when the request host exactly matches the configured HTTPS origin.
+Apply accepts a one-use server-issued preview ID, never client-provided file paths.
+Undo accepts only an existing activation-run ID. Preview IDs expire on server restart;
+undo history survives restarts. A later apply can prevent Undo of an earlier one
+until the later apply has itself been undone.
 Skill instructions are rendered as text, never executed or interpreted as HTML.
 No telemetry, external assets, service worker, or public deployment is involved.
 

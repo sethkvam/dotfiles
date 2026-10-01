@@ -8,4 +8,6 @@
 
 - [x] Experiment with a [local SQLite skill catalog and profile UI](../../../_experiments/skill-catalog/README.md). Both agent starter profiles contain the five skills. Saving selections and previewing changes write only the catalog; live exposure remains pending.
 
+- [x] Build reviewed **Apply profile** and durable **Undo** in the cabinet. Temporary-home checks cover both agents and project scopes; actual host adoption and fresh-session skill loading remain pending.
+
 [Checklist index](README.md)

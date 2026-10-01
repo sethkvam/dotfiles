@@ -21,7 +21,8 @@
       </div>
       <div class="header-actions">
         <span class="experiment">LOCAL EXPERIMENT</span
-        ><button id="theme-toggle" type="button" aria-pressed="true">Dark mode</button
+        ><button id="theme-toggle" type="button" aria-pressed="true">
+          Dark mode</button
         ><button id="rescan">Rescan skills</button>
       </div>
     </header>
@@ -49,10 +50,9 @@
         </div>
         <div id="groups"></div>
         <div class="sidebar-foot">
-          <strong>Built for choosing</strong>
+          <strong>Choose, review, apply</strong>
           <p>
-            Save a working set, then review its proposed changes. Selections
-            stay in this catalog.
+            Save a working set, review its changes, then apply it to your agent.
           </p>
           <small id="scan-time"></small>
         </div>
@@ -82,8 +82,17 @@
           </div>
           <p class="profile-note">
             Profile selections are drafts. Saving does not change Codex or
-            Claude.
+            Claude. Apply from the preview when you are ready.
           </p>
+          <details id="activation-history">
+            <summary>Apply history and undo</summary>
+            <p class="muted">
+              Undo restores the saved settings and removes links created by that
+              apply. Later file edits are preserved.
+            </p>
+            <div id="activation-runs"></div>
+            <p id="undo-error" class="form-error" role="alert" hidden></p>
+          </details>
         </section>
         <section
           class="collection"
@@ -234,9 +243,25 @@
         <button class="close" aria-label="Close preview">×</button>
       </div>
       <div id="plan-content"></div>
+      <p
+        id="apply-error"
+        class="form-error"
+        role="alert"
+        tabindex="-1"
+        hidden
+      ></p>
+      <p
+        id="apply-result"
+        class="plan-message"
+        role="status"
+        aria-live="polite"
+        tabindex="-1"
+        hidden
+      ></p>
       <div class="dialog-actions">
         <button id="download-plan">Download plan</button
-        ><button class="close">Close preview</button>
+        ><button class="close">Close preview</button
+        ><button id="apply-plan" class="primary">Apply profile</button>
       </div>
     </dialog>
   </body>

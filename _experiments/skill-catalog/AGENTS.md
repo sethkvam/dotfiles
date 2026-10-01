@@ -9,8 +9,9 @@ before designing or implementing an integration.
 
 Keep known activation rules, exact lookups, configuration merges, and execution
 in code. Skill installation and catalog membership do not enable TypeSafe API
-calls. The current cabinet remains local, with saved profiles and activation
-previews; an inference feature is a separately selected experiment.
+calls. The cabinet remains local, with saved profiles, reviewed Apply, and durable
+Undo. Keep activation changes behind the explicit preview action and preserve
+unrelated host settings. An inference feature is a separately selected experiment.
 
 Keep the skill's source in the global Stow library and its provenance in
 `STOWED/agents/skills-lock.json`. Use the cabinet's **AI decisions** group to find
