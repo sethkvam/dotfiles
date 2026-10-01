@@ -393,6 +393,13 @@ function seedCatalog(db: Database) {
   ];
   const groups = [
     [
+      "ai-decisions",
+      "AI decisions",
+      "TypeSafe/Jev integration, current-source research, and proportional validation. Companion skills are optional selections.",
+      ["typesafe-ai", "research", "useful-tests"],
+      "suggested",
+    ],
+    [
       "starter",
       "Five starter skills",
       "The exact selection from TODO 03.",
@@ -478,6 +485,7 @@ function seedCatalog(db: Database) {
     ],
   ];
   for (const [id, name, description, members, basis] of groups) {
+    if (id === "ai-decisions" && !find("typesafe-ai")) continue;
     db.query("INSERT INTO groups VALUES (?,?,?,?)").run(
       id as string,
       name as string,

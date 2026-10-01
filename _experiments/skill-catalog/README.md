@@ -66,6 +66,28 @@ Claude-synced definitions are inspectable, but their activation stays with the
 provider. A cached plugin is not proof of installation or session availability.
 Tool-dependent and agent-specific instructions still need compatibility review.
 
+The **AI decisions** group contains `typesafe-ai`, `research`, and `useful-tests`
+as optional companions. TypeSafe is installed in the shared global Stow library
+at `STOWED/agents/.agents/skills/typesafe-ai`, exposed to Codex through the existing
+`~/.agents/skills` links. Its upstream revision is recorded in the skill lockfile.
+The [project instructions](AGENTS.md) require consulting that skill for cabinet
+work. Claude exposure can be previewed through a Claude profile.
+
+The installation was verified with the existing skills CLI workflow:
+
+```sh
+cd STOWED/agents
+DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 npx --yes skills@1.7.0 add typesafe-ai/skills --skill typesafe-ai --agent codex --copy --yes
+```
+
+The installer operates inside the tracked Stow package; the existing Stow links
+provide global exposure. This installs development instructions, with no TypeSafe
+SDK, credentials, or inference requests. A possible future semantic skill-suggestion
+pilot is described in [TODO 28](../../_docs/todos/28-explore-jev.md).
+TypeSafe's [skill-suggestion cookbook](https://docs.typesafe.ai/cookbooks/skill_suggestion)
+is a relevant starting point for that evaluation; its results need verification
+against this cabinet's skills and tasks.
+
 The experiment defaults to a dark palette. **Dark mode** in the header toggles
 between dark and light; the choice is saved in this browser when local storage
 is available. Keyboard users can open a
