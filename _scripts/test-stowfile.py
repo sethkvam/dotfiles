@@ -80,6 +80,33 @@ class StowRunnerTest(unittest.TestCase):
         self.assertEqual(local.read_text(), "owned by this host\n")
         self.assertFalse(local.is_symlink())
 
+    def test_separately_installed_watcher_is_preserved(self) -> None:
+        paths = (
+            ".local/bin/codex-limit-watch",
+            ".local/lib/codex-limit-watch/codex_limit_watch.py",
+            "Library/LaunchAgents/com.kvams.codex-limit-watch.plist",
+        )
+        for path in paths:
+            source = self.repo / "STOWED/codex-limit-watch" / path
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("tracked watcher source\n")
+            installed = self.target / path
+            installed.parent.mkdir(parents=True, exist_ok=True)
+            installed.write_text("separately installed watcher\n")
+
+        for args in (("--simulate",), (), ("-S",), ("-D",)):
+            with self.subTest(args=args):
+                result = self.run_stow(*args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                for path in paths:
+                    installed = self.target / path
+                    self.assertFalse(installed.is_symlink())
+                    self.assertEqual(
+                        installed.read_text(), "separately installed watcher\n"
+                    )
+                    source = self.repo / "STOWED/codex-limit-watch" / path
+                    self.assertEqual(source.read_text(), "tracked watcher source\n")
+
     def test_unknown_argument_fails_before_changes(self) -> None:
         result = self.run_stow("--adopt")
         self.assertEqual(result.returncode, 2)
