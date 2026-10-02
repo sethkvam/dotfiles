@@ -176,6 +176,8 @@ flowchart TD
         STOWED_codex_limit_watch_claude["Claude usage endpoint and login Keychain"]
         %% source[STOWED_codex_limit_watch_news]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py
         STOWED_codex_limit_watch_news["Official OpenAI changelog RSS"]
+        %% source[STOWED_codex_limit_watch_forecast]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py, _docs/codex-limit-watch.md
+        STOWED_codex_limit_watch_forecast["ResetBeacon public extra-reset forecast"]
         ntfyPushService["ntfy.sh and iPhone subscription"]
         xBookmarkAccess["X OAuth app, credits, and bookmarks"]
         messagesHistory["Selected local Messages history"]
@@ -303,9 +305,10 @@ flowchart TD
     codexAccountMeter -->|read only| codexLimitWatchRuntime
     STOWED_codex_limit_watch_claude -->|read only| codexLimitWatchRuntime
     STOWED_codex_limit_watch_news -->|hourly public read| codexLimitWatchRuntime
+    STOWED_codex_limit_watch_forecast -->|public read every 15 minutes| codexLimitWatchRuntime
     _scripts_install_codex_limit_watch_py -->|durable copy and login startup| codexLimitWatchRuntime
     codexLimitWatchRuntime -->|local notification| codexResetAlert
-    codexLimitWatchRuntime -->|reset, timing, news and health| ntfyPushService
+    codexLimitWatchRuntime -->|reset, timing, news, advisory and health| ntfyPushService
     ntfyPushService -->|pushes| codexResetAlert
     homeLinks -->|command| xBookmarksRuntime
     xBookmarkAccess -->|read-only OAuth and paid reads| xBookmarksRuntime
@@ -363,7 +366,7 @@ this repository's provisioning graph. See [the migration handoff](../later.md).
 | Codex worktrees     | `.codex/environments/environment.toml`, `_scripts/check.py`, `_scripts/test-*.py`, `_scripts/test-bash-guard.sh` | New managed worktrees check prerequisites. Validate checks tracked AI-credit sources, submodule metadata, shell syntax/lint, guard fixtures, and all Dotfiles Python suites; skipped tests fail the aggregate check. Blender and host acceptance remain separate. |
 | Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
-| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute and official RSS hourly. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
+| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute, official RSS hourly, and ResetBeacon's public forecast every 15 minutes for third-party advisories. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations, may fetch a recognized public X Post preview from X oEmbed, and creates issues in either the configured private GitHub repository or one Linear team only after explicit confirmation; live Messages and destination access remain operator checks. |
 | SQLite approved inbox | `STOWED/agents/.local/share/imessage-todo/{inbox,inbox_cli,app,promotion,migration}.py`, `schema.sql`, `requirements.lock`, `_scripts/test-imessage-todo-*.py` | Owns approved content and local receipts; exact-draft publication is separate. Manual setup generates login startup; Tailscale configuration, personal migration, and live devices remain operator checks. |

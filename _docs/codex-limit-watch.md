@@ -6,6 +6,8 @@ when an allowance returns to **100% remaining**, including unscheduled resets.
 It watches Codex's main weekly allowance (and five-hour allowance when present),
 plus Claude's weekly and five-hour allowances. Spark and model-specific Claude
 allowances are separate and are not monitored.
+It also checks ResetBeacon's public forecast every 15 minutes for advance
+awareness of extra Codex resets, with clearly labeled third-party advisories.
 
 The service starts automatically at **user login after a reboot**, continues
 without an open terminal or coding session, and resumes after sleep. It uses
@@ -51,7 +53,7 @@ launchctl bootout "gui/$(id -u)/com.kvams.codex-limit-watch"
 Re-running the installer enables it again. To restore old code, stop the service,
 copy the three previous files from the selected installation backup to their
 corresponding home paths, and review state compatibility before restarting.
-Older versions cannot read version 3 state; preserve the new state separately before
+Older versions cannot read version 4 state; preserve the new state separately before
 using a fresh baseline with an older watcher.
 
 ## What generates notifications
@@ -65,13 +67,15 @@ using a fresh baseline with an older watcher.
 | Codex banked reset count first appears above zero or increases | Announces available resets; it never redeems them. |
 | An unused banked reset approaches its reported expiration | Reminds at 5 days, 3 days, 2 days, 1 day, 8 hours, 1 hour, and 20 minutes, where the provider exposes grant details. |
 | New reset-related entry in OpenAI's official changelog RSS | Sends the entry title and official source link, marked as an announcement. |
+| Current ResetBeacon forecast reaches at least 80% within 48 hours | Sends a third-party extra-reset advisory, including on first discovery, at most once per 48 hours. |
 | A source fails for at least 15 minutes | Sends one attention alert per failure episode; other sources continue. |
 
 The first meter sample establishes a baseline. Upgrading a completed version 1
 one-shot watch also establishes a fresh baseline instead of reporting old resets.
 An active version 1 baseline is migrated explicitly. State version 3 drops the
-one-shot completion marker and migrates version 2 without losing queued alerts
-or allowance baselines, so successful alerts never stop the service.
+one-shot completion marker. Version 4 migrates versions 2 and 3 without losing
+queued alerts or allowance baselines and adds expiring forecast advisories, so
+successful alerts never stop the service.
 
 Polling cannot guarantee observation of every transient state. In particular,
 a surprise reset followed by new usage entirely between samples, with no new
@@ -147,11 +151,33 @@ same paragraph, avoiding ordinary Git/UI reset notes. Existing entries are
 baselined on first success; new or edited matching entries notify once. Only
 OpenAI documentation links are accepted. Feed content is treated as data.
 
-This is a reliable publisher, **not a guaranteed advance reset calendar**.
-OpenAI can announce a surprise reset elsewhere or apply it without an RSS entry.
-The account meter remains the authoritative observation for your account. There
-is no X scraping or third-party prediction-site dependency. Announcements are
-kept separate from confirmed account resets.
+ResetBeacon's documented public
+[`GET /api/forecast`](https://resetbeacon.com/api/docs/) estimates the chance of
+an extra broad Codex reset within 24 or 48 hours. It does not predict an
+individual account's weekly or five-hour deadline. The watcher polls every
+15 minutes, displays current probabilities in `status`, and uses the canonical
+`answer.headline` and `answer.secondLine` unchanged in advisories. An 80% or
+higher 48-hour forecast can notify immediately on first discovery, with one
+advisory queued per 48 hours. Changes below that threshold remain visible in
+status. This is the watcher's threshold; ResetBeacon's own email rules differ.
+
+Forecasts must have an available `publicationState`, probability display mode,
+valid timestamps, and valid probabilities. Stale, expired, and unavailable
+forecasts suppress probabilities in status and cancel queued advisories.
+A forecast source error suspends retries; queued advisories expire
+at `validUntil`. A subsequent successful high forecast refreshes an undelivered
+advisory's wording and validity, preserving successful channel receipts. A
+lower forecast cancels the advisory. HTTP backoff and health reporting are
+independent of the account meters and official RSS.
+
+ResetBeacon is independent of OpenAI, and its model's `accuracyGate` can fail.
+The watcher retains usable probabilities as the API requires and includes an
+accuracy caveat whenever that gate has not passed. These notifications are
+**third-party advisories, not confirmed account resets**. The account meter
+remains the authoritative observation for your account. The watcher sends no
+credentials or account data to ResetBeacon, makes no community or subscription
+POST requests, and performs no X scraping. OpenAI can apply a surprise reset
+without an advance signal; this is not a guaranteed reset calendar.
 
 ## Delivery and privacy
 
@@ -167,7 +193,8 @@ codex-limit-watch test-notification
 ```
 
 An anonymous ntfy topic is a shared secret. Notifications send provider/window
-names, allowance percentages, reset times, public announcement links, and
+names, allowance percentages, reset times, public announcement links,
+third-party forecast wording and probabilities, and
 sanitized monitoring errors through the configured ntfy server. The iOS push
 path also involves Firebase and APNs. New configurations start disabled; enabling
 publishing is an explicit action. Keep topics and credentials out of Git and
@@ -228,7 +255,7 @@ The regression suite covers source normalization, fractional usage, scheduled
 and ad hoc resets, malformed data, migration, independent provider failures,
 queue persistence and per-channel retries, native authentication initialization,
 news deduplication, banked-reset thresholds and stale-reminder cancellation,
-rate-limit backoff, secret handling,
+forecast validity and cancellation, advisory caps, rate-limit backoff, secret handling,
 and an installed copy running outside the checkout. Live checks must separately
 verify actual account access, launchd scheduling, and notification submission.
 A real reboot, sleep/wake cycle, provider-triggered reset, or physical-iPhone

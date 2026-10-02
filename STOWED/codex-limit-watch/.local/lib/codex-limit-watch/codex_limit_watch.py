@@ -37,13 +37,17 @@ from urllib import request as url_request
 
 
 WEEKLY_WINDOW_MINUTES = 7 * 24 * 60
-STATE_VERSION = 3
+STATE_VERSION = 4
 APP_SERVER_TIMEOUT_SECONDS = 20.0
 MAIN_LIMIT_ID = "codex"
 NTFY_TOPIC_PATTERN = re.compile(r"[-_A-Za-z0-9]{1,64}\Z")
 LAUNCH_AGENT_LABEL = "com.kvams.codex-limit-watch"
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CHANGELOG_URL = "https://learn.chatgpt.com/docs/changelog/rss.xml"
+RESET_FORECAST_URL = "https://resetbeacon.com/api/forecast"
+FORECAST_CHECK_SECONDS = 15 * 60
+FORECAST_ALERT_INTERVAL = 48 * 3600
+FORECAST_ALERT_PERCENT = 80
 WINDOW_LABELS = {
     "codex.weekly": "Codex weekly",
     "codex.five_hour": "Codex five-hour",
@@ -146,9 +150,9 @@ def load_state(path: Path) -> dict[str, Any]:
             windows["codex.weekly"] = {**old, "limit_id": "codex.weekly"}
         state = {"version": STATE_VERSION, "windows": windows, "pending": [],
                  "sources": {}, "migratedFromVersion": 1}
-    if state.get("version") == 2:
+    if state.get("version") in (2, 3):
+        state["migratedFromVersion"] = state["version"]
         state["version"] = STATE_VERSION
-        state["migratedFromVersion"] = 2
     if state.get("version") != STATE_VERSION:
         raise WatchError("unsupported watcher state version")
     if not isinstance(state.get("windows"), dict) or not isinstance(state.get("pending"), list):
@@ -743,6 +747,21 @@ def deliver_pending(state: dict[str, Any], path: Path, fresh_grants: dict[str, R
     # A broken channel does not block the other or the other provider's next poll.
     failed_channels = set()
     for event in list(state["pending"]):
+        forecast_expiry = event.get("resetForecastExpiresAt")
+        if forecast_expiry is not None:
+            forecast = state.get("resetForecast", {}).get("snapshot")
+            if forecast_expiry <= time.time():
+                state["pending"].remove(event)
+                save_state(path, state)
+                continue
+            if (state["sources"].get("resetbeacon", {}).get("lastError")
+                    or not forecast_is_current(forecast, time.time())):
+                continue
+            if forecast["h48"] < FORECAST_ALERT_PERCENT:
+                state["pending"].remove(event)
+                save_state(path, state)
+                continue
+            event["message"] = forecast_message(forecast)
         banked = event.get("bankedReset")
         if banked:
             if banked["expiresAt"] <= time.time():
@@ -834,12 +853,99 @@ def check_announcements(state: dict[str, Any], now: float) -> bool:
     return True
 
 
+def normalize_reset_forecast(payload: Any, now: float) -> dict[str, Any] | None:
+    if not isinstance(payload, dict):
+        raise WatchError("invalid ResetBeacon forecast")
+    # The public contract names unavailable states but does not enumerate every
+    # usable band/announcement state. Require its usable display contract too.
+    publication = payload.get("publicationState")
+    if (not isinstance(publication, str) or not publication
+            or publication in ("stale", "unavailable") or payload.get("displayMode") != "probability"):
+        return None
+    timestamps = {}
+    for key in ("calculatedAt", "validUntil"):
+        value = payload.get(key)
+        if not isinstance(value, str) or not value.endswith("Z"):
+            raise WatchError("invalid ResetBeacon forecast timestamp")
+        try:
+            # Python 3.9 (the macOS launchd fallback) requires an explicit offset.
+            timestamps[key] = datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+        except (ValueError, OverflowError):
+            raise WatchError("invalid ResetBeacon forecast timestamp") from None
+    if timestamps["calculatedAt"] > now + 60 or timestamps["validUntil"] <= timestamps["calculatedAt"]:
+        raise WatchError("invalid ResetBeacon forecast validity")
+    if timestamps["validUntil"] <= now or payload.get("probabilities") is None:
+        return None
+    probabilities = payload["probabilities"]
+    if not isinstance(probabilities, dict):
+        raise WatchError("invalid ResetBeacon probabilities")
+    normalized = {**timestamps, "publicationState": payload["publicationState"]}
+    for horizon in ("h24", "h48"):
+        row = probabilities.get(horizon)
+        percent = row.get("display") if isinstance(row, dict) else None
+        if isinstance(percent, bool) or not isinstance(percent, int) or not 0 <= percent <= 100:
+            raise WatchError("invalid ResetBeacon probability")
+        normalized[horizon] = percent
+    if normalized["h24"] > normalized["h48"]:
+        raise WatchError("invalid ResetBeacon probability horizons")
+    answer = payload.get("answer")
+    if not isinstance(answer, dict):
+        raise WatchError("invalid ResetBeacon answer")
+    for key in ("headline", "secondLine"):
+        value = answer.get(key)
+        if not isinstance(value, str) or not value or len(value) > 1600 or any(ord(c) < 32 for c in value):
+            raise WatchError("invalid ResetBeacon answer text")
+        normalized[key] = value
+    gate = payload.get("accuracyGate")
+    normalized["accuracyGatePasses"] = (
+        gate.get("passes") if isinstance(gate, dict) and isinstance(gate.get("passes"), bool) else None
+    )
+    return normalized
+
+
+def forecast_is_current(forecast: dict[str, Any] | None, now: float) -> bool:
+    return forecast is not None and forecast["calculatedAt"] <= now + 60 and forecast["validUntil"] > now
+
+
+def forecast_message(forecast: dict[str, Any]) -> str:
+    # The API's answer wording distinguishes forecasts, schedules and overdue news.
+    message = f"{forecast['headline']}\n{forecast['secondLine']}\nThird-party advisory for extra Codex resets; your account meter confirms your reset."
+    if forecast["accuracyGatePasses"] is not True:
+        message += "\nForecast accuracy has not been established above the base-rate benchmark."
+    return message + "\nhttps://resetbeacon.com/"
+
+
+def check_reset_forecast(state: dict[str, Any], now: float) -> bool:
+    saved = state.setdefault("resetForecast", {})
+    if now < saved.get("nextCheckAt", 0):
+        return False
+    saved["nextCheckAt"] = now + FORECAST_CHECK_SECONDS
+    # Public GET only: account credentials and meter metadata never go to this host.
+    request = url_request.Request(RESET_FORECAST_URL, headers={"Accept": "application/json"})
+    snapshot = normalize_reset_forecast(json.loads(fetch_bytes(request)), now)
+    saved["snapshot"] = snapshot
+    if snapshot is None or snapshot["h48"] < FORECAST_ALERT_PERCENT:
+        state["pending"] = [event for event in state["pending"] if "resetForecastExpiresAt" not in event]
+        return True
+    queued = [event for event in state["pending"] if "resetForecastExpiresAt" in event]
+    if queued:
+        for event in queued:
+            event["resetForecastExpiresAt"] = snapshot["validUntil"]
+            event["message"] = forecast_message(snapshot)
+    elif now >= saved.get("lastAlertQueuedAt", -FORECAST_ALERT_INTERVAL) + FORECAST_ALERT_INTERVAL:
+        enqueue(state, "Codex extra-reset advisory (ResetBeacon)", forecast_message(snapshot))
+        state["pending"][-1]["resetForecastExpiresAt"] = snapshot["validUntil"]
+        saved["lastAlertQueuedAt"] = now
+    return True
+
+
 def record_source_error(state: dict[str, Any], source: str, message: str, now: float) -> None:
     status = state["sources"].setdefault(source, {})
     status.setdefault("errorSince", now)
     status["lastError"] = message
     if now - status["errorSince"] >= 900 and not status.get("errorNotified"):
-        enqueue(state, f"{source.title()} limit monitoring needs attention",
+        label = "ResetBeacon forecast" if source == "resetbeacon" else f"{source.title()} limit"
+        enqueue(state, f"{label} monitoring needs attention",
                 f"Live checks have failed for at least 15 minutes. {message}. Other sources continue; saved alerts will retry.")
         status["errorNotified"] = True
 
@@ -897,6 +1003,15 @@ def check_once() -> int:
                 state["sources"]["announcements"] = {"lastSuccessAt": state["announcements"]["lastSuccessAt"], "lastError": None}
         except (OSError, ValueError, ET.ParseError, WatchError):
             record_source_error(state, "announcements", "official changelog unavailable", now)
+        try:
+            if check_reset_forecast(state, now):
+                state["sources"]["resetbeacon"] = {"lastSuccessAt": utc_now(), "lastError": None}
+        except (OSError, ValueError, WatchError) as error:
+            state["resetForecast"]["snapshot"] = None
+            reason = str(error) if isinstance(error, WatchError) else "invalid forecast response"
+            record_source_error(state, "resetbeacon", f"third-party reset forecast unavailable ({reason})", now)
+            if isinstance(error, WatchError) and error.retry_after is not None:
+                state["resetForecast"]["nextCheckAt"] = time.time() + max(FORECAST_CHECK_SECONDS, error.retry_after)
         for source, status in list(state["sources"].items()):
             if status.get("lastError"):
                 record_source_error(state, source, status["lastError"], now)
@@ -919,12 +1034,23 @@ def check_once() -> int:
 
 def show_status(as_json: bool) -> int:
     state = load_state(state_directory() / "state.json")
+    forecast = state.get("resetForecast", {}).get("snapshot")
+    if (not forecast_is_current(forecast, time.time())
+            or state["sources"].get("resetbeacon", {}).get("lastError")):
+        forecast = None
+        if "resetForecast" in state:
+            state["resetForecast"]["snapshot"] = None
     if as_json:
         print(json.dumps(state, indent=2, sort_keys=True))
     else:
         print(format_windows(deserialize_windows(state["windows"])))
         print(f"Last checked: {state.get('lastCheckedAt', 'never')}")
         print(f"Pending notifications: {len(state['pending'])}")
+        if forecast is not None:
+            print(f"ResetBeacon: {forecast['h24']}% within 24h; {forecast['h48']}% within 48h (extra resets)")
+            print(forecast_message(forecast))
+        else:
+            print("ResetBeacon: no current forecast")
         for provider, bank in state.get("resetBanks", {}).items():
             count = bank.get("availableCount")
             print(f"{provider.title()} banked resets: {count if count is not None else 'unknown'}")
@@ -966,7 +1092,7 @@ def test_notification() -> int:
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description="Continuously watch Codex and Claude allowance resets.")
     commands = root.add_subparsers(dest="command", required=True)
-    commands.add_parser("check", help="read both account meters, queue reset alerts, and retry delivery")
+    commands.add_parser("check", help="read account meters, reset news and forecasts, then retry delivery")
     status = commands.add_parser("status", help="show saved metadata without polling")
     status.add_argument("--json", action="store_true")
     configure = commands.add_parser("configure-ntfy", help="create a private ntfy configuration")
