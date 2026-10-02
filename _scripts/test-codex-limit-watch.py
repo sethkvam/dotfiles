@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Regression tests for the Codex weekly-limit reset detector."""
-
+"""Regression coverage for account resets, durable delivery, and installation."""
 from __future__ import annotations
 
+from contextlib import ExitStack
+from dataclasses import asdict
 import importlib.util
 import io
+from email.message import Message
 import json
 import os
 from pathlib import Path
@@ -13,299 +15,516 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
-
-REPOSITORY = Path(__file__).resolve().parents[1]
-MODULE_PATH = (
-    REPOSITORY
-    / "STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py"
-)
-
-SPEC = importlib.util.spec_from_file_location("codex_limit_watch", MODULE_PATH)
-if SPEC is None or SPEC.loader is None:
-    raise RuntimeError(f"cannot import {MODULE_PATH}")
-codex_limit_watch = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = codex_limit_watch
-SPEC.loader.exec_module(codex_limit_watch)
-PLIST_PATH = (
-    REPOSITORY
-    / "STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
-)
+ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = ROOT / 'STOWED/codex-limit-watch'
 
 
-class CodexLimitWatchTest(unittest.TestCase):
-    def _payload(self, used: int, resets_at: int = 1_800_000_000) -> dict:
-        return {
-            "rateLimits": {},
-            "rateLimitsByLimitId": {
-                "codex": {
-                    "limitId": "codex",
-                    "primary": {
-                        "usedPercent": used,
-                        "windowDurationMins": 10_080,
-                        "resetsAt": resets_at,
-                    },
-                },
-                "codex_bengalfox": {
-                    "limitId": "codex_bengalfox",
-                    "primary": {
-                        "usedPercent": 0,
-                        "windowDurationMins": 10_080,
-                        "resetsAt": resets_at + 100,
-                    },
-                },
-            },
-        }
+def load_module(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
 
-    def test_launch_agent_resolves_watcher_under_any_home(self) -> None:
-        job = plistlib.loads(PLIST_PATH.read_bytes())
-        self.assertNotIn("/Users/", json.dumps(job))
-        with tempfile.TemporaryDirectory(prefix="home with spaces ") as home:
-            watcher = Path(home) / ".local/bin/codex-limit-watch"
-            watcher.parent.mkdir(parents=True)
-            watcher.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
-            watcher.chmod(0o700)
-            # launchd supplies HOME to user agents; it performs no expansion itself.
-            result = subprocess.run(
-                job["ProgramArguments"],
-                env={"HOME": home, **job["EnvironmentVariables"]},
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-        self.assertEqual(result.stdout.splitlines(), ["check", "--stop-after-reset"])
 
-    def test_extracts_weekly_buckets_from_live_shape(self) -> None:
-        windows = codex_limit_watch.weekly_windows(self._payload(46))
-        self.assertEqual(set(windows), {"codex", "codex_bengalfox"})
-        self.assertEqual(windows["codex"].used_percent, 46)
-        self.assertEqual(windows["codex"].window_duration_mins, 10_080)
+w = load_module('codex_limit_watch', PACKAGE / '.local/lib/codex-limit-watch/codex_limit_watch.py')
+installer = load_module('install_limit_watch', ROOT / '_scripts/install-codex-limit-watch.py')
 
-    def test_ignores_nonweekly_windows(self) -> None:
-        payload = self._payload(46)
-        payload["rateLimitsByLimitId"]["codex"]["primary"][
-            "windowDurationMins"
-        ] = 300
-        windows = codex_limit_watch.weekly_windows(payload)
-        self.assertNotIn("codex", windows)
 
-    def test_uses_backward_compatible_single_bucket(self) -> None:
-        payload = {
-            "rateLimits": {
-                "limitId": "codex",
-                "primary": {
-                    "usedPercent": 46,
-                    "windowDurationMins": 10_080,
-                    "resetsAt": 1_800_000_000,
-                },
-            }
-        }
-        windows = codex_limit_watch.weekly_windows(payload)
-        self.assertEqual(windows["codex"].used_percent, 46)
+def codex(used=80, reset=2000):
+    return {'rateLimitsByLimitId': {
+        'codex': {'limitId': 'codex', 'primary': {'usedPercent': used, 'resetsAt': reset, 'windowDurationMins': 10080}},
+        'codex_bengalfox': {'primary': {'usedPercent': 0, 'resetsAt': reset, 'windowDurationMins': 10080}},
+    }}
 
-    def test_detects_usage_drop_as_reset(self) -> None:
-        previous = codex_limit_watch.weekly_windows(self._payload(46))
-        current = codex_limit_watch.weekly_windows(self._payload(0, 1_800_604_800))
-        transitions = codex_limit_watch.detect_resets(previous, current)
+
+def claude(weekly=30, short=10, reset='2026-10-07T03:00:00.116451+00:00'):
+    return {'five_hour': {'utilization': short, 'resets_at': reset},
+            'seven_day': {'utilization': weekly, 'resets_at': reset}}
+
+
+def feed(title='Usage limits reset tomorrow', text='We are resetting weekly usage limits.', link='https://learn.chatgpt.com/docs/changelog#one'):
+    return f'<rss><channel><item><guid>one</guid><title>{title}</title><link>{link}</link><description>{text}</description></item></channel></rss>'.encode()
+
+
+class MeterTest(unittest.TestCase):
+    def test_codex_selects_main_window_by_duration_in_either_slot(self):
+        payload = codex()
+        bucket = payload['rateLimitsByLimitId']['codex']
+        bucket['secondary'] = bucket['primary']
+        bucket['primary'] = {'usedPercent': 20, 'resetsAt': 2000, 'windowDurationMins': 300}
+        windows = w.codex_windows(payload)
+        self.assertEqual(set(windows), {'codex.weekly', 'codex.five_hour'})
+        self.assertEqual(windows['codex.weekly'].used_percent, 80)
+        self.assertEqual(w.codex_windows({'rateLimits': bucket}), windows)
+
+    def test_claude_fractional_usage_and_inactive_window(self):
+        windows = w.claude_windows(claude(weekly=0.5, short=0, reset=None))
+        self.assertEqual(windows['claude.weekly'].used_percent, 0.5)
+        self.assertIsNone(windows['claude.five_hour'].resets_at)
+        self.assertEqual(w.claude_windows(claude())['claude.weekly'].resets_at, 1791342000)
+
+    def test_malformed_or_missing_meter_never_becomes_zero(self):
+        for bad in (None, '0', False, -1, 101, float('nan'), float('inf')):
+            with self.subTest(bad=bad), self.assertRaises(w.WatchError):
+                w.claude_windows(claude(short=bad))
+        with self.assertRaises(w.WatchError):
+            w.claude_windows({'five_hour': None})
+        for reset in (False, -1, '2026-10-07T00:00:00', 'bad'):
+            with self.subTest(reset=reset), self.assertRaises(w.WatchError):
+                w.claude_windows(claude(reset=reset))
+
+    def test_full_refill_is_detected_even_without_schedule_change(self):
+        before = w.codex_windows(codex(80))
+        after = w.codex_windows(codex(0))
+        transitions = w.detect_resets(before, after, now=1000)
         self.assertEqual(len(transitions), 1)
-        self.assertEqual(transitions[0].limit_id, "codex")
-        self.assertEqual(transitions[0].previous_used_percent, 46)
-        self.assertEqual(transitions[0].current_used_percent, 0)
+        self.assertIn('100% remaining', w.notification_message(transitions[0]))
+        self.assertEqual(w.detect_resets(after, after, now=1000), [])
 
-    def test_does_not_alert_on_increase_or_new_bucket(self) -> None:
-        previous = codex_limit_watch.weekly_windows(self._payload(46))
-        current = codex_limit_watch.weekly_windows(self._payload(47))
-        self.assertEqual(codex_limit_watch.detect_resets(previous, current), [])
-        self.assertEqual(codex_limit_watch.detect_resets({}, current), [])
+    def test_rollover_catches_resumed_usage_even_when_usage_is_higher(self):
+        before = w.codex_windows(codex(10, 2000))
+        after = w.codex_windows(codex(20, 3000))
+        transitions = w.detect_resets(before, after, now=2100)
+        self.assertEqual(len(transitions), 1)
+        self.assertIn('80% remains after new usage', w.notification_message(transitions[0]))
+        self.assertNotIn('100%', w.notification_message(transitions[0]))
 
-    def test_does_not_alert_for_separate_spark_bucket(self) -> None:
-        previous_payload = self._payload(46)
-        previous_payload["rateLimitsByLimitId"]["codex_bengalfox"]["primary"][
-            "usedPercent"
-        ] = 20
-        previous = codex_limit_watch.weekly_windows(previous_payload)
-        current = codex_limit_watch.weekly_windows(self._payload(46))
-        self.assertEqual(codex_limit_watch.detect_resets(previous, current), [])
+    def test_no_false_reset_for_partial_drop_or_moved_future_deadline(self):
+        before = w.codex_windows(codex(80, 2000))
+        for after in (codex(40, 2000), codex(40, 3000), codex(80, 2000)):
+            self.assertEqual(w.detect_resets(before, w.codex_windows(after), now=1000), [])
+        self.assertEqual(w.detect_resets({}, before), [])
 
-    def test_configure_ntfy_creates_private_unpredictable_topic(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="codex-limit-watch-test-") as root:
-            config_path = Path(root) / "ntfy.json"
-            with mock.patch.dict(
-                os.environ,
-                {"CODEX_LIMIT_WATCH_NTFY_CONFIG": str(config_path)},
-            ), mock.patch("sys.stdout", new_callable=io.StringIO):
-                codex_limit_watch.configure_ntfy("https://ntfy.sh", None, False)
-                config = codex_limit_watch.load_ntfy_config()
-            self.assertIsNotNone(config)
-            self.assertRegex(config.topic, r"^codex-reset-[a-f0-9]{32}$")
-            self.assertEqual(stat.S_IMODE(config_path.stat().st_mode), 0o600)
-            raw = json.loads(config_path.read_text(encoding="utf-8"))
-            self.assertNotIn("accessToken", raw)
-            self.assertFalse(raw["enabled"])
+    def test_deadline_alone_is_not_proof_and_inactive_claude_refill_is(self):
+        before = w.codex_windows(codex(80, 2000))
+        self.assertEqual(w.detect_resets(before, before, now=2100), [])
+        old = w.claude_windows(claude())
+        new = w.claude_windows(claude(weekly=0, short=0, reset=None))
+        self.assertEqual(len(w.detect_resets(old, new)), 2)
 
-    def test_enable_ntfy_is_an_explicit_config_transition(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="codex-limit-watch-test-") as root:
-            config_path = Path(root) / "ntfy.json"
-            with mock.patch.dict(
-                os.environ,
-                {"CODEX_LIMIT_WATCH_NTFY_CONFIG": str(config_path)},
-            ), mock.patch("sys.stdout", new_callable=io.StringIO):
-                codex_limit_watch.configure_ntfy("https://ntfy.sh", None, False)
-                self.assertFalse(codex_limit_watch.load_ntfy_config().enabled)
-                codex_limit_watch.enable_ntfy()
-                self.assertTrue(codex_limit_watch.load_ntfy_config().enabled)
+    def test_timestamp_rounding_jitter_is_not_a_new_window(self):
+        old = w.codex_windows(codex(80, 2000))
+        new = w.codex_windows(codex(80, 2001))
+        self.assertEqual(w.detect_resets(old, new, now=2100), [])
 
-    def test_ntfy_publish_uses_high_priority_post(self) -> None:
-        config = codex_limit_watch.NtfyConfig(
-            base_url="https://ntfy.sh",
-            topic="synthetic-test-topic",
-        )
-        transition = codex_limit_watch.ResetTransition(
-            limit_id="codex",
-            previous_used_percent=51,
-            current_used_percent=0,
-            previous_resets_at=None,
-            current_resets_at=None,
-        )
+    def test_expiring_claude_token_is_renewed_by_owner_then_reread(self):
+        old = {'accessToken': 'old-synthetic', 'expiresAt': 1}
+        new = {'accessToken': 'new-synthetic', 'expiresAt': 9999999999999}
+        with mock.patch.object(w, 'claude_credential', side_effect=[old, new]), mock.patch.object(w, 'renew_claude_sign_in') as renew, mock.patch.object(w, 'fetch_bytes', return_value=json.dumps(claude()).encode()) as fetch:
+            w.read_claude_usage()
+        renew.assert_called_once()
+        self.assertEqual(fetch.call_args.args[0].get_header('Authorization'), 'Bearer new-synthetic')
 
+    def test_native_renewal_initializes_without_any_user_message(self):
+        with mock.patch.object(w.subprocess, 'run', return_value=mock.Mock(returncode=0)) as run:
+            w.renew_claude_sign_in()
+        command = run.call_args.args[0]
+        self.assertIn('--safe-mode', command)
+        self.assertIn('--no-session-persistence', command)
+        request = json.loads(run.call_args.kwargs['input'])
+        self.assertEqual(request['type'], 'control_request')
+        self.assertEqual(request['request'], {'subtype': 'initialize'})
+
+    def test_credentials_remain_in_memory_and_only_go_to_anthropic(self):
+        credential = {'claudeAiOauth': {'accessToken': 'synthetic-secret'}}
+        with mock.patch.object(w.subprocess, 'run', return_value=mock.Mock(returncode=0, stdout=json.dumps(credential))), mock.patch.object(w, 'fetch_bytes', return_value=json.dumps(claude()).encode()) as fetch:
+            self.assertEqual(w.read_claude_usage(), claude())
+        request = fetch.call_args.args[0]
+        self.assertEqual(request.full_url, 'https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1')
+        self.assertEqual(request.get_header('Authorization'), 'Bearer synthetic-secret')
+
+    def test_auth_failure_is_sanitized_and_redirects_are_rejected(self):
+        credential = {'claudeAiOauth': {'accessToken': 'synthetic-secret'}}
+        with mock.patch.object(w.subprocess, 'run', return_value=mock.Mock(returncode=0, stdout=json.dumps(credential))), mock.patch.object(w, 'fetch_bytes', side_effect=w.WatchError('HTTP 401')):
+            with self.assertRaisesRegex(w.WatchError, 'open Claude Code'):
+                w.read_claude_usage()
+        with self.assertRaises(w.WatchError):
+            w.NoRedirect().redirect_request(None, None, 302, '', {}, 'https://untrusted.example')
+
+
+class LifecycleTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name)
+        self.path = self.directory / 'state.json'
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(mock.patch.dict(os.environ, {'CODEX_LIMIT_WATCH_STATE_DIR': str(self.directory)}))
+        self.stack.enter_context(mock.patch('sys.stdout', new_callable=io.StringIO))
+        self.stack.enter_context(mock.patch('sys.stderr', new_callable=io.StringIO))
+        self.codex = self.stack.enter_context(mock.patch.object(w, 'read_account_rate_limits', return_value=codex()))
+        self.claude = self.stack.enter_context(mock.patch.object(w, 'read_claude_usage', return_value=claude()))
+        self.stack.enter_context(mock.patch.object(w, 'fetch_bytes', return_value=feed()))
+        self.stack.enter_context(mock.patch.object(w, 'load_ntfy_config', return_value=w.NtfyConfig('https://ntfy.sh', 'synthetic-topic', enabled=True)))
+        self.publish = self.stack.enter_context(mock.patch.object(w, 'publish_ntfy'))
+        self.macos = self.stack.enter_context(mock.patch.object(w, 'notify_macos'))
+
+    def read(self):
+        return json.loads(self.path.read_text())
+
+    def test_first_check_baselines_sources_and_old_news(self):
+        self.assertEqual(w.check_once(), 0)
+        self.publish.assert_not_called()
+        state = self.read()
+        self.assertEqual(len(state['windows']), 3)
+        self.assertEqual(len(state['announcements']['seen']), 1)
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+
+    def test_v1_completed_watch_migrates_and_keeps_polling(self):
+        w.save_state(self.path, {'version': 1, 'weeklyWindows': {'codex': {
+            'used_percent': 80, 'resets_at': 2000, 'window_duration_mins': 10080}},
+            'watchCompletedAt': 'yesterday'})
+        self.codex.return_value = codex(0)
+        self.assertEqual(w.check_once(), 0)
+        self.assertNotIn('watchCompletedAt', self.read())
+        self.assertEqual(self.publish.call_count, 0)
+        self.codex.return_value = codex(30)
+        w.check_once()
+        self.codex.return_value = codex(0)
+        w.check_once()
+        self.assertEqual(self.publish.call_count, 1)
+        self.assertEqual(self.read()['version'], 3)
+
+    def test_notification_failure_survives_restart_and_rebound(self):
+        w.check_once()
+        self.codex.return_value = codex(0)
+        self.publish.side_effect = w.WatchError('offline')
+        self.assertEqual(w.check_once(), 1)
+        state = self.read()
+        self.assertEqual(state['windows']['codex.weekly']['used_percent'], 0)
+        self.assertEqual(len(state['pending']), 1)
+        self.assertEqual(state['pending'][0]['delivered'], ['macos'])
+        self.codex.return_value = codex(90)
+        self.publish.side_effect = None
+        self.assertEqual(w.check_once(), 0)
+        self.assertEqual(self.read()['pending'], [])
+        self.assertEqual(self.macos.call_count, 1)
+        self.assertEqual(self.publish.call_count, 2)
+        self.assertIn('100% remaining', self.publish.call_args.kwargs['message'])
+
+    def test_one_provider_failure_does_not_block_the_other(self):
+        w.check_once()
+        before = self.read()['windows']['codex.weekly']
+        self.codex.side_effect = w.WatchError('Codex unavailable')
+        self.claude.return_value = claude(weekly=0, short=0)
+        self.assertEqual(w.check_once(), 1)
+        self.assertEqual(self.publish.call_count, 2)
+        self.assertEqual(self.read()['windows']['codex.weekly'], before)
+
+    def test_delivery_saved_before_publish_and_successful_channels_not_repeated(self):
+        w.check_once()
+        self.codex.return_value = codex(0)
+        def assert_durable(*args, **kwargs):
+            self.assertEqual(len(self.read()['pending']), 1)
+        self.publish.side_effect = assert_durable
+        self.macos.side_effect = w.WatchError('macOS failed')
+        w.check_once()
+        self.assertEqual(self.read()['pending'][0]['delivered'], ['ntfy'])
+        self.macos.side_effect = None
+        w.check_once()
+        self.assertEqual(self.publish.call_count, 1)
+        self.assertEqual(self.read()['pending'], [])
+
+    def test_health_alert_once_per_failure_and_rearms_after_recovery(self):
+        self.codex.side_effect = w.WatchError('sign-in needed')
+        with mock.patch.object(w.time, 'time', return_value=1000): w.check_once()
+        with mock.patch.object(w.time, 'time', return_value=1900): w.check_once()
+        with mock.patch.object(w.time, 'time', return_value=2000): w.check_once()
+        self.assertEqual(self.publish.call_count, 1)
+        self.assertIn('attention', self.publish.call_args.kwargs['title'])
+        self.codex.side_effect = None
+        w.check_once()
+        self.assertIsNone(self.read()['sources']['codex']['lastError'])
+
+    def test_timing_and_available_resets_are_deduplicated(self):
+        payload = codex(reset=int(time.time()) + 2000)
+        payload['rateLimitResetCredits'] = {'availableCount': 3}
+        self.codex.return_value = payload
+        w.check_once()
+        w.check_once()
+        self.assertEqual(self.publish.call_count, 2)
+        payload['rateLimitResetCredits']['availableCount'] = 4
+        w.check_once()
+        self.assertEqual(self.publish.call_count, 3)
+        self.assertIn('4 banked', self.publish.call_args.kwargs['message'])
+
+    def test_status_is_read_only(self):
+        w.check_once()
+        original = self.path.read_bytes()
+        with mock.patch.object(w, 'prepare_state_directory', side_effect=AssertionError('mutation')):
+            w.show_status(True)
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertNotIn('synthetic-topic', original.decode())
+
+    def test_send_current_does_not_change_reset_baselines(self):
+        w.check_once()
+        original = self.path.read_bytes()
+        w.send_current_usage()
+        self.assertIn('Claude five-hour', self.publish.call_args.kwargs['message'])
+        self.assertEqual(self.path.read_bytes(), original)
+
+    def test_rate_limited_source_waits_while_other_sources_keep_running(self):
+        self.claude.side_effect = w.WatchError('HTTP 429', retry_after=300)
+        with mock.patch.object(w.time, 'time', return_value=1000):
+            w.check_once()
+        self.assertEqual(self.read()['sources']['claude']['nextCheckAt'], 1300)
+        with mock.patch.object(w.time, 'time', return_value=1100):
+            w.check_once()
+        self.assertEqual(self.claude.call_count, 1)
+        self.assertEqual(self.codex.call_count, 2)
+        self.claude.side_effect = None
+        with mock.patch.object(w.time, 'time', return_value=1300):
+            w.check_once()
+        self.assertEqual(self.claude.call_count, 2)
+        self.assertNotIn('nextCheckAt', self.read()['sources']['claude'])
+
+    def test_expiry_queue_waits_for_live_confirmation_then_cancels_used_reset(self):
+        w.save_state(self.path, {'version': 3, 'windows': {}, 'pending': [], 'sources': {}, 'codexResetCredits': 1})
+        payload = codex()
+        payload['rateLimitResetCredits'] = {'availableCount': 1, 'credits': [
+            {'id': 'synthetic-grant', 'status': 'available', 'expiresAt': int(time.time()) + 3600}]}
+        self.codex.return_value = payload
+        self.publish.side_effect = w.WatchError('offline')
+        w.check_once()
+        self.assertEqual(len(self.read()['pending']), 1)
+        self.assertIn('bankedReset', self.read()['pending'][0])
+        self.codex.side_effect = w.WatchError('meter unavailable')
+        self.publish.side_effect = None
+        w.check_once()
+        self.assertEqual(self.publish.call_count, 1)
+        self.codex.side_effect = None
+        payload['rateLimitResetCredits'] = {'availableCount': 0, 'credits': []}
+        w.check_once()
+        self.assertEqual(self.read()['pending'], [])
+        self.assertEqual(self.publish.call_count, 1)
+
+
+class BankedResetTest(unittest.TestCase):
+    now = 1_900_000_000
+    expiry = now + 6 * 86400
+
+    def state(self):
+        return {'version': 3, 'pending': [], 'resetBanks': {}}
+
+    def bank(self, remaining=1, expiry=None, provider='codex', identity='synthetic-id'):
+        grant = w.reset_grant(provider, identity, self.expiry if expiry is None else expiry, remaining)
+        return w.ResetBank((grant,), remaining, True)
+
+    def codex_bank_payload(self, count=1, rows=None):
+        return {'rateLimitResetCredits': {'availableCount': count, 'credits': rows if rows is not None else [
+            {'id': 'synthetic-id', 'status': 'available', 'expiresAt': self.expiry}]}}
+
+    def claude_bank_payload(self, **changes):
+        row = {'id': 'synthetic-id', 'resets_left': 2, 'starts_at': self.now - 100,
+               'ends_at': self.expiry, 'paused': False, 'usable_now': False}
+        row.update(changes)
+        return {'cedar_ember': {'eligible': True, 'grants': [row]}}
+
+    def test_all_seven_thresholds_once_across_saved_state_reloads(self):
+        state = self.state()
+        bank = self.bank()
+        w.check_reset_bank(state, 'codex', bank, self.now)
+        self.assertEqual(state['pending'], [])
+        for seconds, label in w.EXPIRY_REMINDERS:
+            with self.subTest(label=label):
+                w.check_reset_bank(state, 'codex', bank, self.expiry - seconds + 1)
+                self.assertEqual(len(state['pending']), 1)
+                self.assertEqual(state['pending'][0]['bankedReset']['threshold'], seconds)
+                self.assertIn(label + ' reminder', state['pending'][0]['message'])
+                state['pending'] = []  # Acknowledge delivery, then simulate a restart.
+                state = json.loads(json.dumps(state))
+                w.check_reset_bank(state, 'codex', bank, self.expiry - seconds + 2)
+                self.assertEqual(state['pending'], [])
+        receipts = next(iter(state['resetBanks']['codex']['reminders'].values()))
+        self.assertEqual(len(receipts['thresholds']), 7)
+
+    def test_first_seen_late_and_sleep_catchup_coalesce_missed_thresholds(self):
+        state = self.state()
+        bank = self.bank()
+        w.check_reset_bank(state, 'codex', bank, self.expiry - 4 * 3600)
+        self.assertEqual(len(state['pending']), 1)
+        self.assertEqual(state['pending'][0]['bankedReset']['threshold'], 8 * 3600)
+        w.check_reset_bank(state, 'codex', bank, self.expiry - 10 * 60)
+        self.assertEqual(len(state['pending']), 1)
+        self.assertEqual(state['pending'][0]['bankedReset']['threshold'], 20 * 60)
+
+    def test_used_reset_cancels_pending_reminder(self):
+        state = self.state()
+        w.check_reset_bank(state, 'codex', self.bank(), self.expiry - 3600)
+        self.assertEqual(len(state['pending']), 1)
+        w.check_reset_bank(state, 'codex', w.ResetBank((), 0, True), self.expiry - 1800)
+        self.assertEqual(state['pending'], [])
+
+    def test_partial_inventory_suspends_pending_instead_of_assuming_consumed(self):
+        state = self.state()
+        w.check_reset_bank(state, 'codex', self.bank(), self.expiry - 3600)
+        original = json.loads(json.dumps(state['pending']))
+        w.check_reset_bank(state, 'codex', w.ResetBank((), 1, False), self.expiry - 3500)
+        self.assertEqual(state['pending'], original)
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(w, 'load_ntfy_config', return_value=None), mock.patch.object(w, 'notify_macos') as publish:
+            w.deliver_pending(state, Path(root) / 'state.json', {})
+        publish.assert_not_called()
+
+    def test_partial_grant_consumption_updates_quantity_on_retry(self):
+        state = self.state()
+        now = self.expiry - 3600
+        bank = self.bank(remaining=2, provider='claude')
+        w.check_reset_bank(state, 'claude', bank, now)
+        fresh = w.check_reset_bank(state, 'claude', self.bank(remaining=1, provider='claude'), now + 60)
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(w, 'load_ntfy_config', return_value=None), mock.patch.object(w, 'notify_macos') as publish, mock.patch.object(w.time, 'time', return_value=now + 60):
+            w.deliver_pending(state, Path(root) / 'state.json', fresh)
+        self.assertIn('1 unused banked reset', publish.call_args.args[1])
+        self.assertEqual(state['pending'], [])
+
+    def test_expired_grant_drops_queued_notification_without_live_source(self):
+        state = self.state()
+        w.check_reset_bank(state, 'codex', self.bank(), self.expiry - 60)
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(w, 'load_ntfy_config', return_value=None), mock.patch.object(w, 'notify_macos') as publish, mock.patch.object(w.time, 'time', return_value=self.expiry + 1):
+            w.deliver_pending(state, Path(root) / 'state.json', {})
+        self.assertEqual(state['pending'], [])
+        publish.assert_not_called()
+
+    def test_codex_count_only_capped_details_and_null_expiry_are_distinct(self):
+        count_only = w.codex_reset_bank({'rateLimitResetCredits': {'availableCount': 3, 'credits': None}}, self.now)
+        self.assertFalse(count_only.complete)
+        self.assertEqual(count_only.available_count, 3)
+        partial = w.codex_reset_bank(self.codex_bank_payload(count=3), self.now)
+        self.assertFalse(partial.complete)
+        self.assertEqual(len(partial.grants), 1)
+        null_expiry = w.codex_reset_bank(self.codex_bank_payload(rows=[{'id': 'synthetic-id', 'status': 'available', 'expiresAt': None}]), self.now)
+        self.assertTrue(null_expiry.complete)
+        state = self.state()
+        w.check_reset_bank(state, 'codex', null_expiry, self.now)
+        self.assertEqual(state['pending'], [])
+        self.assertNotIn('synthetic-id', json.dumps(state))
+
+    def test_claude_grants_skip_used_paused_future_and_expired(self):
+        normal = w.claude_reset_bank(self.claude_bank_payload(), self.now)
+        self.assertEqual(normal.available_count, 2)
+        # usable_now false can simply mean usage must be exhausted before redemption.
+        self.assertEqual(len(normal.grants), 1)
+        for changes in ({'resets_left': 0}, {'paused': True}, {'starts_at': self.now + 100}, {'ends_at': self.now - 1}):
+            with self.subTest(changes=changes):
+                bank = w.claude_reset_bank(self.claude_bank_payload(**changes), self.now)
+                self.assertEqual(bank.grants, ())
+                self.assertTrue(bank.complete)
+        for changes in ({'resets_left': True}, {'ends_at': 'invalid'}, {'paused': None}):
+            self.assertFalse(w.claude_reset_bank(self.claude_bank_payload(**changes), self.now).complete)
+        unavailable = w.claude_reset_bank({'cedar_ember': {'eligible': False, 'ineligible_reason': 'surface'}}, self.now)
+        self.assertIsNone(unavailable.available_count)
+        self.assertFalse(unavailable.complete)
+
+    def test_provider_and_changed_expiry_get_independent_schedules(self):
+        state = self.state()
+        now = self.expiry - 3600
+        w.check_reset_bank(state, 'codex', self.bank(), now)
+        w.check_reset_bank(state, 'claude', self.bank(provider='claude'), now)
+        self.assertEqual(len(state['pending']), 2)
+        w.check_reset_bank(state, 'codex', self.bank(expiry=self.expiry + 60), now)
+        self.assertEqual(len(state['pending']), 2)
+        self.assertNotEqual(state['pending'][0]['bankedReset']['key'], state['pending'][1]['bankedReset']['key'])
+
+    def test_v2_migration_preserves_existing_queue_and_baselines(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / 'state.json'
+            old = {'version': 2, 'windows': {}, 'pending': [{'id': 'synthetic-pending'}], 'sources': {'codex': {'lastError': None}}}
+            path.write_text(json.dumps(old))
+            new = w.load_state(path)
+        self.assertEqual(new['version'], 3)
+        self.assertEqual(new['pending'], old['pending'])
+        self.assertEqual(new['sources'], old['sources'])
+        self.assertEqual(new['resetBanks'], {})
+
+    def test_rate_limit_retry_after_is_preserved(self):
+        headers = Message()
+        headers['Retry-After'] = '600'
+        error = w.url_error.HTTPError(w.CLAUDE_USAGE_URL, 429, 'limited', headers, None)
+        with mock.patch.object(w.url_request, 'build_opener') as opener:
+            opener.return_value.open.side_effect = error
+            with self.assertRaises(w.WatchError) as caught:
+                w.fetch_bytes(w.CLAUDE_USAGE_URL)
+        self.assertEqual(caught.exception.retry_after, 600)
+
+
+class FeedAndInstallationTest(unittest.TestCase):
+    def test_news_filters_git_and_ui_resets_and_foreign_links(self):
+        for data in (feed('Git reset is faster', 'Improved usage display.'),
+                     feed('Reset pets', 'Reset your pet size.'),
+                     feed(link='https://untrusted.example/news')):
+            self.assertEqual(w.reset_announcements(data), {})
+        self.assertEqual(len(w.reset_announcements(feed())), 1)
+        with self.assertRaises(w.WatchError):
+            w.reset_announcements(b'<!DOCTYPE foo><rss><channel/></rss>')
+
+    def test_feed_seeds_without_history_spam_then_notifies_new_content(self):
+        state = {'pending': []}
+        with mock.patch.object(w, 'fetch_bytes', return_value=feed()) as fetch:
+            self.assertTrue(w.check_announcements(state, 0))
+            self.assertEqual(state['pending'], [])
+            self.assertFalse(w.check_announcements(state, 100))
+            self.assertEqual(fetch.call_count, 1)
+            fetch.return_value = feed(title='Usage reset date announced')
+            w.check_announcements(state, 3600)
+            w.check_announcements(state, 7200)
+        self.assertEqual(len(state['pending']), 1)
+        self.assertIn('https://learn.chatgpt.com/', state['pending'][0]['message'])
+
+    def test_ntfy_private_configuration_and_destination(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.dict(os.environ, {'CODEX_LIMIT_WATCH_NTFY_CONFIG': str(Path(root) / 'ntfy.json')}), mock.patch('sys.stdout', new_callable=io.StringIO):
+            w.configure_ntfy('https://ntfy.sh', None, False)
+            self.assertFalse(w.load_ntfy_config().enabled)
+            self.assertRegex(w.load_ntfy_config().topic, r'^codex-reset-[a-f0-9]{32}$')
+            self.assertEqual(stat.S_IMODE(w.ntfy_config_path().stat().st_mode), 0o600)
+            w.enable_ntfy()
+            config = w.load_ntfy_config()
         response = mock.MagicMock()
         response.__enter__.return_value.status = 200
-        with mock.patch.object(
-            codex_limit_watch.url_request,
-            "urlopen",
-            return_value=response,
-        ) as urlopen:
-            codex_limit_watch.notify_ntfy(config, transition, test=True)
+        with mock.patch.object(w.url_request, 'build_opener') as opener:
+            opener.return_value.open.return_value = response
+            w.publish_ntfy(config, 'Test', '100% remaining', priority='high')
+        request = opener.return_value.open.call_args.args[0]
+        self.assertEqual(request.get_method(), 'POST')
+        self.assertEqual(request.get_header('Priority'), 'high')
+        self.assertTrue(request.full_url.startswith('https://ntfy.sh/codex-reset-'))
 
-        request = urlopen.call_args.args[0]
-        self.assertEqual(request.get_method(), "POST")
-        self.assertEqual(request.full_url, "https://ntfy.sh/synthetic-test-topic")
-        self.assertEqual(request.get_header("Priority"), "high")
-        self.assertIn(b"Test successful", request.data)
+    def test_install_copies_files_preserves_old_sources_and_survives_checkout_loss(self):
+        with tempfile.TemporaryDirectory(prefix='limit home with spaces ') as root:
+            target = Path(root)
+            old = target / 'old-checkout.py'
+            old.write_text('old version')
+            dest = target / '.local/lib/codex-limit-watch/codex_limit_watch.py'
+            dest.parent.mkdir(parents=True)
+            dest.symlink_to(old)
+            backup = installer.install(target, start=False)
+            self.assertEqual(old.read_text(), 'old version')
+            self.assertEqual((backup / '.local/lib/codex-limit-watch/codex_limit_watch.py').read_text(), 'old version')
+            for name in installer.FILES:
+                self.assertFalse((target / name).is_symlink())
+                self.assertEqual((target / name).read_bytes(), (PACKAGE / name).read_bytes())
+            result = subprocess.run([str(target / '.local/bin/codex-limit-watch'), 'status', '--json'],
+                                    env={**os.environ, 'HOME': str(target)}, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(json.loads(result.stdout)['version'], 3)
 
-    def test_send_current_usage_publishes_live_main_percentage(self) -> None:
-        config = codex_limit_watch.NtfyConfig(
-            base_url="https://ntfy.sh",
-            topic="synthetic-test-topic",
-            enabled=True,
-        )
-        with mock.patch.object(
-            codex_limit_watch, "load_ntfy_config", return_value=config
-        ), mock.patch.object(
-            codex_limit_watch,
-            "read_account_rate_limits",
-            return_value=self._payload(68),
-        ), mock.patch.object(
-            codex_limit_watch, "publish_ntfy"
-        ) as publish, mock.patch("sys.stdout", new_callable=io.StringIO):
-            result = codex_limit_watch.send_current_usage()
-
-        self.assertEqual(result, 0)
-        self.assertEqual(publish.call_args.kwargs["title"], "Codex weekly usage")
-        self.assertEqual(
-            publish.call_args.kwargs["message"],
-            "Current weekly Codex usage: 68% used.",
-        )
-
-    def test_one_shot_check_marks_completion_and_requests_stop(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="codex-limit-watch-test-") as root:
-            state_dir = Path(root)
-            state_path = state_dir / "state.json"
-            codex_limit_watch.save_state(
-                state_path,
-                {
-                    "version": 1,
-                    "weeklyWindows": {
-                        "codex": {
-                            "limit_id": "codex",
-                            "used_percent": 68,
-                            "resets_at": 1_800_000_000,
-                            "window_duration_mins": 10_080,
-                        }
-                    },
-                },
-            )
-            with mock.patch.dict(
-                os.environ,
-                {"CODEX_LIMIT_WATCH_STATE_DIR": str(state_dir)},
-            ), mock.patch.object(
-                codex_limit_watch,
-                "read_account_rate_limits",
-                return_value=self._payload(0, 1_800_604_800),
-            ), mock.patch.object(
-                codex_limit_watch, "notify"
-            ) as notify, mock.patch.object(
-                codex_limit_watch, "request_launch_agent_stop"
-            ) as stop, mock.patch("sys.stdout", new_callable=io.StringIO):
-                result = codex_limit_watch.check_once(stop_after_reset=True)
-
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            self.assertEqual(result, 0)
-            notify.assert_called_once()
-            stop.assert_called_once()
-            self.assertEqual(
-                state["completionReason"],
-                "main_weekly_usage_drop_delivered",
-            )
-            self.assertIn("watchCompletedAt", state)
-
-    def test_completed_one_shot_retries_stop_without_polling(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="codex-limit-watch-test-") as root:
-            state_dir = Path(root)
-            state_path = state_dir / "state.json"
-            codex_limit_watch.save_state(
-                state_path,
-                {
-                    "version": 1,
-                    "watchCompletedAt": "2026-08-13T03:00:00+00:00",
-                    "weeklyWindows": {},
-                },
-            )
-            with mock.patch.dict(
-                os.environ,
-                {"CODEX_LIMIT_WATCH_STATE_DIR": str(state_dir)},
-            ), mock.patch.object(
-                codex_limit_watch, "read_account_rate_limits"
-            ) as read, mock.patch.object(
-                codex_limit_watch, "request_launch_agent_stop"
-            ) as stop, mock.patch("sys.stdout", new_callable=io.StringIO):
-                result = codex_limit_watch.check_once(stop_after_reset=True)
-
-            self.assertEqual(result, 0)
-            read.assert_not_called()
-            stop.assert_called_once()
-
-    def test_rearm_clears_completion_and_saves_fresh_baseline(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="codex-limit-watch-test-") as root:
-            state_dir = Path(root)
-            state_path = state_dir / "state.json"
-            codex_limit_watch.save_state(
-                state_path,
-                {
-                    "version": 1,
-                    "watchCompletedAt": "2026-08-13T03:00:00+00:00",
-                    "completionReason": "main_weekly_usage_drop_delivered",
-                    "weeklyWindows": {},
-                },
-            )
-            with mock.patch.dict(
-                os.environ,
-                {"CODEX_LIMIT_WATCH_STATE_DIR": str(state_dir)},
-            ), mock.patch.object(
-                codex_limit_watch,
-                "read_account_rate_limits",
-                return_value=self._payload(12),
-            ), mock.patch("sys.stdout", new_callable=io.StringIO):
-                result = codex_limit_watch.rearm()
-
-            state = json.loads(state_path.read_text(encoding="utf-8"))
-            self.assertEqual(result, 0)
-            self.assertNotIn("watchCompletedAt", state)
-            self.assertNotIn("completionReason", state)
-            self.assertEqual(state["weeklyWindows"]["codex"]["used_percent"], 12)
+    def test_launch_agent_runs_at_login_every_minute_without_self_stop(self):
+        job = plistlib.loads((PACKAGE / 'Library/LaunchAgents/com.kvams.codex-limit-watch.plist').read_bytes())
+        self.assertTrue(job['RunAtLoad'])
+        self.assertEqual(job['StartInterval'], 60)
+        self.assertNotIn('--stop-after-reset', job['ProgramArguments'])
+        with tempfile.TemporaryDirectory(prefix='home with spaces ') as root:
+            command = Path(root) / '.local/bin/codex-limit-watch'
+            command.parent.mkdir(parents=True)
+            command.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            command.chmod(0o700)
+            result = subprocess.run(job['ProgramArguments'], env={'HOME': root, **job['EnvironmentVariables']}, capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), 'check')
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     unittest.main()

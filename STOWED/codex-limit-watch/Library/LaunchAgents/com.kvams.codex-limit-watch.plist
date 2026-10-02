@@ -12,7 +12,6 @@
         <string>exec "$HOME/.local/bin/codex-limit-watch" "$@"</string>
         <string>codex-limit-watch</string>
         <string>check</string>
-        <string>--stop-after-reset</string>
     </array>
     <key>EnvironmentVariables</key>
     <dict>

@@ -218,9 +218,10 @@ the shared Stow sources.
 
 ## Optional projects and services
 
-- [Codex limit watcher](codex-limit-watch.md): Stow links the tracked LaunchAgent,
-  which finds the watcher under `$HOME` on any machine. Setup and Stow leave
-  service activation to the operator.
+- [Codex and Claude limit watcher](codex-limit-watch.md): run
+  `python3 _scripts/install-codex-limit-watch.py` to copy a durable runtime and
+  enable its user LaunchAgent at login. The ordinary Stow pass leaves this
+  separately installed service alone; activation remains a per-host action.
 - [Blender MCP validation](validation.md#blender-mcp): initialize the submodule
   from the private `sethkvam/blender_mcp` development copy and restore its
   environment separately. GitHub access is required. The Brewfile's `blender-mcp-server`

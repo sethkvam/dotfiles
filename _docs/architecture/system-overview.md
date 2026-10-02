@@ -20,8 +20,8 @@ flowchart TD
         %% source[aiCreditsPackage]: STOWED/ai-credits/**, STOWED/tmux/.tmux.conf
         aiCreditsPackage["AI credit tracker package"]
 
-        %% source[codexLimitWatchPackage]: STOWED/codex-limit-watch/**, _scripts/test-codex-limit-watch.py, _docs/codex-limit-watch.md
-        codexLimitWatchPackage["Codex weekly-limit watcher"]
+        %% source[codexLimitWatchPackage]: STOWED/codex-limit-watch/**, _scripts/install-codex-limit-watch.py, _scripts/test-codex-limit-watch.py, _docs/codex-limit-watch.md
+        codexLimitWatchPackage["Codex and Claude limit watcher"]
 
         %% source[xBookmarksPackage]: STOWED/x-bookmarks/**, _scripts/test-x-bookmarks.py
         xBookmarksPackage["X bookmark importer package"]
@@ -172,6 +172,10 @@ flowchart TD
         skillCatalogRoots["Selected local skill roots and visibility settings"]
         nativeUsageMetadata["Codex and OpenCode local metadata"]
         codexAccountMeter["Authenticated Codex account meter"]
+        %% source[STOWED_codex_limit_watch_claude]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py
+        STOWED_codex_limit_watch_claude["Claude usage endpoint and login Keychain"]
+        %% source[STOWED_codex_limit_watch_news]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py
+        STOWED_codex_limit_watch_news["Official OpenAI changelog RSS"]
         ntfyPushService["ntfy.sh and iPhone subscription"]
         xBookmarkAccess["X OAuth app, credits, and bookmarks"]
         messagesHistory["Selected local Messages history"]
@@ -204,7 +208,9 @@ flowchart TD
         %% source[_docs_hetzner_vps_agent_coding_plan_md_browser]: _docs/hetzner-vps-agent-coding-plan.md, _docs/hetzner-vps-hardening-checklist.md
         _docs_hetzner_vps_agent_coding_plan_md_browser["Codex and headless Chromium via Playwright CLI - live proof pending"]
         aiCreditsRuntime["Python and SQLite credit estimator"]
-        codexLimitWatchRuntime["Codex app server and Python watcher"]
+        codexLimitWatchRuntime["Installed Python watcher and user launchd job"]
+        %% source[_scripts_install_codex_limit_watch_py]: _scripts/install-codex-limit-watch.py
+        _scripts_install_codex_limit_watch_py["Manual watcher install and reload"]
         xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
         imessageTodoRuntime["Python, SQLite, fzf, and selected issue client"]
         %% source[todoShortlistRuntime]: STOWED/agents/.local/share/imessage-todo/shortlist.py
@@ -215,11 +221,10 @@ flowchart TD
 
     stowRunner -->|selects packages| stowedPackages
     stowRunner -->|selects package| aiCreditsPackage
-    stowRunner -->|selects package| codexLimitWatchPackage
     stowRunner -->|selects package| xBookmarksPackage
     stowedPackages -->|input| gnuStow
     aiCreditsPackage -->|input| gnuStow
-    codexLimitWatchPackage -->|input| gnuStow
+    codexLimitWatchPackage -->|versioned inputs| _scripts_install_codex_limit_watch_py
     xBookmarksPackage -->|input| gnuStow
     todoShortlistSource -->|input| gnuStow
     imessageTodoImporter -->|input| gnuStow
@@ -264,7 +269,7 @@ flowchart TD
         remoteVps["Remote Ubuntu VPS"]
         usageLedger["Metadata-only usage ledger"]
         creditStatus["tmux and optional SwiftBar status"]
-        codexResetAlert["One-minute Mac and iPhone reset alerts"]
+        codexResetAlert["Mac and iPhone limit notifications"]
         todoInbox["Private GitHub todo issues"]
         %% source[linearTodoInbox]: STOWED/agents/.local/share/imessage-todo/ingest.py, _docs/imessage-todo-ingestion.md
         linearTodoInbox["Personal Linear todo issues"]
@@ -296,10 +301,11 @@ flowchart TD
     aiCreditsRuntime -->|writes locally| usageLedger
     aiCreditsRuntime -->|renders estimate| creditStatus
     codexAccountMeter -->|read only| codexLimitWatchRuntime
-    homeLinks -->|watcher command| codexLimitWatchRuntime
-    shellConfig -->|tracked LaunchAgent, manual activation| codexLimitWatchRuntime
+    STOWED_codex_limit_watch_claude -->|read only| codexLimitWatchRuntime
+    STOWED_codex_limit_watch_news -->|hourly public read| codexLimitWatchRuntime
+    _scripts_install_codex_limit_watch_py -->|durable copy and login startup| codexLimitWatchRuntime
     codexLimitWatchRuntime -->|local notification| codexResetAlert
-    codexLimitWatchRuntime -->|publishes reset only| ntfyPushService
+    codexLimitWatchRuntime -->|reset, timing, news and health| ntfyPushService
     ntfyPushService -->|pushes| codexResetAlert
     homeLinks -->|command| xBookmarksRuntime
     xBookmarkAccess -->|read-only OAuth and paid reads| xBookmarksRuntime
@@ -357,7 +363,7 @@ this repository's provisioning graph. See [the migration handoff](../later.md).
 | Codex worktrees     | `.codex/environments/environment.toml`, `_scripts/check.py`, `_scripts/test-*.py`, `_scripts/test-bash-guard.sh` | New managed worktrees check prerequisites. Validate checks tracked AI-credit sources, submodule metadata, shell syntax/lint, guard fixtures, and all Dotfiles Python suites; skipped tests fail the aggregate check. Blender and host acceptance remain separate. |
 | Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
-| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py` | Stow exposes a one-shot account-meter probe and links the tracked LaunchAgent, which resolves the probe under `$HOME` and runs it every minute when manually activated. macOS activation and the optional private ntfy topic remain explicit per-host actions. |
+| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute and official RSS hourly. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | iMessage todo review | `STOWED/agents/.local/bin/imessage-todo`, `STOWED/agents/.local/share/imessage-todo/**`, `_scripts/test-imessage-todo-ingest.py` | Stow exposes a manual local reviewer. It reads only selected Messages conversations, may fetch a recognized public X Post preview from X oEmbed, and creates issues in either the configured private GitHub repository or one Linear team only after explicit confirmation; live Messages and destination access remain operator checks. |
 | SQLite approved inbox | `STOWED/agents/.local/share/imessage-todo/{inbox,inbox_cli,app,promotion,migration}.py`, `schema.sql`, `requirements.lock`, `_scripts/test-imessage-todo-*.py` | Owns approved content and local receipts; exact-draft publication is separate. Manual setup generates login startup; Tailscale configuration, personal migration, and live devices remain operator checks. |

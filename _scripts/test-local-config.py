@@ -14,8 +14,6 @@ TRACKED = {
     '.codex/hooks.json': 'STOWED/agents/.codex/hooks.json',
     '.codex/hooks.json.bak': 'STOWED/agents/.codex/hooks.json.bak',
     '.codex/deep.config.toml': 'STOWED/agents/.codex/deep.config.toml',
-    'Library/LaunchAgents/com.kvams.codex-limit-watch.plist':
-        'STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist',
 }
 CONFIG = '.codex/config.toml'
 CLAUDE = '.claude/settings.json'
