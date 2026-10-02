@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Poll Codex's local account meter and notify when weekly usage resets.
+"""Watch Codex and Claude account meters and deliver durable reset notifications.
 
 The CLI is the module's external interface. Extension seams, data contracts,
 privacy invariants, and validation requirements are documented in
@@ -11,7 +11,11 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import fcntl
+import hashlib
+from html.parser import HTMLParser
+import math
 import json
 import os
 from pathlib import Path
@@ -22,30 +26,48 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any
+import uuid
+from xml.etree import ElementTree as ET
 from urllib import error as url_error
 from urllib import parse as url_parse
 from urllib import request as url_request
 
 
 WEEKLY_WINDOW_MINUTES = 7 * 24 * 60
-STATE_VERSION = 1
+STATE_VERSION = 3
 APP_SERVER_TIMEOUT_SECONDS = 20.0
 MAIN_LIMIT_ID = "codex"
 NTFY_TOPIC_PATTERN = re.compile(r"[-_A-Za-z0-9]{1,64}\Z")
 LAUNCH_AGENT_LABEL = "com.kvams.codex-limit-watch"
-COMPLETION_REASON = "main_weekly_usage_drop_delivered"
+CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
+CHANGELOG_URL = "https://learn.chatgpt.com/docs/changelog/rss.xml"
+WINDOW_LABELS = {
+    "codex.weekly": "Codex weekly",
+    "codex.five_hour": "Codex five-hour",
+    "claude.weekly": "Claude weekly",
+    "claude.five_hour": "Claude five-hour",
+}
+EXPIRY_REMINDERS = (
+    (5 * 86400, "5 days"), (3 * 86400, "3 days"), (2 * 86400, "2 days"),
+    (86400, "1 day"), (8 * 3600, "8 hours"), (3600, "1 hour"), (20 * 60, "20 minutes"),
+)
 
 
 class WatchError(RuntimeError):
     """A failure that should be visible without discarding the last baseline."""
 
+    def __init__(self, message: str, retry_after: float | None = None):
+        super().__init__(message)
+        self.retry_after = retry_after
+
 
 @dataclass(frozen=True)
-class WeeklyWindow:
+class LimitWindow:
     limit_id: str
-    used_percent: int
+    used_percent: float
     resets_at: int | None
     window_duration_mins: int
 
@@ -53,8 +75,8 @@ class WeeklyWindow:
 @dataclass(frozen=True)
 class ResetTransition:
     limit_id: str
-    previous_used_percent: int
-    current_used_percent: int
+    previous_used_percent: float
+    current_used_percent: float
     previous_resets_at: int | None
     current_resets_at: int | None
 
@@ -65,6 +87,21 @@ class NtfyConfig:
     topic: str
     access_token: str | None = None
     enabled: bool = False
+
+
+@dataclass(frozen=True)
+class ResetGrant:
+    key: str  # One-way fingerprint of provider, opaque grant ID and expiry.
+    expires_at: int | None
+    remaining: int
+
+
+@dataclass(frozen=True)
+class ResetBank:
+    grants: tuple[ResetGrant, ...]
+    available_count: int | None
+    complete: bool
+    reason: str | None = None
 
 
 def utc_now() -> str:
@@ -94,18 +131,30 @@ def prepare_state_directory() -> Path:
 
 def load_state(path: Path) -> dict[str, Any]:
     if not path.exists():
-        return {"version": STATE_VERSION, "weeklyWindows": {}}
+        return {"version": STATE_VERSION, "windows": {}, "pending": [], "sources": {}, "resetBanks": {}}
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
-        raise WatchError(f"cannot read state: {error}") from error
+        raise WatchError("cannot read watcher state") from error
+    if not isinstance(state, dict):
+        raise WatchError("watcher state must be an object")
+    if state.get("version") == 1:
+        # The old one-shot completion is deliberately not carried into the new service.
+        old = state.get("weeklyWindows", {}).get("codex")
+        windows = {}
+        if isinstance(old, dict) and not state.get("watchCompletedAt"):
+            windows["codex.weekly"] = {**old, "limit_id": "codex.weekly"}
+        state = {"version": STATE_VERSION, "windows": windows, "pending": [],
+                 "sources": {}, "migratedFromVersion": 1}
+    if state.get("version") == 2:
+        state["version"] = STATE_VERSION
+        state["migratedFromVersion"] = 2
     if state.get("version") != STATE_VERSION:
-        version = state.get("version")
-        raise WatchError(
-            f"unsupported state version {version!r}; expected {STATE_VERSION}"
-        )
-    if not isinstance(state.get("weeklyWindows"), dict):
-        raise WatchError("state weeklyWindows value is invalid")
+        raise WatchError("unsupported watcher state version")
+    if not isinstance(state.get("windows"), dict) or not isinstance(state.get("pending"), list):
+        raise WatchError("invalid watcher state")
+    state.setdefault("sources", {})
+    state.setdefault("resetBanks", {})
     return state
 
 
@@ -129,6 +178,8 @@ def save_state(path: Path, state: dict[str, Any]) -> None:
 
 def append_log(directory: Path, message: str) -> None:
     log_path = directory / "watch.log"
+    if log_path.exists() and log_path.stat().st_size > 1_000_000:
+        os.replace(log_path, directory / "watch.log.1")
     descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
         handle.write(f"{utc_now()} {message}\n")
@@ -258,7 +309,6 @@ def read_account_rate_limits() -> dict[str, Any]:
         bufsize=0,
     )
     stdout_buffer = b""
-    stderr_buffer = b""
     initialized = False
     deadline = time.monotonic() + APP_SERVER_TIMEOUT_SECONDS
 
@@ -288,7 +338,6 @@ def read_account_rate_limits() -> dict[str, Any]:
             for stream in readable:
                 chunk = os.read(stream.fileno(), 8192)
                 if stream is process.stderr:
-                    stderr_buffer = (stderr_buffer + chunk)[-8192:]
                     continue
                 if not chunk:
                     continue
@@ -303,9 +352,8 @@ def read_account_rate_limits() -> dict[str, Any]:
                         continue
                     if message.get("id") == 1 and not initialized:
                         if "error" in message:
-                            detail = message["error"]
                             raise WatchError(
-                                f"Codex app-server initialize failed: {detail}"
+                                "Codex app-server initialize failed"
                             )
                         initialized = True
                         _send_request(
@@ -318,8 +366,7 @@ def read_account_rate_limits() -> dict[str, Any]:
                         )
                     elif message.get("id") == 2:
                         if "error" in message:
-                            detail = message["error"]
-                            raise WatchError(f"Codex rate-limit read failed: {detail}")
+                            raise WatchError("Codex rate-limit read failed; check Codex sign-in")
                         result = message.get("result")
                         if not isinstance(result, dict):
                             raise WatchError("Codex rate-limit response is invalid")
@@ -328,9 +375,7 @@ def read_account_rate_limits() -> dict[str, Any]:
             if process.poll() is not None and not stdout_buffer:
                 break
 
-        detail = stderr_buffer.decode(errors="replace").strip()
-        suffix = f": {detail}" if detail else ""
-        raise WatchError(f"timed out reading the Codex account meter{suffix}")
+        raise WatchError("could not read the Codex account meter; check Codex sign-in")
     finally:
         if process.stdin:
             process.stdin.close()
@@ -343,107 +388,304 @@ def read_account_rate_limits() -> dict[str, Any]:
                 process.wait(timeout=2)
 
 
-def weekly_windows(payload: dict[str, Any]) -> dict[str, WeeklyWindow]:
-    buckets = payload.get("rateLimitsByLimitId")
-    if not isinstance(buckets, dict):
-        fallback = payload.get("rateLimits")
-        buckets = {MAIN_LIMIT_ID: fallback} if isinstance(fallback, dict) else {}
+def parse_window(limit_id: str, used: Any, reset: Any, minutes: int) -> LimitWindow:
+    if isinstance(used, bool) or not isinstance(used, (int, float)) or not math.isfinite(used) or not 0 <= used <= 100:
+        raise WatchError(f"invalid usage percentage for {limit_id}")
+    if reset is not None:
+        if isinstance(reset, str):
+            try:
+                parsed = datetime.fromisoformat(reset.replace("Z", "+00:00"))
+                if parsed.tzinfo is None:
+                    raise ValueError("timezone missing")
+                reset = int(parsed.timestamp())
+            except ValueError as error:
+                raise WatchError(f"invalid reset time for {limit_id}") from error
+        if isinstance(reset, bool) or not isinstance(reset, int) or not 0 < reset < 253402300800:
+            raise WatchError(f"invalid reset time for {limit_id}")
+    return LimitWindow(limit_id, float(used), reset, minutes)
 
-    result: dict[str, WeeklyWindow] = {}
-    for bucket_key, bucket in buckets.items():
-        if not isinstance(bucket, dict):
+
+def codex_windows(payload: dict[str, Any]) -> dict[str, LimitWindow]:
+    buckets = payload.get("rateLimitsByLimitId")
+    bucket = buckets.get("codex") if isinstance(buckets, dict) else payload.get("rateLimits")
+    if not isinstance(bucket, dict) or bucket.get("limitId") not in (None, "codex"):
+        raise WatchError("the main Codex account meter is unavailable")
+    result = {}
+    for slot in ("primary", "secondary"):
+        window = bucket.get(slot)
+        if not isinstance(window, dict):
             continue
-        primary = bucket.get("primary")
-        if not isinstance(primary, dict):
+        minutes = window.get("windowDurationMins")
+        if isinstance(minutes, bool) or not isinstance(minutes, int):
             continue
-        if primary.get("windowDurationMins") != WEEKLY_WINDOW_MINUTES:
-            continue
-        used_percent = primary.get("usedPercent")
-        if not isinstance(used_percent, int) or isinstance(used_percent, bool):
-            continue
-        resets_at = primary.get("resetsAt")
-        if resets_at is not None and (
-            not isinstance(resets_at, int) or isinstance(resets_at, bool)
-        ):
-            continue
-        limit_id = bucket.get("limitId") or bucket_key
-        if not isinstance(limit_id, str):
-            continue
-        result[limit_id] = WeeklyWindow(
-            limit_id=limit_id,
-            used_percent=used_percent,
-            resets_at=resets_at,
-            window_duration_mins=WEEKLY_WINDOW_MINUTES,
-        )
+        suffix = {10080: "weekly", 300: "five_hour"}.get(minutes)
+        if suffix:
+            key = f"codex.{suffix}"
+            result[key] = parse_window(key, window.get("usedPercent"), window.get("resetsAt"), minutes)
+    if "codex.weekly" not in result:
+        raise WatchError("the weekly Codex account meter is unavailable")
     return result
 
 
-def deserialize_windows(raw: Any) -> dict[str, WeeklyWindow]:
-    if not isinstance(raw, dict):
-        return {}
-    result: dict[str, WeeklyWindow] = {}
-    for limit_id, item in raw.items():
-        if not isinstance(limit_id, str) or not isinstance(item, dict):
+class NoRedirect(url_request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Never forward an account credential or topic to another destination.
+        raise WatchError("unexpected HTTP redirect")
+
+
+def fetch_bytes(request: Any, maximum: int = 2_000_000) -> bytes:
+    try:
+        with url_request.build_opener(NoRedirect).open(request, timeout=15) as response:
+            data = response.read(maximum + 1)
+    except url_error.HTTPError as error:
+        delay = None
+        if error.code in (429, 503):
+            retry = error.headers.get("Retry-After", "") if error.headers else ""
+            try:
+                delay = float(retry) if retry.isdigit() else parsedate_to_datetime(retry).timestamp() - time.time()
+            except (ValueError, TypeError, OverflowError):
+                delay = 300
+            delay = max(60, delay)
+        error.close()
+        raise WatchError(f"HTTP {error.code}", retry_after=delay) from None
+    except (url_error.URLError, TimeoutError, OSError):
+        raise WatchError("server unavailable") from None
+    if len(data) > maximum:
+        raise WatchError("response is too large")
+    return data
+
+
+def claude_credential() -> dict[str, Any]:
+    result = subprocess.run(
+        ["/usr/bin/security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
+        capture_output=True, text=True, timeout=10, check=False,
+    )
+    if result.returncode:
+        raise WatchError("Claude Keychain sign-in unavailable; open Claude Code and sign in")
+    try:
+        credential = json.loads(result.stdout)["claudeAiOauth"]
+        token = credential["accessToken"]
+        if not isinstance(token, str) or not token:
+            raise ValueError()
+    except (ValueError, KeyError, TypeError):
+        raise WatchError("Claude Keychain sign-in invalid; open Claude Code and sign in") from None
+    return credential
+
+
+def renew_claude_sign_in() -> None:
+    # Let the credential owner refresh with its native locking/CAS, never copy or
+    # rotate its refresh token ourselves. Initialize only: no user/model message.
+    claude = shutil.which("claude") or str(Path.home() / ".local/bin/claude")
+    request = {"type": "control_request", "request_id": "limit-watch-auth",
+               "request": {"subtype": "initialize"}}
+    with tempfile.TemporaryDirectory(prefix="codex-limit-auth-") as directory:
+        result = subprocess.run(
+            [claude, "--safe-mode", "-p", "--input-format", "stream-json",
+             "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+             "--permission-mode", "plan", "--tools", ""],
+            input=json.dumps(request) + "\n", capture_output=True, text=True,
+            cwd=directory, timeout=15, check=False,
+        )
+    if result.returncode:
+        raise WatchError("Claude sign-in renewal failed; open Claude Code to renew it")
+
+
+def read_claude_usage() -> dict[str, Any]:
+    credential = claude_credential()
+    expiry = credential.get("expiresAt")
+    if isinstance(expiry, (int, float)) and expiry <= (time.time() + 60) * 1000:
+        renew_claude_sign_in()
+        credential = claude_credential()
+    token = credential["accessToken"]
+    request = url_request.Request(CLAUDE_USAGE_URL + "?cedar_ember=1&skip_spend=1", headers={
+        "Authorization": f"Bearer {token}", "anthropic-beta": "oauth-2025-04-20",
+        "User-Agent": "codex-limit-watch/3.0",
+    })
+    try:
+        payload = json.loads(fetch_bytes(request))
+    except WatchError as error:
+        if str(error) in ("HTTP 401", "HTTP 403"):
+            raise WatchError("Claude sign-in expired or unavailable; open Claude Code to renew it") from None
+        raise
+    if not isinstance(payload, dict):
+        raise WatchError("invalid Claude usage response")
+    return payload
+
+
+def claude_windows(payload: dict[str, Any]) -> dict[str, LimitWindow]:
+    result = {}
+    for field, suffix, minutes in (("five_hour", "five_hour", 300), ("seven_day", "weekly", 10080)):
+        window = payload.get(field)
+        if not isinstance(window, dict):
+            raise WatchError(f"Claude {field} meter unavailable")
+        key = f"claude.{suffix}"
+        result[key] = parse_window(key, window.get("utilization"), window.get("resets_at"), minutes)
+    return result
+
+
+def reset_grant(provider: str, identity: Any, expiry: Any, remaining: Any) -> ResetGrant:
+    if not isinstance(identity, str) or not identity or not isinstance(remaining, int) or isinstance(remaining, bool) or remaining < 0:
+        raise WatchError("invalid banked reset metadata")
+    expires_at = parse_window("banked reset", 0, expiry, 0).resets_at
+    key = hashlib.sha256(f"{provider}:{identity}:{expires_at}".encode()).hexdigest()
+    return ResetGrant(key, expires_at, remaining)
+
+
+def codex_reset_bank(payload: dict[str, Any], now: float) -> ResetBank:
+    bank = payload.get("rateLimitResetCredits")
+    if not isinstance(bank, dict):
+        return ResetBank((), None, False, "Banked-reset details were not supplied by Codex.")
+    count = bank.get("availableCount")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 0:
+        return ResetBank((), None, False, "Codex banked-reset count is unavailable.")
+    if count == 0:
+        return ResetBank((), 0, True)
+    rows = bank.get("credits")
+    if not isinstance(rows, list):
+        return ResetBank((), count, False, "Codex supplied a count without expiration details.")
+    grants = {}
+    invalid = False
+    for row in rows:
+        if not isinstance(row, dict):
+            invalid = True
+            continue
+        if row.get("status") != "available":
             continue
         try:
-            result[limit_id] = WeeklyWindow(
-                limit_id=limit_id,
-                used_percent=int(item["used_percent"]),
-                resets_at=(
-                    int(item["resets_at"])
-                    if item.get("resets_at") is not None
-                    else None
-                ),
-                window_duration_mins=int(item["window_duration_mins"]),
-            )
-        except (KeyError, TypeError, ValueError):
+            grant = reset_grant("codex", row.get("id"), row.get("expiresAt"), 1)
+        except WatchError:
+            invalid = True
             continue
+        if grant.expires_at is None or grant.expires_at > now:
+            grants[grant.key] = grant
+    complete = not invalid and len(grants) == count
+    return ResetBank(tuple(grants.values()), count, complete,
+                     None if complete else "Codex returned only partial banked-reset details.")
+
+
+def claude_reset_bank(payload: dict[str, Any], now: float) -> ResetBank:
+    bank = payload.get("cedar_ember")
+    if not isinstance(bank, dict):
+        return ResetBank((), None, False, "Claude did not expose banked-reset details to this client.")
+    if bank.get("eligible") is not True:
+        # Surface eligibility is not account eligibility. Do not report zero grants.
+        return ResetBank((), None, False, "Claude did not expose eligible reset grants to this client.")
+    rows = bank.get("grants")
+    if not isinstance(rows, list):
+        return ResetBank((), None, False, "Claude reset-grant details are unavailable.")
+    grants = {}
+    invalid = False
+    for row in rows:
+        if not isinstance(row, dict):
+            invalid = True
+            continue
+        try:
+            grant = reset_grant("claude", row.get("id"), row.get("ends_at"), row.get("resets_left"))
+            start = parse_window("banked reset", 0, row.get("starts_at"), 0).resets_at
+            if not isinstance(row.get("paused"), bool):
+                raise WatchError("invalid reset grant availability")
+        except WatchError:
+            invalid = True
+            continue
+        if (grant.remaining > 0 and not row["paused"] and (start is None or start <= now)
+                and (grant.expires_at is None or grant.expires_at > now)):
+            grants[grant.key] = grant
+    return ResetBank(tuple(grants.values()), None if invalid else sum(g.remaining for g in grants.values()),
+                     not invalid, "Some Claude reset-grant details are invalid." if invalid else None)
+
+
+def expiry_message(provider: str, grant: ResetGrant, threshold: int, now: float) -> str:
+    label = dict(EXPIRY_REMINDERS)[threshold]
+    minutes = max(1, math.ceil((grant.expires_at - now) / 60))
+    days, hours = divmod(minutes // 60, 24)
+    parts = ([f"{days}d"] if days else []) + ([f"{hours}h"] if hours else [])
+    if minutes % 60 or not parts:
+        parts.append(f"{minutes % 60}m")
+    return (f"{provider.title()}: {grant.remaining} unused banked reset(s) expire in {' '.join(parts)} "
+            f"({reset_time(grant.expires_at)}). {label} reminder. "
+            "Use them in the provider app before they expire if needed; no reset is used automatically.")
+
+
+def check_reset_bank(state: dict[str, Any], provider: str, bank: ResetBank, now: float) -> dict[str, ResetGrant]:
+    saved = state.setdefault("resetBanks", {}).setdefault(provider, {})
+    history = saved.setdefault("reminders", {})
+    history = {key: value for key, value in history.items() if value["expiresAt"] > now}
+    grants = {grant.key: grant for grant in bank.grants}
+    # Cancel used/expired/withdrawn grants only when the inventory is authoritative.
+    # Partial or unavailable reads keep queued reminders suspended until reconfirmed.
+    for event in list(state["pending"]):
+        metadata = event.get("bankedReset")
+        if not metadata or metadata["provider"] != provider:
+            continue
+        if metadata["expiresAt"] <= now or (bank.complete and metadata["key"] not in grants):
+            state["pending"].remove(event)
+    for grant in grants.values():
+        if grant.expires_at is None or grant.expires_at <= now:
+            continue
+        receipt = history.setdefault(grant.key, {"expiresAt": grant.expires_at, "thresholds": []})
+        due = [seconds for seconds, _ in EXPIRY_REMINDERS if grant.expires_at - now <= seconds]
+        new = [seconds for seconds in due if seconds not in receipt["thresholds"]]
+        if not new:
+            continue
+        # Coalesce missed thresholds and supersede an older undelivered reminder.
+        threshold = min(new)
+        state["pending"] = [event for event in state["pending"]
+                            if event.get("bankedReset", {}).get("key") != grant.key]
+        enqueue(state, f"{provider.title()} banked reset expires soon", expiry_message(provider, grant, threshold, now))
+        state["pending"][-1]["bankedReset"] = {
+            "provider": provider, "key": grant.key, "expiresAt": grant.expires_at, "threshold": threshold,
+        }
+        receipt["thresholds"] = sorted(set(receipt["thresholds"] + due), reverse=True)
+    saved.update({"checkedAt": utc_now(), "availableCount": bank.available_count,
+                  "complete": bank.complete, "reason": bank.reason,
+                  "grants": {key: asdict(grant) for key, grant in grants.items()}, "reminders": history})
+    return grants
+
+
+def deserialize_windows(raw: Any) -> dict[str, LimitWindow]:
+    result = {}
+    if not isinstance(raw, dict):
+        raise WatchError("invalid stored windows")
+    for key, item in raw.items():
+        if key not in WINDOW_LABELS or not isinstance(item, dict):
+            raise WatchError("invalid stored limit window")
+        result[key] = parse_window(key, item.get("used_percent"), item.get("resets_at"), item.get("window_duration_mins"))
     return result
 
 
-def detect_resets(
-    previous: dict[str, WeeklyWindow], current: dict[str, WeeklyWindow]
-) -> list[ResetTransition]:
-    transitions: list[ResetTransition] = []
-    for limit_id in (MAIN_LIMIT_ID,):
-        current_window = current.get(limit_id)
-        previous_window = previous.get(limit_id)
-        if current_window is None or previous_window is None:
+def detect_resets(previous: dict[str, LimitWindow], current: dict[str, LimitWindow], now: float | None = None) -> list[ResetTransition]:
+    now = time.time() if now is None else now
+    transitions = []
+    for key, window in current.items():
+        old = previous.get(key)
+        if old is None:
             continue
-        if current_window.used_percent >= previous_window.used_percent:
-            continue
-        transitions.append(
-            ResetTransition(
-                limit_id=limit_id,
-                previous_used_percent=previous_window.used_percent,
-                current_used_percent=current_window.used_percent,
-                previous_resets_at=previous_window.resets_at,
-                current_resets_at=current_window.resets_at,
-            )
-        )
+        became_full = old.used_percent > 0 and window.used_percent == 0
+        # A fresh live window past the old deadline catches usage resumed between polls.
+        rolled_over = (old.resets_at is not None and window.resets_at is not None
+                       and old.resets_at <= now and window.resets_at > old.resets_at + 60)
+        if became_full or rolled_over:
+            transitions.append(ResetTransition(key, old.used_percent, window.used_percent,
+                                               old.resets_at, window.resets_at))
     return transitions
 
 
+def reset_time(timestamp: int | None) -> str:
+    if timestamp is None:
+        return "not yet scheduled"
+    return datetime.fromtimestamp(timestamp, timezone.utc).astimezone().strftime("%a %b %d, %I:%M %p %Z")
+
+
 def notification_message(transition: ResetTransition, test: bool = False) -> str:
-    prefix = "Test successful. " if test else ""
-    return (
-        prefix
-        + "Weekly Codex usage reset detected: "
-        + f"{transition.previous_used_percent}% used to "
-        + f"{transition.current_used_percent}% used."
-    )
-
-
-def notify_ntfy(
-    config: NtfyConfig, transition: ResetTransition, test: bool = False
-) -> None:
-    publish_ntfy(
-        config,
-        title="Codex weekly limit reset",
-        message=notification_message(transition, test=test),
-        priority="high",
-        tags="tada,computer",
-    )
+    label = WINDOW_LABELS[transition.limit_id]
+    remaining = 100 - transition.current_used_percent
+    if transition.current_used_percent == 0:
+        message = f"{label} is back to 100% remaining."
+    else:
+        message = f"{label} window reset; {remaining:g}% remains after new usage."
+    if transition.current_resets_at:
+        message += f" Next reset: {reset_time(transition.current_resets_at)}."
+    return ("Test successful. " if test else "") + message
 
 
 def publish_ntfy(
@@ -468,321 +710,295 @@ def publish_ntfy(
         method="POST",
     )
     try:
-        with url_request.urlopen(request, timeout=10) as response:
+        with url_request.build_opener(NoRedirect).open(request, timeout=10) as response:
             if response.status < 200 or response.status >= 300:
                 raise WatchError(f"ntfy publish failed with HTTP {response.status}")
     except url_error.HTTPError as error:
         raise WatchError(f"ntfy publish failed with HTTP {error.code}") from error
-    except url_error.URLError as error:
+    except (url_error.URLError, TimeoutError) as error:
         raise WatchError(
             "ntfy publish failed because the server is unavailable"
         ) from error
+
+
+def notify_macos(title: str, message: str) -> None:
+    # argv keeps provider/feed text out of executable AppleScript.
+    script = ('on run argv\n display notification (item 2 of argv) with title '
+              '(item 1 of argv) sound name "Glass"\nend run')
+    result = subprocess.run(["/usr/bin/osascript", "-e", script, title, message],
+                            capture_output=True, text=True, timeout=10, check=False)
+    if result.returncode:
+        raise WatchError("macOS notification failed")
+
+
+def enqueue(state: dict[str, Any], title: str, message: str) -> None:
+    state["pending"].append({"id": str(uuid.uuid4()), "title": title, "message": message,
+                             "createdAt": utc_now(), "delivered": []})
+
+
+def deliver_pending(state: dict[str, Any], path: Path, fresh_grants: dict[str, ResetGrant] | None = None) -> list[str]:
+    errors = []
+    config = load_ntfy_config()
+    channels = (["ntfy"] if config and config.enabled else []) + ["macos"]
+    # A broken channel does not block the other or the other provider's next poll.
+    failed_channels = set()
+    for event in list(state["pending"]):
+        banked = event.get("bankedReset")
+        if banked:
+            if banked["expiresAt"] <= time.time():
+                state["pending"].remove(event)
+                save_state(path, state)
+                continue
+            grant = (fresh_grants or {}).get(banked["key"])
+            if grant is None:
+                continue
+            # Recompute quantity and time before retrying a delayed reminder.
+            event["message"] = expiry_message(banked["provider"], grant, banked["threshold"], time.time())
+        for channel in channels:
+            if channel in event["delivered"] or channel in failed_channels:
+                continue
+            try:
+                if channel == "ntfy":
+                    publish_ntfy(config, title=event["title"], message=event["message"], priority="high")
+                else:
+                    notify_macos(event["title"], event["message"])
+                event["delivered"].append(channel)
+                save_state(path, state)
+            except (OSError, subprocess.SubprocessError, WatchError):
+                errors.append(f"{channel} delivery failed; queued for retry")
+                failed_channels.add(channel)
+        if all(channel in event["delivered"] for channel in channels):
+            state["pending"].remove(event)
+            state["lastNotifiedAt"] = utc_now()
+            save_state(path, state)
+    return errors
+
+
+def format_windows(windows: dict[str, LimitWindow]) -> str:
+    return "; ".join(f"{WINDOW_LABELS[key]}: {100-window.used_percent:g}% remaining, reset {reset_time(window.resets_at)}"
+                     for key, window in sorted(windows.items())) or "no saved account meters"
+
+
+class FeedText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("p", "li", "br", "h2", "h3"):
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        self.parts.append(data)
+
+
+def reset_announcements(data: bytes) -> dict[str, dict[str, str]]:
+    if b"<!DOCTYPE" in data.upper() or b"<!ENTITY" in data.upper():
+        raise WatchError("unsupported feed XML declarations")
+    root = ET.fromstring(data)
+    if root.tag != "rss" or root.find("channel") is None:
+        raise WatchError("invalid official changelog feed")
+    entries = {}
+    for item in root.findall("./channel/item"):
+        title = item.findtext("title") or "Codex update"
+        link = item.findtext("link") or ""
+        parsed = url_parse.urlparse(link)
+        if parsed.scheme != "https" or parsed.hostname not in ("developers.openai.com", "learn.chatgpt.com"):
+            continue
+        parser = FeedText()
+        parser.feed(item.findtext("description") or "")
+        lines = [title] + "".join(parser.parts).splitlines()
+        # Match a usage-related reset in the same item/paragraph, not git/UI resets.
+        if not any(re.search(r"\breset(?:s|ting)?\b", line, re.I) and
+                   re.search(r"\b(?:usage|quota|rate.limit|weekly.limit|allowance)\b", line, re.I) for line in lines):
+            continue
+        identity = item.findtext("guid") or link
+        key = hashlib.sha256((identity + "\n" + "\n".join(lines)).encode()).hexdigest()
+        entries[key] = {"title": " ".join(title.split())[:180], "link": link}
+    return entries
+
+
+def check_announcements(state: dict[str, Any], now: float) -> bool:
+    feed = state.setdefault("announcements", {})
+    if now < feed.get("nextCheckAt", 0):
+        return False
+    # Limit requests even when the feed is down; the account meters keep working.
+    feed["nextCheckAt"] = now + 3600
+    entries = reset_announcements(fetch_bytes(CHANGELOG_URL))
+    if "seen" in feed:
+        for key, entry in entries.items():
+            if key not in feed["seen"]:
+                enqueue(state, "Official Codex reset news", f"{entry['title']}\n{entry['link']}\nOfficial changelog announcement; account reset is confirmed separately.")
+    feed["seen"] = list(dict.fromkeys(feed.get("seen", []) + list(entries)))[-500:]
+    feed["lastSuccessAt"] = utc_now()
+    return True
+
+
+def record_source_error(state: dict[str, Any], source: str, message: str, now: float) -> None:
+    status = state["sources"].setdefault(source, {})
+    status.setdefault("errorSince", now)
+    status["lastError"] = message
+    if now - status["errorSince"] >= 900 and not status.get("errorNotified"):
+        enqueue(state, f"{source.title()} limit monitoring needs attention",
+                f"Live checks have failed for at least 15 minutes. {message}. Other sources continue; saved alerts will retry.")
+        status["errorNotified"] = True
+
+
+def check_once() -> int:
+    directory = prepare_state_directory()
+    descriptor = os.open(directory / "watch.lock", os.O_WRONLY | os.O_CREAT, 0o600)
+    with os.fdopen(descriptor, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return 0
+        path = directory / "state.json"
+        state = load_state(path)
+        previous = deserialize_windows(state["windows"])
+        now = time.time()
+        fresh_grants = {}
+        for source, reader, normalizer in (("codex", read_account_rate_limits, codex_windows),
+                                            ("claude", read_claude_usage, claude_windows)):
+            if now < state["sources"].get(source, {}).get("nextCheckAt", 0):
+                continue
+            try:
+                payload = reader()
+                current = normalizer(payload)
+                transitions = detect_resets(previous, current, now)
+                reset_keys = {transition.limit_id for transition in transitions}
+                for transition in transitions:
+                    enqueue(state, f"{WINDOW_LABELS[transition.limit_id]} limit reset", notification_message(transition))
+                if source == "codex":
+                    for key, window in current.items():
+                        old = previous.get(key)
+                        if (key not in reset_keys and window.resets_at is not None and window.resets_at > now
+                                and (old is None or old.resets_at != window.resets_at)):
+                            enqueue(state, f"{WINDOW_LABELS[key]} reset timing",
+                                    f"Your account meter reports the next reset: {reset_time(window.resets_at)}. Current allowance: {100-window.used_percent:g}% remaining.")
+                    credit_details = payload.get("rateLimitResetCredits")
+                    credits = credit_details.get("availableCount") if isinstance(credit_details, dict) else None
+                    if isinstance(credits, int) and not isinstance(credits, bool) and credits >= 0:
+                        if credits > state.get("codexResetCredits", 0):
+                            enqueue(state, "Codex reset available", f"Your account reports {credits} banked reset(s) available. Review them in Codex; the watcher does not redeem them.")
+                        state["codexResetCredits"] = credits
+                bank = codex_reset_bank(payload, now) if source == "codex" else claude_reset_bank(payload, now)
+                fresh_grants.update(check_reset_bank(state, source, bank, now))
+                for key, window in current.items():
+                    state["windows"][key] = asdict(window)
+                state["sources"][source] = {"lastSuccessAt": utc_now(), "lastError": None}
+            except (OSError, ValueError, subprocess.SubprocessError, WatchError) as error:
+                # Reader errors are deliberately sanitized before they reach here.
+                message = str(error) if isinstance(error, WatchError) else f"{source} meter read failed"
+                record_source_error(state, source, message, now)
+                if isinstance(error, WatchError) and error.retry_after is not None:
+                    state["sources"][source]["nextCheckAt"] = time.time() + error.retry_after
+        try:
+            if check_announcements(state, now):
+                state["sources"]["announcements"] = {"lastSuccessAt": state["announcements"]["lastSuccessAt"], "lastError": None}
+        except (OSError, ValueError, ET.ParseError, WatchError):
+            record_source_error(state, "announcements", "official changelog unavailable", now)
+        for source, status in list(state["sources"].items()):
+            if status.get("lastError"):
+                record_source_error(state, source, status["lastError"], now)
+        state["lastCheckedAt"] = utc_now()
+        # Save events and baselines together before any delivery, including failed sends.
+        save_state(path, state)
+        try:
+            errors = deliver_pending(state, path, fresh_grants)
+        except (OSError, ValueError, WatchError):
+            errors = ["notification configuration unavailable; alerts remain queued"]
+        errors += [f"{key}: {value['lastError']}" for key, value in state["sources"].items() if value.get("lastError")]
+        state["lastError"] = "; ".join(errors) or None
+        save_state(path, state)
+        if errors:
+            append_log(directory, state["lastError"])
+            print(state["lastError"], file=sys.stderr)
+        print(format_windows(deserialize_windows(state["windows"])))
+        return int(bool(errors))
+
+
+def show_status(as_json: bool) -> int:
+    state = load_state(state_directory() / "state.json")
+    if as_json:
+        print(json.dumps(state, indent=2, sort_keys=True))
+    else:
+        print(format_windows(deserialize_windows(state["windows"])))
+        print(f"Last checked: {state.get('lastCheckedAt', 'never')}")
+        print(f"Pending notifications: {len(state['pending'])}")
+        for provider, bank in state.get("resetBanks", {}).items():
+            count = bank.get("availableCount")
+            print(f"{provider.title()} banked resets: {count if count is not None else 'unknown'}")
+            if bank.get("reason"):
+                print(f"  Expiry coverage: {bank['reason']}")
+            for grant in bank.get("grants", {}).values():
+                expiry = reset_time(grant['expires_at']) if grant['expires_at'] is not None else "not supplied"
+                print(f"  {grant['remaining']} unused; expiry: {expiry}")
+        config = load_ntfy_config()
+        print(f"iPhone ntfy: {'enabled' if config and config.enabled else 'disabled'}")
+        if state.get("lastError"):
+            print(f"Last error: {state['lastError']}")
+    return int(bool(state.get("lastError")))
 
 
 def send_current_usage() -> int:
     config = load_ntfy_config()
     if config is None or not config.enabled:
         raise WatchError("ntfy iPhone publishing is not enabled")
-    windows = weekly_windows(read_account_rate_limits())
-    current = windows.get(MAIN_LIMIT_ID)
-    if current is None:
-        raise WatchError("the main weekly Codex rate-limit bucket is unavailable")
-    message = f"Current weekly Codex usage: {current.used_percent}% used."
-    publish_ntfy(
-        config,
-        title="Codex weekly usage",
-        message=message,
-        tags="chart_with_upwards_trend,computer",
-    )
+    windows = codex_windows(read_account_rate_limits())
+    windows.update(claude_windows(read_claude_usage()))
+    message = format_windows(windows)
+    publish_ntfy(config, title="Codex and Claude usage", message=message)
     print(message)
     return 0
 
 
-def request_launch_agent_stop() -> None:
-    target = f"gui/{os.getuid()}/{LAUNCH_AGENT_LABEL}"
-    result = subprocess.run(
-        ["/bin/launchctl", "bootout", target],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or f"exit {result.returncode}"
-        raise WatchError(f"LaunchAgent auto-stop failed: {detail}")
-
-
-def notify_macos(transition: ResetTransition, test: bool = False) -> None:
-    message = notification_message(transition, test=test)
-    script = (
-        'display notification "' + message.replace('"', '\\"') + '" '
-        'with title "Codex weekly limit reset" sound name "Glass"'
-    )
-    result = subprocess.run(
-        ["/usr/bin/osascript", "-e", script],
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
-    if result.returncode != 0:
-        detail = result.stderr.strip() or f"exit {result.returncode}"
-        raise WatchError(f"macOS notification failed: {detail}")
-
-
-def notify(transitions: list[ResetTransition], test: bool = False) -> None:
-    main = next(
-        (
-            transition
-            for transition in transitions
-            if transition.limit_id == MAIN_LIMIT_ID
-        ),
-        transitions[0],
-    )
-    ntfy_config = load_ntfy_config()
-    if ntfy_config and ntfy_config.enabled:
-        notify_ntfy(ntfy_config, main, test=test)
-    notify_macos(main, test=test)
-
-
-def format_windows(windows: dict[str, WeeklyWindow]) -> str:
-    if not windows:
-        return "no weekly Codex rate-limit bucket found"
-    parts = []
-    for limit_id, window in sorted(windows.items()):
-        reset = (
-            datetime.fromtimestamp(window.resets_at, timezone.utc)
-            .astimezone()
-            .isoformat(timespec="minutes")
-            if window.resets_at is not None
-            else "unknown"
-        )
-        parts.append(
-            f"{limit_id}: {window.used_percent}% used, scheduled reset {reset}"
-        )
-    return "; ".join(parts)
-
-
-def check_once(stop_after_reset: bool = False) -> int:
-    directory = prepare_state_directory()
-    lock_path = directory / "watch.lock"
-    lock_descriptor = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
-    with os.fdopen(lock_descriptor, "w", encoding="utf-8") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return 0
-
-        state_path = directory / "state.json"
-        state = load_state(state_path)
-        previous = deserialize_windows(state.get("weeklyWindows"))
-
-        if stop_after_reset and state.get("watchCompletedAt"):
-            try:
-                state["lastCheckedAt"] = utc_now()
-                state["lastError"] = None
-                save_state(state_path, state)
-                request_launch_agent_stop()
-            except (OSError, subprocess.SubprocessError, WatchError) as error:
-                state["lastError"] = str(error)
-                save_state(state_path, state)
-                append_log(directory, f"auto-stop retry failed: {error}")
-                print(f"codex-limit-watch: ERROR: {error}", file=sys.stderr)
-                return 1
-            print("Watch already completed; LaunchAgent unloaded.")
-            return 0
-
-        try:
-            current = weekly_windows(read_account_rate_limits())
-            if MAIN_LIMIT_ID not in current:
-                raise WatchError(
-                    "the main weekly Codex rate-limit bucket is unavailable"
-                )
-            transitions = detect_resets(previous, current)
-            if transitions:
-                notify(transitions)
-            state.update(
-                {
-                    "version": STATE_VERSION,
-                    "lastCheckedAt": utc_now(),
-                    "lastError": None,
-                    "weeklyWindows": {
-                        limit_id: asdict(window) for limit_id, window in current.items()
-                    },
-                }
-            )
-            if transitions:
-                state["lastNotifiedAt"] = utc_now()
-                state["lastTransitions"] = [
-                    asdict(transition) for transition in transitions
-                ]
-                if stop_after_reset:
-                    state["watchCompletedAt"] = utc_now()
-                    state["completionReason"] = COMPLETION_REASON
-                append_log(directory, f"reset detected: {format_windows(current)}")
-            save_state(state_path, state)
-            if transitions and stop_after_reset:
-                append_log(directory, "one-shot watch complete; unloading LaunchAgent")
-                request_launch_agent_stop()
-        except (OSError, subprocess.SubprocessError, WatchError) as error:
-            state["lastCheckedAt"] = utc_now()
-            state["lastError"] = str(error)
-            save_state(state_path, state)
-            append_log(directory, f"check failed: {error}")
-            print(f"codex-limit-watch: ERROR: {error}", file=sys.stderr)
-            return 1
-
-        if transitions:
-            prefix = "Reset detected"
-        elif not previous:
-            prefix = "Baseline saved"
-        else:
-            prefix = "OK"
-        print(f"{prefix}: {format_windows(current)}")
-        return 0
-
-
-def rearm() -> int:
-    directory = prepare_state_directory()
-    lock_path = directory / "watch.lock"
-    lock_descriptor = os.open(lock_path, os.O_WRONLY | os.O_CREAT, 0o600)
-    with os.fdopen(lock_descriptor, "w", encoding="utf-8") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise WatchError("cannot rearm while another watcher check is running")
-
-        state_path = directory / "state.json"
-        state = load_state(state_path)
-        current = weekly_windows(read_account_rate_limits())
-        if MAIN_LIMIT_ID not in current:
-            raise WatchError("the main weekly Codex rate-limit bucket is unavailable")
-        for key in ("watchCompletedAt", "completionReason"):
-            state.pop(key, None)
-        state.update(
-            {
-                "version": STATE_VERSION,
-                "lastCheckedAt": utc_now(),
-                "lastError": None,
-                "rearmedAt": utc_now(),
-                "weeklyWindows": {
-                    limit_id: asdict(window) for limit_id, window in current.items()
-                },
-            }
-        )
-        save_state(state_path, state)
-    print(f"One-shot watch rearmed: {format_windows(current)}")
-    print("Bootstrap the LaunchAgent to resume one-minute polling.")
-    return 0
-
-
-def show_status(as_json: bool) -> int:
-    path = state_directory() / "state.json"
-    state = load_state(path)
-    if as_json:
-        print(json.dumps(state, indent=2, sort_keys=True))
-        return 0
-    windows = deserialize_windows(state.get("weeklyWindows"))
-    print(format_windows(windows))
-    print(f"Last checked: {state.get('lastCheckedAt', 'never')}")
-    if state.get("lastNotifiedAt"):
-        print(f"Last notified: {state['lastNotifiedAt']}")
-    if state.get("watchCompletedAt"):
-        print(f"One-shot watch completed: {state['watchCompletedAt']}")
-    if state.get("lastError"):
-        print(f"Last error: {state['lastError']}")
-        return 1
-    ntfy_config = load_ntfy_config()
-    if ntfy_config is None:
-        ntfy_status = "not configured"
-    elif ntfy_config.enabled:
-        ntfy_status = "enabled"
-    else:
-        ntfy_status = "pending privacy approval"
-    print(f"iPhone ntfy: {ntfy_status}")
-    return 0
-
-
 def test_notification() -> int:
-    notify(
-        [
-            ResetTransition(
-                limit_id=MAIN_LIMIT_ID,
-                previous_used_percent=46,
-                current_used_percent=0,
-                previous_resets_at=None,
-                current_resets_at=None,
-            )
-        ],
-        test=True,
-    )
-    ntfy_config = load_ntfy_config()
-    channels = "macOS and ntfy" if ntfy_config and ntfy_config.enabled else "macOS"
-    print(f"Test notification sent to {channels}.")
+    title = "Codex and Claude limit watcher"
+    message = "Test successful. Continuous Codex and Claude reset monitoring is configured."
+    config = load_ntfy_config()
+    if config and config.enabled:
+        publish_ntfy(config, title=title, message=message)
+    notify_macos(title, message)
+    print("Test notification sent to all enabled channels.")
     return 0
 
 
 def parser() -> argparse.ArgumentParser:
-    root = argparse.ArgumentParser(
-        description="Watch the authenticated Codex weekly account meter for a reset."
-    )
+    root = argparse.ArgumentParser(description="Continuously watch Codex and Claude allowance resets.")
     commands = root.add_subparsers(dest="command", required=True)
-    check = commands.add_parser(
-        "check", help="poll once, save the baseline, and notify on a drop"
-    )
-    check.add_argument(
-        "--stop-after-reset",
-        action="store_true",
-        help="unload the LaunchAgent after the first delivered reset alert",
-    )
-    status = commands.add_parser("status", help="show the last saved meter state")
-    status.add_argument(
-        "--json", action="store_true", help="emit the metadata-only state"
-    )
-    configure = commands.add_parser(
-        "configure-ntfy", help="create a private local ntfy topic configuration"
-    )
-    configure.add_argument(
-        "--base-url", default="https://ntfy.sh", help="HTTPS ntfy server URL"
-    )
-    configure.add_argument(
-        "--topic", help="topic name; omitted generates a 128-bit random topic"
-    )
-    configure.add_argument(
-        "--replace", action="store_true", help="replace an existing ntfy config"
-    )
-    commands.add_parser(
-        "enable-ntfy", help="enable ntfy publishing after privacy approval"
-    )
-    commands.add_parser(
-        "send-current", help="send the live weekly Codex usage to ntfy"
-    )
-    commands.add_parser(
-        "rearm", help="clear one-shot completion and save a fresh live baseline"
-    )
-    commands.add_parser(
-        "test-notification", help="test all configured notification channels"
-    )
+    commands.add_parser("check", help="read both account meters, queue reset alerts, and retry delivery")
+    status = commands.add_parser("status", help="show saved metadata without polling")
+    status.add_argument("--json", action="store_true")
+    configure = commands.add_parser("configure-ntfy", help="create a private ntfy configuration")
+    configure.add_argument("--base-url", default="https://ntfy.sh")
+    configure.add_argument("--topic")
+    configure.add_argument("--replace", action="store_true")
+    commands.add_parser("enable-ntfy", help="enable ntfy publishing")
+    commands.add_parser("send-current", help="send both live account meters to ntfy")
+    commands.add_parser("test-notification", help="test all enabled notification channels")
     return root
 
 
 def main(argv: list[str] | None = None) -> int:
     arguments = parser().parse_args(argv)
-    if arguments.command == "check":
-        return check_once(arguments.stop_after_reset)
-    if arguments.command == "status":
-        return show_status(arguments.json)
-    if arguments.command == "configure-ntfy":
-        return configure_ntfy(arguments.base_url, arguments.topic, arguments.replace)
-    if arguments.command == "enable-ntfy":
-        return enable_ntfy()
-    if arguments.command == "send-current":
-        return send_current_usage()
-    if arguments.command == "rearm":
-        return rearm()
-    if arguments.command == "test-notification":
-        return test_notification()
-    raise AssertionError(f"unhandled command: {arguments.command}")
+    try:
+        if arguments.command == "check":
+            return check_once()
+        if arguments.command == "status":
+            return show_status(arguments.json)
+        if arguments.command == "configure-ntfy":
+            return configure_ntfy(arguments.base_url, arguments.topic, arguments.replace)
+        if arguments.command == "enable-ntfy":
+            return enable_ntfy()
+        if arguments.command == "send-current":
+            return send_current_usage()
+        if arguments.command == "test-notification":
+            return test_notification()
+    except (OSError, subprocess.SubprocessError, WatchError) as error:
+        message = str(error) if isinstance(error, WatchError) else "local operation failed"
+        print(f"codex-limit-watch: {message}", file=sys.stderr)
+        return 1
+    raise AssertionError("unhandled command")
 
 
 if __name__ == "__main__":

@@ -37,7 +37,9 @@ if [[ ! -d $target ]]; then
   exit 2
 fi
 
-packages=(stow tmux emacs zsh omz git ssh npm mise uv ai-credits codex-limit-watch x-bookmarks agents)
+# The account watcher is copied by install-codex-limit-watch.py so it survives
+# temporary worktree removal and changes to the checkout.
+packages=(stow tmux emacs zsh omz git ssh npm mise uv ai-credits x-bookmarks agents)
 # Stow plans the entire operation before applying it. Keeping directories real
 # protects machine-local state without mkdir side effects during simulation.
 exec stow --dir="$repo_root/STOWED" --target="$target" \

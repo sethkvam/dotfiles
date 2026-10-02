@@ -1,331 +1,235 @@
-# Codex weekly-limit watcher
+# Codex and Claude limit notifications
 
-`codex-limit-watch` polls the authenticated local Codex account meter once per
-minute and sends macOS and optional ntfy/iPhone notifications when the main
-weekly usage percentage drops. A drop covers both a reset to zero and a
-provider-side allowance increase that lowers the used percentage. The installed
-LaunchAgent is one-shot: after that first reset alert succeeds through every
-enabled channel, it unloads itself and stops polling.
+`codex-limit-watch` continuously checks the signed-in Codex and Claude account
+meters every 60 seconds. It sends macOS and existing ntfy/iPhone notifications
+when an allowance returns to **100% remaining**, including unscheduled resets.
+It watches Codex's main weekly allowance (and five-hour allowance when present),
+plus Claude's weekly and five-hour allowances. Spark and model-specific Claude
+allowances are separate and are not monitored.
 
-This is intentionally separate from `ai-credits`. The latter estimates a work
-account's allowance from local token metadata; this watcher reads the exact
-account meter returned by the installed Codex app server. It stores only limit
-IDs, usage percentages, reset timestamps, check times, and errors under
-`~/.local/state/codex-limit-watch/`.
+The service starts automatically at **user login after a reboot**, continues
+without an open terminal or coding session, and resumes after sleep. It uses
+user credentials and the login Keychain, so it does not run before login or
+while the Mac is asleep, powered off, or disconnected. Run this on an awake Mac
+for continuous detection. No energy settings are changed by the installer.
 
-The optional ntfy configuration is a separate machine-local file at
-`~/.config/codex-limit-watch/ntfy.json`. It is created with mode `0600` and is
-never part of the Stow package.
+## Install or update
 
-## Install and start
-
-From the dotfiles checkout:
+From the desired dotfiles checkout, with Codex and Claude Code already signed in:
 
 ```bash
-cd ~/.dotfiles
-stow --no-folding --dir="$PWD/STOWED" --target="$HOME" --verbose codex-limit-watch
-plutil -lint "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
-codex-limit-watch check
-codex-limit-watch test-notification
-launchctl bootstrap \
-  "gui/$(id -u)" \
-  "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
-```
-
-Stow links the tracked LaunchAgent, the watcher command, and its source. launchd
-does not expand `~` or `$HOME` in `ProgramArguments`, so the job starts
-`/bin/sh`, which resolves the watcher under the `HOME` that launchd supplies to
-user agents and then `exec`s it. The same plist works for any username. Follow
-the [setup guide](setup.md) for prerequisites.
-
-Editing the plist or restowing does not reload a running job. Boot it out and
-bootstrap it again to apply a change.
-
-The first check records a baseline and does not notify. The LaunchAgent runs the
-same check every 60 seconds with `--stop-after-reset`. Network, authentication,
-or notification failures keep the previous baseline and polling active so the
-alert can be retried. After the first successfully delivered reset alert, the
-watcher records completion and unloads the LaunchAgent.
-
-## Add iPhone notifications with ntfy
-
-Create a random 128-bit topic and print the subscription URL:
-
-```bash
-codex-limit-watch configure-ntfy
-```
-
-In the ntfy iPhone app, add the printed `https://ntfy.sh/<topic>` URL. No message
-is published yet. After reviewing and accepting the privacy boundary below,
-explicitly enable publishing and send a real test through both channels:
-
-```bash
-codex-limit-watch enable-ntfy
-codex-limit-watch test-notification
-```
-
-Send the current live percentage to the configured iPhone topic at any time:
-
-```bash
-codex-limit-watch send-current
-```
-
-The LaunchAgent reads the local configuration on its next run; it does not need
-to be restarted. The public ntfy.sh service treats an anonymous topic name as a
-shared secret, so do not commit or post the generated URL. The reset message is
-temporarily processed by ntfy.sh and the iOS push path uses Firebase and Apple
-Push Notification service. Use an authenticated or self-hosted ntfy server if
-that boundary is not acceptable.
-
-Inspect the saved status and running job with:
-
-```bash
+python3 _scripts/install-codex-limit-watch.py
 codex-limit-watch status
 launchctl print "gui/$(id -u)/com.kvams.codex-limit-watch"
 ```
 
-## Module interface
+The installer copies the command, Python implementation, and LaunchAgent to
+`~/.local/bin`, `~/.local/lib/codex-limit-watch`, and `~/Library/LaunchAgents`.
+It replaces the old three Stow links themselves, preserving the source checkout.
+Runtime files are independent of the worktree and remain available if it is
+removed. The regular Stow package list leaves these installed files alone;
+`STOWED/codex-limit-watch` remains the source for the dedicated installer.
+Re-run the installer after changing these sources. Setup does not activate this
+account-dependent service automatically on other machines.
 
-The command is the module's external interface. The LaunchAgent knows only
-`codex-limit-watch check`; callers do not need to know about app-server framing,
-state locking, reset detection, publisher ordering, or notification formatting.
+Previous installed files are backed up under
+`~/.local/state/codex-limit-watch/install-backups/`. The installer explicitly
+enables and reloads launchd. `RunAtLoad` starts the first check and
+`StartInterval=60` schedules subsequent checks; each invocation exits when its
+work is complete. There is no one-shot completion or rearming step.
 
-| Command | Contract |
-| --- | --- |
-| `check [--stop-after-reset]` | Read the live meter once, compare it with metadata-only state, notify on a main-bucket usage drop, then save the new baseline. The LaunchAgent uses the flag to unload itself after successful delivery. |
-| `status [--json]` | Read saved metadata without polling or publishing. The JSON form is the machine-readable inspection seam. |
-| `configure-ntfy` | Create a local `0600` configuration with publishing disabled. With no topic argument, generate 128 random bits. |
-| `enable-ntfy` | Explicitly cross the reviewed third-party publishing boundary. |
-| `test-notification` | Perform real side effects through every enabled notification adapter. |
-| `send-current` | Poll the live meter and publish the current main-bucket percentage to enabled ntfy. It does not alter the reset baseline. |
-| `rearm` | Clear one-shot completion and save a fresh live baseline. It does not bootstrap the LaunchAgent. |
+`python3 _scripts/install-codex-limit-watch.py --target /tmp/example-home --no-start`
+installs an isolated copy for inspection without changing launchd.
 
-Every command returns zero on success and nonzero on a visible failure. A new
-command that performs an external write must use an explicit verb; inspection
-commands must remain side-effect free.
-
-## Runtime flow and data contracts
-
-The implementation is one deep module with a small CLI interface and these
-internal seams:
-
-| Phase | Current implementation | Contract |
-| --- | --- | --- |
-| Read | `read_account_rate_limits()` | Return one decoded `account/rateLimits/read` result or raise `WatchError`; never persist the raw response. |
-| Normalize | `weekly_windows()` | Convert supported 10,080-minute buckets into `WeeklyWindow` values and ignore unrelated or malformed windows. |
-| Detect | `detect_resets()` | Purely compare previous and current values. Today only a decrease in the main `codex` bucket is a reset transition. |
-| Publish | `notify_macos()` and `notify_ntfy()` | Accept one normalized `ResetTransition`; either deliver or raise `WatchError`. Notification adapters never read the Codex source. |
-| Orchestrate | `check_once()` | Hold the process lock, run the phases in order, advance state only after all enabled notification adapters succeed, and optionally unload the one-shot LaunchAgent. |
-
-`WeeklyWindow` is the normalized source contract:
-
-```text
-limit_id: string
-used_percent: integer
-resets_at: optional Unix timestamp in seconds
-window_duration_mins: integer
-```
-
-`ResetTransition` is the notification contract:
-
-```text
-limit_id: string
-previous_used_percent: integer
-current_used_percent: integer
-previous_resets_at: optional Unix timestamp in seconds
-current_resets_at: optional Unix timestamp in seconds
-```
-
-The state file is versioned by `STATE_VERSION`. It stores normalized windows,
-check/error times, and the last successful transition only. Any incompatible
-state-shape change must increment the version and either supply an explicit
-migration or fail visibly; do not reinterpret old state silently.
-
-The separate `NtfyConfig` contains delivery configuration and the topic secret.
-It is not part of watcher state, must remain a regular local file with mode
-`0600` or stricter, and must never appear in `status --json`, logs, fixtures, or
-tracked files.
-
-## Extension framework
-
-Use this as a reference implementation for other small local watchers. Do not
-extract a generic framework package until a second real watcher needs the same
-code. One source adapter is still a hypothetical source seam; macOS and ntfy
-are two real notification adapters and therefore already justify their seam.
-
-### Add a notification adapter
-
-1. Implement a function that accepts a normalized `ResetTransition` and an
-   optional test flag. Hide transport framing, authentication, and formatting
-   inside that adapter.
-2. Load secrets from a machine-local config file. Enforce restrictive file
-   permissions and require an explicit enable step before the first remote
-   publish.
-3. Make success all-or-error: return only after confirmed delivery acceptance,
-   otherwise raise `WatchError` without changing the reset baseline.
-4. Add the adapter to `notify()` in a deliberate order and document its privacy
-   boundary and retry consequences.
-5. Test the adapter with a mock of the true external dependency, plus one test
-   through the orchestration or CLI interface. Live delivery remains an
-   explicit operator smoke test.
-
-A notification adapter should have roughly this shape, without requiring a
-registry or base class:
-
-```python
-def notify_example(transition: ResetTransition, test: bool = False) -> None:
-    message = notification_message(transition, test=test)
-    # Deliver only the reviewed payload, or raise WatchError.
-```
-
-### Add another meter or source
-
-Keep provider-specific parsing behind a reader/normalizer pair and emit the
-existing `WeeklyWindow` contract. Do not pass raw provider responses into state,
-transition logic, or notification adapters. If the new source has fundamentally
-different time or reset semantics, introduce a new normalized type and detector
-instead of weakening `WeeklyWindow` with optional provider-specific fields.
-
-Only introduce a formal source port when there are at least two production
-adapters. At that point, inject the reader into orchestration and use an
-in-memory adapter in tests; keep transport details out of the external CLI
-interface.
-
-### Add another transition policy
-
-Keep detection pure: accept previous and current normalized values and return
-transition values without performing I/O. Examples might include threshold
-crossings or a reset-timestamp change, but each policy needs a named transition
-contract so publishers do not infer meaning from raw numbers.
-
-### Add another command
-
-Add the verb in `parser()` and dispatch it in `main()`. Reuse normalized data and
-publisher functions rather than reproducing app-server or HTTP logic. Commands
-that read live state must say so; commands that use cached state must not imply
-freshness.
-
-### Supported test seams
-
-These environment overrides are implementation seams for isolated tests and
-controlled host setups:
-
-| Variable | Purpose |
-| --- | --- |
-| `CODEX_LIMIT_WATCH_STATE_DIR` | Redirect metadata-only state. |
-| `CODEX_LIMIT_WATCH_NTFY_CONFIG` | Redirect private ntfy configuration. |
-| `CODEX_LIMIT_WATCH_CODEX` | Select the Codex executable used by the reader. |
-
-They are not required caller configuration and should not grow into a generic
-environment-driven plugin mechanism.
-
-## Failure and delivery semantics
-
-- The first successful `check` establishes a baseline and never alerts.
-- A concurrent check exits successfully without starting a second poll.
-- Missing authentication, schema drift, a missing main weekly bucket, network
-  failure, or notification failure returns nonzero, records `lastError`, and
-  appends a metadata-only error to `watch.log`.
-- State advances only after every enabled notification adapter succeeds. The
-  next minute retries the same transition after a failure.
-- The installed LaunchAgent passes `--stop-after-reset`. It records
-  `watchCompletedAt` and unloads itself only after successful delivery through
-  all enabled channels. Once unloaded, no every-minute process remains.
-- Delivery is therefore **at least once**, not exactly once. ntfy currently runs
-  before macOS; if ntfy succeeds and macOS then fails, ntfy may receive the same
-  alert again on retry. New adapters must tolerate duplicates or add a reviewed
-  idempotency mechanism.
-- A scheduled `resetsAt` change alone does not trigger an alert. A decrease in
-  the main `codex` `usedPercent` does. The separate Spark bucket is retained for
-  diagnosis but never triggers the main reset alert.
-
-## Privacy invariants
-
-Any extension must preserve all of these:
-
-- Never store or publish prompts, responses, repository paths, filenames, tool
-  output, authentication material, or raw account-meter responses.
-- Keep state and logs metadata-only and mode `0600` inside a mode `0700`
-  directory.
-- Keep topic names, tokens, and other delivery secrets outside Git and out of
-  ordinary status output.
-- Require explicit operator approval before enabling a new remote destination.
-- Send only the minimum event payload necessary for the alert.
-- Prefer HTTPS and fail closed on invalid configuration or uncertain schemas.
-
-## Extension validation checklist
-
-Run the static suite after every extension:
+Stop the service persistently with:
 
 ```bash
-PYTHONDONTWRITEBYTECODE=1 \
-  python3 -m unittest _scripts/test-codex-limit-watch.py
-bash -n STOWED/codex-limit-watch/.local/bin/codex-limit-watch
-shellcheck STOWED/codex-limit-watch/.local/bin/codex-limit-watch
-plutil -lint \
-  "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
+launchctl disable "gui/$(id -u)/com.kvams.codex-limit-watch"
+launchctl bootout "gui/$(id -u)/com.kvams.codex-limit-watch"
+```
+
+Re-running the installer enables it again. To restore old code, stop the service,
+copy the three previous files from the selected installation backup to their
+corresponding home paths, and review state compatibility before restarting.
+Older versions cannot read version 3 state; preserve the new state separately before
+using a fresh baseline with an older watcher.
+
+## What generates notifications
+
+| Signal | Notification behavior |
+| --- | --- |
+| Previously used allowance now reports zero usage | Reports 100% remaining, even if the reset timestamp did not change. |
+| Live meter advances to a new window after the old deadline | Reports the rollover and the actual current remaining percentage. This catches usage that resumes between polls. |
+| Partial usage decrease without a confirmed rollover | Keeps monitoring; an allowance adjustment is not presented as a full reset. |
+| Codex next-reset timestamp first becomes known or changes | Sends the account-specific time. A reset alert already includes its next known reset time. |
+| Codex banked reset count first appears above zero or increases | Announces available resets; it never redeems them. |
+| An unused banked reset approaches its reported expiration | Reminds at 5 days, 3 days, 2 days, 1 day, 8 hours, 1 hour, and 20 minutes, where the provider exposes grant details. |
+| New reset-related entry in OpenAI's official changelog RSS | Sends the entry title and official source link, marked as an announcement. |
+| A source fails for at least 15 minutes | Sends one attention alert per failure episode; other sources continue. |
+
+The first meter sample establishes a baseline. Upgrading a completed version 1
+one-shot watch also establishes a fresh baseline instead of reporting old resets.
+An active version 1 baseline is migrated explicitly. State version 3 drops the
+one-shot completion marker and migrates version 2 without losing queued alerts
+or allowance baselines, so successful alerts never stop the service.
+
+Polling cannot guarantee observation of every transient state. In particular,
+a surprise reset followed by new usage entirely between samples, with no new
+window timestamp, cannot be proven. Missed scheduled rollovers can be detected
+on the next successful live read. A deadline passing by itself does not prove
+that the provider actually reset the allowance.
+
+## Banked-reset expiration reminders
+
+Each unused reset with a provider-supplied expiration gets reminders at:
+**5 days, 3 days, 2 days, 1 day, 8 hours, 1 hour, and 20 minutes** before expiry.
+These are elapsed durations (multiples of 24 hours), independent of daylight
+saving changes. Delivery is on the first successful poll at or after a threshold.
+The message includes the exact local expiration time, current time remaining,
+and the number of unused resets in that grant.
+
+Each grant/expiration/threshold is recorded durably, so restarts do not repeat
+reminders. If first discovered late, or several thresholds pass while the Mac
+is offline, the watcher sends **one catch-up reminder for the most urgent crossed
+threshold** and continues with later thresholds. A new urgent reminder replaces
+an older undelivered one for that grant. A changed expiration starts a new
+schedule; grants from different providers stay separate.
+
+Every send or retry requires a successful fresh read confirming that the grant
+still exists and remains unused. Used, withdrawn, paused, and expired grants
+lose their queued reminders when confirmed by a complete inventory. Partial
+inventories and source errors suspend unconfirmed reminders; they do not invent
+consumption or expiration. A delayed send uses the latest remaining quantity,
+so partially used multi-reset Claude grants are handled correctly. Reminders
+are dropped once the grant expires, even during a source outage. The watcher
+never consumes a banked reset.
+
+Codex supplies `rateLimitResetCredits.credits` with IDs, status, and `expiresAt`.
+The service may expose only a count or cap detail rows; reminders cover only
+returned grants with known expirations. Counts alone are never used to guess
+dates. Claude's optional `cedar_ember.grants` can supply `resets_left`, `ends_at`,
+`starts_at`, and `paused`. That optional response is not a public API and may
+withhold grants from this client. An unavailable or surface-ineligible response
+is shown as **unknown**, not as zero banked resets. The regular Claude weekly and
+five-hour allowance meters are separate from this grant inventory.
+
+`status` reports bank counts and expiration coverage; `status --json` includes
+`resetBanks`. Only one-way fingerprints of provider grant IDs are retained. The
+same private ntfy destination and macOS channel deliver these reminders.
+
+## Sources and reliability
+
+Codex uses the installed CLI's documented
+[`account/rateLimits/read`](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt)
+request. Both `primary` and `secondary` windows are selected by duration
+(10,080 or 300 minutes), always from the main `codex` bucket. This is the provider
+meter, separate from the local token-based `ai-credits` estimate.
+
+Claude uses `GET https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1`,
+reading `five_hour`, `seven_day`, and optional reset grants. It uses Claude Code's existing default-profile
+`Claude Code-credentials` Keychain item in memory. The endpoint is used by the
+installed Claude Code 2.1.286 but is **not a documented public API**. The official
+[status-line documentation](https://code.claude.com/docs/en/statusline) confirms
+those two allowance windows, but the status-line stream alone cannot monitor an
+idle account when Claude Code is closed. As the access token expires, the watcher starts a bounded native Claude Code
+initialization in safe mode with no user message, no model request, and no
+persisted session, then rereads the Keychain. Claude Code owns any renewal and
+credential writes. This native initialization succeeded on 2.1.286; renewal of an
+actually expired token still needs live expiry-cycle proof. Revoked credentials
+or a failed renewal produce a visible attention alert. Open Claude Code to renew
+the sign-in if requested. No refresh tokens are copied, rotated by the watcher,
+or written into another credential store.
+
+Announcement monitoring reads the
+[official RSS feed](https://learn.chatgpt.com/docs/changelog/rss.xml) hourly.
+It matches reset language together with usage/quota/allowance language in the
+same paragraph, avoiding ordinary Git/UI reset notes. Existing entries are
+baselined on first success; new or edited matching entries notify once. Only
+OpenAI documentation links are accepted. Feed content is treated as data.
+
+This is a reliable publisher, **not a guaranteed advance reset calendar**.
+OpenAI can announce a surprise reset elsewhere or apply it without an RSS entry.
+The account meter remains the authoritative observation for your account. There
+is no X scraping or third-party prediction-site dependency. Announcements are
+kept separate from confirmed account resets.
+
+## Delivery and privacy
+
+The existing private ntfy configuration is preserved at
+`~/.config/codex-limit-watch/ntfy.json`; it must be a local file with mode `0600`.
+A new setup can use:
+
+```bash
+codex-limit-watch configure-ntfy
+# Subscribe to the privately printed topic URL in the iPhone ntfy app.
+codex-limit-watch enable-ntfy
+codex-limit-watch test-notification
+```
+
+An anonymous ntfy topic is a shared secret. Notifications send provider/window
+names, allowance percentages, reset times, public announcement links, and
+sanitized monitoring errors through the configured ntfy server. The iOS push
+path also involves Firebase and APNs. New configurations start disabled; enabling
+publishing is an explicit action. Keep topics and credentials out of Git and
+shared output. The user's existing enabled destination also receives Claude
+alerts after installing this update.
+
+State and the durable alert queue contain normalized meter metadata and exact
+notification payloads only. They live in `~/.local/state/codex-limit-watch/`
+(directory `0700`, state/logs `0600`). Raw API responses, account emails, prompts,
+responses, project paths, and credentials are not stored or published. Logs
+rotate at approximately 1 MB with one previous file.
+
+Each check saves observed windows and queued events **before** publishing. It
+records success separately for ntfy and macOS. A failed channel retries without
+resending through a channel whose success was saved; a failure cannot block
+reading the other provider. A process crash after server acceptance but before
+saving the receipt may duplicate an alert (at-least-once delivery). Queued alerts
+survive restarts and usage rising again. HTTP 429/503 responses with `Retry-After` defer that provider's next request;
+missing retry guidance defaults to five minutes. Other sources keep polling.
+The iPhone itself still needs an active
+subscription, notification permissions, and connectivity; server acceptance is
+not proof that a person saw an alert.
+
+## Commands and verification
+
+The command is the public interface. Internally, provider readers return raw
+responses only to their normalizers; `LimitWindow` carries a stable window ID,
+used percentage, reset timestamp, and duration. `detect_resets` is a pure
+comparison that emits `ResetTransition` values. Notification adapters receive
+only a normalized title and message. Add a new source at these seams and give
+it independent health state, rather than coupling it to another source's poll.
+An incompatible state change requires a version bump and explicit migration.
+Keep inspection commands read-only and notification commands explicit; do not
+pass raw provider responses or credentials to publishers or durable state.
+
+| Command | Purpose |
+| --- | --- |
+| `check` | Read live sources once, queue changes, retry pending delivery. launchd runs this every minute. |
+| `status [--json]` | Inspect saved metadata without polling or mutation. JSON includes per-source success/error timestamps. |
+| `send-current` | Send both live account meters to ntfy without moving reset baselines. |
+| `test-notification` | Send an explicitly labeled test through all enabled channels. |
+| `configure-ntfy`, `enable-ntfy` | Configure/enable the existing private delivery adapter. |
+
+Environment overrides for isolated verification:
+`CODEX_LIMIT_WATCH_STATE_DIR`, `CODEX_LIMIT_WATCH_NTFY_CONFIG`,
+`CODEX_LIMIT_WATCH_CODEX`, and `CODEX_LIMIT_WATCH_LIBEXEC`.
+
+```bash
+python3 -B _scripts/test-codex-limit-watch.py
+python3 -B _scripts/test-local-config.py
+plutil -lint STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist
+shellcheck STOWED/codex-limit-watch/.local/bin/codex-limit-watch _scripts/stowfile.sh
+bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md
 git diff --check
 ```
 
-If an extension changes a package, provisioning, managed-target, or validation
-relationship, update `_docs/architecture/system-overview.md` and run:
-
-```bash
-bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md
-```
-
-Static tests do not validate live authentication, Notification Center, ntfy,
-APNs, or a real reset. Run only the smallest explicitly approved live smoke test
-for the adapter being changed, then confirm the LaunchAgent run count and last
-exit code.
-
-### Deliberate non-goals
-
-Until a second consumer proves the need, do not add dynamic plugin discovery,
-an event bus, background worker pool, dependency-injection framework, arbitrary
-code loading, or a generic scheduler. The LaunchAgent supplies scheduling; the
-CLI remains the narrow interface; the Python file keeps related knowledge local.
-
-## After completion or rearming later
-
-After the reset alert, `status` retains the completion time while the
-LaunchAgent is unloaded. Manual commands such as `status` and `send-current`
-still work because they run directly rather than through the scheduler.
-
-To watch one future reset, explicitly rearm, then load the LaunchAgent again:
-
-```bash
-codex-limit-watch rearm
-launchctl bootstrap \
-  "gui/$(id -u)" \
-  "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
-```
-
-## Stop and rollback
-
-Stop the watcher without removing its tracked files:
-
-```bash
-launchctl bootout \
-  "gui/$(id -u)" \
-  "$HOME/Library/LaunchAgents/com.kvams.codex-limit-watch.plist"
-```
-
-Remove its home-directory links afterward if desired:
-
-```bash
-cd ~/.dotfiles/STOWED
-stow -D --target="$HOME" codex-limit-watch
-```
-
-Unstowing removes the LaunchAgent link and preserves its repository source.
-
-Neither command deletes the metadata-only state directory. Move that directory
-aside if a fresh baseline is needed.
-
-Disable iPhone publishing recoverably by moving the private configuration aside:
-
-```bash
-mv ~/.config/codex-limit-watch/ntfy.json \
-  ~/.config/codex-limit-watch/ntfy.json.disabled
-```
+The regression suite covers source normalization, fractional usage, scheduled
+and ad hoc resets, malformed data, migration, independent provider failures,
+queue persistence and per-channel retries, native authentication initialization,
+news deduplication, banked-reset thresholds and stale-reminder cancellation,
+rate-limit backoff, secret handling,
+and an installed copy running outside the checkout. Live checks must separately
+verify actual account access, launchd scheduling, and notification submission.
+A real reboot, sleep/wake cycle, provider-triggered reset, or physical-iPhone
+notification is a distinct verification boundary.
