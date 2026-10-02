@@ -11,6 +11,8 @@ Start with the [macOS setup guide](setup.md) for new and existing machines.
 - [Codex plugins and computer access](codex-plugins.md)
 - [Codex hardening operations](agent-dev-hardening-operating-guide.md)
 - [Codex worktree environments](codex-worktree-environments.md)
+- [Interactive Hetzner VPS field guide](hetzner-vps.html) — the coding plan and
+  hardening checklist in one offline, mobile-friendly page.
 - [iMessage todo ingestion](imessage-todo-ingestion.md)
 - [X bookmarks](x-bookmark-todos.md)
 - [Todo workflow](todo-workflow.md)
@@ -22,3 +24,10 @@ each project's environment and lockfile.
 
 Historical plans and implementation logs record evidence at the time they were
 written; the setup guide is the current installation path.
+
+After editing either Hetzner guide, refresh its embedded HTML with
+`bun _scripts/render-hetzner-vps.ts`. Use the repository's mise-pinned Bun;
+`bun _scripts/render-hetzner-vps.ts --check` checks freshness without writing.
+Open `_docs/hetzner-vps.html` directly in a browser. Search, section navigation,
+code copying, and personal checklist marks work without a server or CDN.
+Checkmarks stay in that browser's local storage and do not modify the runbook.
