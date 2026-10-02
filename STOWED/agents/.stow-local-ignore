@@ -2,3 +2,5 @@
 ^/\.codex/config\.toml(?:\..*)?$
 ^/\.codex/hooks\.json\.(?!bak$).*$
 \.DS_Store
+# Claude Code mods load in place via CLAUDE_CODE_PLUGIN_DIRS (it rejects linked plugin files).
+^/\.claude/mods(/|$)
