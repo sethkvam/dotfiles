@@ -51,6 +51,16 @@ def feed(title='Usage limits reset tomorrow', text='We are resetting weekly usag
     return f'<rss><channel><item><guid>one</guid><title>{title}</title><link>{link}</link><description>{text}</description></item></channel></rss>'.encode()
 
 
+def forecast(now=None, h24=5, h48=9, publication='low'):
+    now = time.time() if now is None else now
+    instant = lambda value: w.datetime.fromtimestamp(value, w.timezone.utc).isoformat().replace('+00:00', 'Z')
+    return {'calculatedAt': instant(now), 'validUntil': instant(now + 2700),
+            'publicationState': publication, 'displayMode': 'probability',
+            'probabilities': {'h24': {'display': h24}, 'h48': {'display': h48}},
+            'answer': {'headline': 'Synthetic extra-reset forecast', 'secondLine': 'Synthetic canonical forecast wording.'},
+            'accuracyGate': {'passes': False}, 'privateOrUnusedField': 'must not be retained'}
+
+
 class MeterTest(unittest.TestCase):
     def test_codex_selects_main_window_by_duration_in_either_slot(self):
         payload = codex()
@@ -160,7 +170,12 @@ class LifecycleTest(unittest.TestCase):
         self.stack.enter_context(mock.patch('sys.stderr', new_callable=io.StringIO))
         self.codex = self.stack.enter_context(mock.patch.object(w, 'read_account_rate_limits', return_value=codex()))
         self.claude = self.stack.enter_context(mock.patch.object(w, 'read_claude_usage', return_value=claude()))
-        self.stack.enter_context(mock.patch.object(w, 'fetch_bytes', return_value=feed()))
+        self.forecast_values = {}
+        def fetch(request):
+            if isinstance(request, w.url_request.Request) and request.full_url == w.RESET_FORECAST_URL:
+                return json.dumps(forecast(**self.forecast_values)).encode()
+            return feed()
+        self.fetch = self.stack.enter_context(mock.patch.object(w, 'fetch_bytes', side_effect=fetch))
         self.stack.enter_context(mock.patch.object(w, 'load_ntfy_config', return_value=w.NtfyConfig('https://ntfy.sh', 'synthetic-topic', enabled=True)))
         self.publish = self.stack.enter_context(mock.patch.object(w, 'publish_ntfy'))
         self.macos = self.stack.enter_context(mock.patch.object(w, 'notify_macos'))
@@ -189,7 +204,7 @@ class LifecycleTest(unittest.TestCase):
         self.codex.return_value = codex(0)
         w.check_once()
         self.assertEqual(self.publish.call_count, 1)
-        self.assertEqual(self.read()['version'], 3)
+        self.assertEqual(self.read()['version'], 4)
 
     def test_notification_failure_survives_restart_and_rebound(self):
         w.check_once()
@@ -261,6 +276,113 @@ class LifecycleTest(unittest.TestCase):
             w.show_status(True)
         self.assertEqual(self.path.read_bytes(), original)
         self.assertNotIn('synthetic-topic', original.decode())
+
+    def test_extra_reset_advisory_is_immediate_capped_and_keeps_account_baselines(self):
+        w.check_once()
+        windows = self.read()['windows']
+        self.forecast_values = {'h24': 85, 'h48': 90, 'publication': 'high'}
+        now = time.time() + w.FORECAST_CHECK_SECONDS
+        with mock.patch.object(w.time, 'time', return_value=now):
+            w.check_once()
+            w.check_once()
+        self.assertEqual(self.publish.call_count, 1)
+        self.assertIn('advisory', self.publish.call_args.kwargs['title'])
+        self.assertIn('canonical forecast wording', self.publish.call_args.kwargs['message'])
+        self.assertIn('base-rate benchmark', self.publish.call_args.kwargs['message'])
+        self.assertEqual(self.read()['windows'], windows)
+        with mock.patch.object(w.time, 'time', return_value=now + 86400):
+            w.check_once()
+        self.assertEqual(self.publish.call_count, 1)
+        with mock.patch.object(w.time, 'time', return_value=now + w.FORECAST_ALERT_INTERVAL):
+            w.check_once()
+        self.assertEqual(self.publish.call_count, 2)
+        request = next(call.args[0] for call in self.fetch.call_args_list
+                       if isinstance(call.args[0], w.url_request.Request))
+        self.assertEqual(request.get_method(), 'GET')
+        self.assertIsNone(request.get_header('Authorization'))
+        self.assertIsNone(request.data)
+        self.assertNotIn('must not be retained', self.path.read_text())
+
+    def test_forecast_outage_and_backoff_allow_account_reset_delivery(self):
+        w.check_once()
+        self.fetch.side_effect = w.WatchError('unavailable', retry_after=3600)
+        self.codex.return_value = codex(0)
+        now = time.time() + w.FORECAST_CHECK_SECONDS
+        with mock.patch.object(w.time, 'time', return_value=now):
+            self.assertEqual(w.check_once(), 1)
+        self.assertIn('limit reset', self.publish.call_args.kwargs['title'])
+        self.assertEqual(self.read()['resetForecast']['nextCheckAt'], now + 3600)
+        self.assertIsNone(self.read()['resetForecast']['snapshot'])
+        count = self.fetch.call_count
+        with mock.patch.object(w.time, 'time', return_value=now + 60):
+            w.check_once()
+        self.assertEqual(self.fetch.call_count, count)
+
+    def test_falling_or_unavailable_forecast_cancels_failed_channel_retry(self):
+        for values in ({'h24': 5, 'h48': 9}, {'publication': 'stale'}):
+            with self.subTest(values=values):
+                self.path.unlink(missing_ok=True)
+                self.publish.reset_mock()
+                self.macos.reset_mock()
+                self.publish.side_effect = w.WatchError('offline')
+                self.forecast_values = {'h24': 85, 'h48': 90, 'publication': 'high'}
+                now = time.time()
+                with mock.patch.object(w.time, 'time', return_value=now):
+                    w.check_once()
+                self.assertEqual(self.read()['pending'][0]['delivered'], ['macos'])
+                self.forecast_values = values
+                self.publish.side_effect = None
+                with mock.patch.object(w.time, 'time', return_value=now + w.FORECAST_CHECK_SECONDS):
+                    w.check_once()
+                self.assertEqual(self.read()['pending'], [])
+                self.assertEqual(self.publish.call_count, 1)
+                self.assertEqual(self.macos.call_count, 1)
+
+    def test_forecast_retry_suspends_during_outage_then_expires(self):
+        self.forecast_values = {'h24': 85, 'h48': 90, 'publication': 'high'}
+        self.publish.side_effect = w.WatchError('offline')
+        now = time.time()
+        with mock.patch.object(w.time, 'time', return_value=now):
+            w.check_once()
+        self.publish.side_effect = None
+        self.fetch.side_effect = w.WatchError('server unavailable')
+        with mock.patch.object(w.time, 'time', return_value=now + w.FORECAST_CHECK_SECONDS):
+            w.check_once()
+        self.assertEqual(self.publish.call_count, 1)
+        self.assertEqual(len(self.read()['pending']), 1)
+        state = self.read()
+        with mock.patch.object(w.time, 'time', return_value=now + 2701):
+            w.deliver_pending(state, self.path)
+        self.assertEqual(self.read()['pending'], [])
+        self.assertEqual(self.publish.call_count, 1)
+
+    def test_forecast_retry_refreshes_wording_and_keeps_successful_channel_receipt(self):
+        self.forecast_values = {'h24': 85, 'h48': 90, 'publication': 'high'}
+        self.publish.side_effect = w.WatchError('offline')
+        now = time.time()
+        with mock.patch.object(w.time, 'time', return_value=now):
+            w.check_once()
+        old_expiry = self.read()['pending'][0]['resetForecastExpiresAt']
+        self.publish.side_effect = None
+        payload = forecast(now=now + w.FORECAST_CHECK_SECONDS, h24=85, h48=90, publication='announced_overdue')
+        payload['answer']['headline'] = 'Synthetic overdue announcement'
+        self.fetch.side_effect = lambda request: json.dumps(payload).encode()
+        with mock.patch.object(w.time, 'time', return_value=now + w.FORECAST_CHECK_SECONDS):
+            w.check_once()
+        self.assertGreater(self.read()['resetForecast']['snapshot']['validUntil'], old_expiry)
+        self.assertIn('Synthetic overdue announcement', self.publish.call_args.kwargs['message'])
+        self.assertEqual(self.publish.call_count, 2)
+        self.assertEqual(self.macos.call_count, 1)
+        self.assertEqual(self.read()['pending'], [])
+
+    def test_status_hides_expired_forecast_without_mutating_state(self):
+        w.check_once()
+        original = self.path.read_bytes()
+        now = self.read()['resetForecast']['snapshot']['validUntil'] + 1
+        with mock.patch.object(w.time, 'time', return_value=now), mock.patch('sys.stdout', new_callable=io.StringIO) as output:
+            w.show_status(True)
+        self.assertIsNone(json.loads(output.getvalue())['resetForecast']['snapshot'])
+        self.assertEqual(self.path.read_bytes(), original)
 
     def test_send_current_does_not_change_reset_baselines(self):
         w.check_once()
@@ -430,26 +552,82 @@ class BankedResetTest(unittest.TestCase):
         self.assertEqual(len(state['pending']), 2)
         self.assertNotEqual(state['pending'][0]['bankedReset']['key'], state['pending'][1]['bankedReset']['key'])
 
-    def test_v2_migration_preserves_existing_queue_and_baselines(self):
-        with tempfile.TemporaryDirectory() as root:
-            path = Path(root) / 'state.json'
-            old = {'version': 2, 'windows': {}, 'pending': [{'id': 'synthetic-pending'}], 'sources': {'codex': {'lastError': None}}}
-            path.write_text(json.dumps(old))
-            new = w.load_state(path)
-        self.assertEqual(new['version'], 3)
-        self.assertEqual(new['pending'], old['pending'])
-        self.assertEqual(new['sources'], old['sources'])
-        self.assertEqual(new['resetBanks'], {})
+    def test_v2_and_v3_migration_preserve_existing_queue_and_baselines(self):
+        for version in (2, 3):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as root:
+                path = Path(root) / 'state.json'
+                old = {'version': version, 'windows': {}, 'pending': [{'id': 'synthetic-pending'}], 'sources': {'codex': {'lastError': None}}}
+                path.write_text(json.dumps(old))
+                new = w.load_state(path)
+            self.assertEqual(new['version'], 4)
+            self.assertEqual(new['pending'], old['pending'])
+            self.assertEqual(new['sources'], old['sources'])
+            self.assertEqual(new['resetBanks'], {})
 
     def test_rate_limit_retry_after_is_preserved(self):
         headers = Message()
         headers['Retry-After'] = '600'
-        error = w.url_error.HTTPError(w.CLAUDE_USAGE_URL, 429, 'limited', headers, None)
+        error = w.url_error.HTTPError(w.CLAUDE_USAGE_URL, 429, 'limited', headers, io.BytesIO(b'synthetic limited response'))
         with mock.patch.object(w.url_request, 'build_opener') as opener:
             opener.return_value.open.side_effect = error
             with self.assertRaises(w.WatchError) as caught:
                 w.fetch_bytes(w.CLAUDE_USAGE_URL)
         self.assertEqual(caught.exception.retry_after, 600)
+
+
+class ForecastContractTest(unittest.TestCase):
+    def test_launchd_python_accepts_forecast_utc_timestamps(self):
+        job = plistlib.loads((PACKAGE / 'Library/LaunchAgents/com.kvams.codex-limit-watch.plist').read_bytes())
+        script = '''
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location('launchd_forecast', sys.argv[1])
+module = importlib.util.module_from_spec(spec)
+sys.modules[spec.name] = module
+spec.loader.exec_module(module)
+snapshot = module.normalize_reset_forecast(json.loads(sys.argv[2]), 1000)
+assert snapshot['h48'] == 9
+'''
+        result = subprocess.run(['/usr/bin/env', 'python3', '-B', '-c', script,
+                                 str(PACKAGE / '.local/lib/codex-limit-watch/codex_limit_watch.py'),
+                                 json.dumps(forecast(now=1000))],
+                                env={**os.environ, **job['EnvironmentVariables']}, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_canonical_answer_is_preserved_despite_failed_accuracy_gate(self):
+        payload = forecast(now=1000, h24=87, h48=91, publication='announced_overdue')
+        payload['answer']['headline'] = 'Scheduled reset not yet confirmed'
+        normalized = w.normalize_reset_forecast(payload, 1000)
+        self.assertEqual(normalized['headline'], payload['answer']['headline'])
+        self.assertEqual(normalized['secondLine'], payload['answer']['secondLine'])
+        self.assertEqual(normalized['h48'], 91)
+        self.assertFalse(normalized['accuracyGatePasses'])
+        self.assertNotIn('privateOrUnusedField', normalized)
+
+    def test_stale_unavailable_and_invalid_publications_have_no_probability(self):
+        for publication in ('stale', 'unavailable', None, False, ''):
+            self.assertIsNone(w.normalize_reset_forecast(forecast(now=1000, publication=publication), 1000))
+        self.assertIsNone(w.normalize_reset_forecast(forecast(now=1000), 3700))
+        payload = forecast(now=1000)
+        payload['probabilities'] = None
+        self.assertIsNone(w.normalize_reset_forecast(payload, 1000))
+        payload = forecast(now=1000)
+        payload['displayMode'] = 'unavailable'
+        self.assertIsNone(w.normalize_reset_forecast(payload, 1000))
+        self.assertIsNotNone(w.normalize_reset_forecast(forecast(now=1000, publication='announced_future'), 1000))
+
+    def test_malformed_forecasts_never_become_advance_alerts(self):
+        for bad in (True, -1, 101, '90', float('nan')):
+            payload = forecast(now=1000)
+            payload['probabilities']['h48']['display'] = bad
+            with self.subTest(percent=bad), self.assertRaises(w.WatchError):
+                w.normalize_reset_forecast(payload, 1000)
+        for key, bad in (('calculatedAt', '2026-10-02T00:00:00'), ('validUntil', 'badZ'),
+                         ('calculatedAt', '2099-01-01T00:00:00Z'), ('answer', None)):
+            payload = {**forecast(now=1000), key: bad}
+            with self.subTest(key=key), self.assertRaises(w.WatchError):
+                w.normalize_reset_forecast(payload, 1000)
+        with self.assertRaises(w.WatchError):
+            w.normalize_reset_forecast(forecast(now=1000, h24=90, h48=10), 1000)
 
 
 class FeedAndInstallationTest(unittest.TestCase):
@@ -510,7 +688,7 @@ class FeedAndInstallationTest(unittest.TestCase):
             result = subprocess.run([str(target / '.local/bin/codex-limit-watch'), 'status', '--json'],
                                     env={**os.environ, 'HOME': str(target)}, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(json.loads(result.stdout)['version'], 3)
+            self.assertEqual(json.loads(result.stdout)['version'], 4)
 
     def test_launch_agent_runs_at_login_every_minute_without_self_stop(self):
         job = plistlib.loads((PACKAGE / 'Library/LaunchAgents/com.kvams.codex-limit-watch.plist').read_bytes())

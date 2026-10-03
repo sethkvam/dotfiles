@@ -122,6 +122,8 @@ flowchart TD
         STOWED_codex_limit_watch_claude["Claude usage endpoint and login Keychain"]
         %% source[STOWED_codex_limit_watch_news]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py
         STOWED_codex_limit_watch_news["Official OpenAI changelog RSS"]
+        %% source[STOWED_codex_limit_watch_forecast]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py, _docs/codex-limit-watch.md
+        STOWED_codex_limit_watch_forecast["ResetBeacon public extra-reset forecast"]
         ntfyPushService["ntfy.sh and iPhone subscription"]
         xBookmarkAccess["X OAuth app, credits, and bookmarks"]
         githubTodoAccess["GitHub CLI auth and private todo repository"]
@@ -237,9 +239,10 @@ flowchart TD
     codexAccountMeter -->|read only| codexLimitWatchRuntime
     STOWED_codex_limit_watch_claude -->|read only| codexLimitWatchRuntime
     STOWED_codex_limit_watch_news -->|hourly public read| codexLimitWatchRuntime
+    STOWED_codex_limit_watch_forecast -->|public read every 15 minutes| codexLimitWatchRuntime
     _scripts_install_codex_limit_watch_py -->|durable copy and login startup| codexLimitWatchRuntime
     codexLimitWatchRuntime -->|local notification| codexResetAlert
-    codexLimitWatchRuntime -->|reset, timing, news and health| ntfyPushService
+    codexLimitWatchRuntime -->|reset, timing, news, advisory and health| ntfyPushService
     ntfyPushService -->|pushes| codexResetAlert
     homeLinks -->|command| xBookmarksRuntime
     xBookmarkAccess -->|read-only OAuth and paid reads| xBookmarksRuntime
@@ -287,7 +290,7 @@ outside active provisioning and validation.
 | Codex worktrees     | `.codex/environments/environment.toml`, `_scripts/check.py`, `_scripts/test-*.py`, `_scripts/test-bash-guard.sh` | New managed worktrees check prerequisites. Validate checks tracked AI-credit sources, submodule metadata, shell syntax/lint, guard fixtures, and all Dotfiles Python suites; skipped tests fail the aggregate check. Blender and host acceptance remain separate. |
 | Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
-| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute and official RSS hourly. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
+| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute, official RSS hourly, and ResetBeacon's public forecast every 15 minutes for third-party advisories. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
 | Issue workbench web review | `STOWED/agents/.local/bin/issue-workbench-web`, `STOWED/agents/.local/share/issue-workbench-web/**`, `_scripts/test-issue-workbench-web.py` | Stow exposes a loopback-only reviewer backed by disposable private SQLite state. An opt-in confirmed handoff creates only an isolated worktree and prompt packet for a separate operator-controlled Codex task. |
