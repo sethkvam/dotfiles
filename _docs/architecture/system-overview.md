@@ -239,7 +239,8 @@ flowchart TD
 Local Markdown work records live under `.scratch/`; they are repository inputs for manual agent work.
 
 Later lives in [sethkvam/later](https://github.com/sethkvam/later) and is outside
-this repository's provisioning graph. See [the migration handoff](../later.md).
+this repository's provisioning graph. Its former `apps/ReadingList` location
+is documented in the [migration archive](../zzzz_Archive/reading-list/README.md).
 
 iMessage Todo, `todo-shortlist`, and the native Inbox app were retired on
 2026-10-02. Their [source archive](../zzzz_Archive/imessage-todo/README.md) is

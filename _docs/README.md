@@ -37,4 +37,7 @@ Checkmarks stay in that browser's local storage and do not modify the runbook.
 
 [X-bookmarks](zzzz_Archive/x-bookmarks/README.md) was archived on 2026-10-03.
 
+[ReadingList / Later](zzzz_Archive/reading-list/README.md) moved to its own
+repository on 2026-09-22; its migration handoff was archived on 2026-10-03.
+
 [Repository work tracker](../.scratch/README.md) uses Local Markdown for issues and specs.

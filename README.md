@@ -11,4 +11,5 @@ an existing checkout, package restoration, and local configuration ownership.
 - [Stow package runner](STOWED/README.md)
 
 Later, the native reading app, lives in [sethkvam/later](https://github.com/sethkvam/later).
-See [the local migration handoff](_docs/later.md).
+Its original `apps/ReadingList` location is documented in the
+[migration archive](_docs/zzzz_Archive/reading-list/README.md).
