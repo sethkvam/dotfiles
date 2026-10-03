@@ -7,6 +7,7 @@ Local Markdown is canonical for repository issues and specs. See
 - [ai-credit-estimator](ai-credit-estimator/README.md).
 - [ai-engineering-learning](ai-engineering-learning/README.md).
 - [bootstrap](bootstrap/README.md).
+- [browser-automation](browser-automation/README.md).
 - [claude-setup](claude-setup/README.md).
 - [docker-workflows](docker-workflows/README.md).
 - [emacs](emacs/README.md).
