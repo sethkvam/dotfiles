@@ -1,0 +1,307 @@
+[
+  {
+    "source": "_docs/todos/claude-setup_01-25/01-claude-settings-seed.md",
+    "target": ".scratch/claude-setup/issues/01-claude-settings-seed.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/02-shared-global-instructions.md",
+    "target": ".scratch/claude-setup/issues/02-shared-global-instructions.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/03-starter-skills.md",
+    "target": ".scratch/claude-setup/issues/03-starter-skills.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/04-local-claude-guard.md",
+    "target": ".scratch/claude-setup/issues/04-local-claude-guard.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/05-preservation-and-loading.md",
+    "target": ".scratch/claude-setup/issues/05-preservation-and-loading.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/06-review-and-research.md",
+    "target": ".scratch/claude-setup/issues/06-review-and-research.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/07-git-shipping.md",
+    "target": ".scratch/claude-setup/issues/07-git-shipping.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/08-apple-development-skills.md",
+    "target": ".scratch/claude-setup/issues/08-apple-development-skills.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/09-architecture-and-planning-skills.md",
+    "target": ".scratch/claude-setup/issues/09-architecture-and-planning-skills.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/10-design-skills.md",
+    "target": ".scratch/claude-setup/issues/10-design-skills.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/11-ask-claude-review-workflow.md",
+    "target": ".scratch/claude-setup/issues/11-ask-claude-review-workflow.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/12-background-handoff.md",
+    "target": ".scratch/claude-setup/issues/12-background-handoff.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/13-delegated-edit-isolation.md",
+    "target": ".scratch/claude-setup/issues/13-delegated-edit-isolation.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/14-installation-updates-and-ownership.md",
+    "target": ".scratch/claude-setup/issues/14-installation-updates-and-ownership.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/15-provisioning-diagram.md",
+    "target": ".scratch/claude-setup/issues/15-provisioning-diagram.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/16-openai-documentation-mcp.md",
+    "target": ".scratch/claude-setup/issues/16-openai-documentation-mcp.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/17-host-local-1password.md",
+    "target": ".scratch/claude-setup/issues/17-host-local-1password.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/18-claude-plannotator.md",
+    "target": ".scratch/claude-setup/issues/18-claude-plannotator.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/19-claude-codex-harness-experiment.md",
+    "target": ".scratch/claude-setup/issues/19-claude-codex-harness-experiment.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/20-cowork-and-cloud-skills.md",
+    "target": ".scratch/claude-setup/issues/20-cowork-and-cloud-skills.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/21-codex-primary-coordinator.md",
+    "target": ".scratch/claude-setup/spec.md#standing-decision-21",
+    "kind": "standing-decision"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/22-shared-safety-script.md",
+    "target": ".scratch/claude-setup/spec.md#standing-decision-22",
+    "kind": "standing-decision"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/23-host-selected-codex-settings.md",
+    "target": ".scratch/claude-setup/spec.md#standing-decision-23",
+    "kind": "standing-decision"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/24-separate-memory.md",
+    "target": ".scratch/claude-setup/spec.md#standing-decision-24",
+    "kind": "standing-decision"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/25-defer-reconciliation-and-bulk-migration.md",
+    "target": ".scratch/claude-setup/spec.md#standing-decision-25",
+    "kind": "standing-decision"
+  },
+  {
+    "source": "_docs/todos/26-pstack-skills.md",
+    "target": ".scratch/pstack-skills/issues/01-evaluate-pstack-skills.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/27-hetzner-vps-provisioning.md",
+    "target": ".scratch/hetzner-vps/issues/01-fix-provisioning-readiness.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/todos/28-explore-jev.md",
+    "target": ".scratch/jev/issues/01-explore-jev.md",
+    "kind": "issue"
+  },
+  {
+    "source": "keyboard/iris-rev-4/readme.md:3",
+    "target": ".scratch/keyboard/issues/01-evaluate-automatic-layout-import.md",
+    "kind": "issue"
+  },
+  {
+    "source": "_docs/mise_bootstrap_TODO_or_read.txt",
+    "target": ".scratch/bootstrap/issues/01-clarify-mise-bootstrap-follow-up.md",
+    "kind": "issue"
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/1",
+    "target": ".scratch/emacs/issues/01-automatic-package-installation.md",
+    "kind": "github-issue",
+    "source_state": "closed",
+    "source_labels": []
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/7",
+    "target": ".scratch/ai-credit-estimator/issues/01-local-credit-estimator.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "ready-for-agent"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/23",
+    "target": ".scratch/later-handoffs/issues/01-scope-validation-and-logs.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "ready-for-agent"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/24",
+    "target": ".scratch/later-handoffs/issues/02-mac-reading-desk.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "ready-for-agent"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/29",
+    "target": ".scratch/shared-skills/issues/01-review-davidondrej-skills.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "explore"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/30",
+    "target": ".scratch/ssh-hardening/issues/01-review-ssh-yubikey-stow.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "explore"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/31",
+    "target": ".scratch/stow-setup/issues/01-exclude-editor-backups.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "implement"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/32",
+    "target": ".scratch/stow-setup/issues/02-ordered-makefile-workflow.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "implement"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/33",
+    "target": ".scratch/hetzner-vps/issues/02-review-ec2-and-hetzner-hardening.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "explore"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/34",
+    "target": ".scratch/prettier/issues/01-evaluate-global-prettier.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "explore"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/35",
+    "target": ".scratch/docker-workflows/issues/01-reduce-docker-privilege.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "implement"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/36",
+    "target": ".scratch/voice-mode/issues/01-clarify-voice-mode.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "inbox"
+    ]
+  },
+  {
+    "source": "https://github.com/sethkvam/dotfiles/issues/37",
+    "target": ".scratch/open-island/issues/01-clarify-open-island.md",
+    "kind": "github-issue",
+    "source_state": "open",
+    "source_labels": [
+      "inbox"
+    ]
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/README.md",
+    "target": ".scratch/claude-setup/README.md",
+    "kind": "index; no duplicate issues"
+  },
+  {
+    "source": "_docs/todos/ignore-this--reference-only.md",
+    "target": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/",
+    "kind": "superseded reference snapshot"
+  },
+  {
+    "source": "_docs/agent-dev-hardening-operating-guide.md:read-only-host-and-remote-checklist",
+    "target": ".scratch/host-hardening/issues/01-review-host-and-remote-hardening.md",
+    "kind": "7 checklist criteria; operator instructions remain in guide"
+  },
+  {
+    "source": "_docs/ai-engineering-learning-plan.md:completion-checklist",
+    "target": ".scratch/ai-engineering-learning/issues/01-complete-curriculum-readiness-review.md",
+    "kind": "10 checklist criteria; curriculum remains reference"
+  },
+  {
+    "source": "_docs/hetzner-vps-hardening-checklist.md:all-44-checkboxes",
+    "target": ".scratch/hetzner-vps/issues/03-provision-and-validate-vps.md",
+    "kind": "44 criteria; per-host operator checklist remains reference"
+  },
+  {
+    "source": "_docs/hetzner-vps-agent-coding-plan.md:final-acceptance-checklist",
+    "target": ".scratch/hetzner-vps/issues/03-provision-and-validate-vps.md",
+    "kind": "23 criteria in same provisioning issue"
+  },
+  {
+    "source": "_experiments/skill-catalog/README.md:TODO-03-and-28-links",
+    "target": ".scratch/claude-setup/issues/03-starter-skills.md; .scratch/jev/issues/01-explore-jev.md",
+    "kind": "reference updates"
+  },
+  {
+    "source": "_experiments/skill-catalog/catalog.ts:starter-source-label",
+    "target": ".scratch/claude-setup/issues/03-starter-skills.md",
+    "kind": "reference metadata update"
+  }
+]

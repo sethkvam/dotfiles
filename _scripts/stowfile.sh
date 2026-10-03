@@ -39,7 +39,7 @@ fi
 
 # The account watcher is copied by install-codex-limit-watch.py so it survives
 # temporary worktree removal and changes to the checkout.
-packages=(stow tmux emacs zsh omz git ssh npm mise uv ai-credits x-bookmarks agents)
+packages=(stow tmux emacs zsh omz git ssh npm mise uv ai-credits agents)
 skill_options=(--target "$target")
 [[ $action != --delete ]] || skill_options+=(--delete)
 for option in "${options[@]}"; do

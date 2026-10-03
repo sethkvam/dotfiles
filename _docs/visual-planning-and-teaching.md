@@ -1,9 +1,6 @@
 # Visual planning and teaching
 
-Use the existing skills for one decision or one short lesson. This implements the
-reuse recommendation from todo issues [#300](https://github.com/sethkvam/todo/issues/300)
-and [#261](https://github.com/sethkvam/todo/issues/261). No plugin, new skill, or
-background automation is required.
+Use the existing skills for one decision or one short lesson.
 
 ## Make one decision: show-me + grilling
 
@@ -22,22 +19,6 @@ settled facts, open choices, and your recommendation. Ask the current
 round of independent questions together. Keep the discussion within this
 one decision. Once we agree, record the decision and its revisit condition.
 ```
-
-### Archived pilot: find worthwhile todo issues
-
-This pilot was retired with iMessage Todo on 2026-10-02.
-
-The user identified review noise, rather than startup waiting, as the friction.
-The GitHub-first shortlist reads existing `sethkvam/todo` issues and should prioritize dotfiles, personal automation, and AI agents,
-with a concrete first step that fits within two hours. AI may analyze public
-link content only; private message notes stay local.
-
-The [shortlist design](zzzz_Archive/imessage-todo/_docs/todo-shortlist-design.md) records those decisions,
-the implemented first version, and its acceptance checks.
-The [archived operator guide](zzzz_Archive/imessage-todo/_docs/todo-shortlist.md)
-preserves its historical instructions. The earlier
-[CLI measurements](zzzz_Archive/imessage-todo/_docs/research/cli-cleanup-2026-09-06.md) remain useful evidence but
-do not decide which ideas deserve attention.
 
 ## Learn one thing: teach + the existing plan
 

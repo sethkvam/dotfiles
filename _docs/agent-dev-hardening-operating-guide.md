@@ -1,5 +1,8 @@
 # Agent-Development Hardening Operating Guide
 
+Project progress is tracked in the [Local Markdown issue](../.scratch/host-hardening/issues/01-review-host-and-remote-hardening.md).
+The procedures below are reusable reference instructions.
+
 This guide describes the local Codex safeguards and Claude Code setup managed
 by this dotfiles repository. It is an operating procedure, not a claim that
 hooks or rules form a complete security boundary. The sandbox and explicit
@@ -282,21 +285,21 @@ option. Then validate the host integration:
 These checks gather evidence only. Do not let an agent change host security,
 backup, identity, repository, or production settings automatically.
 
-- [ ] **FileVault:** Confirm full-disk encryption is enabled and recovery access
+- **FileVault:** Confirm full-disk encryption is enabled and recovery access
   is stored according to your recovery policy.
-- [ ] **System Integrity Protection:** Confirm SIP is enabled. Investigate any
+- **System Integrity Protection:** Confirm SIP is enabled. Investigate any
   disabled or partially disabled state before running untrusted development
   tools.
-- [ ] **Firewall:** Confirm the macOS application firewall is enabled and review
+- **Firewall:** Confirm the macOS application firewall is enabled and review
   allowed inbound applications and stealth-mode policy.
-- [ ] **Recent backups:** Confirm the latest backup completed recently enough,
+- **Recent backups:** Confirm the latest backup completed recently enough,
   is encrypted where appropriate, and has a tested restoration path.
-- [ ] **Branch protection:** Inspect important remote branches for required
+- **Branch protection:** Inspect important remote branches for required
   reviews, required status checks, force-push restrictions, deletion
   restrictions, and administrator bypass policy.
-- [ ] **Credential rotation:** Review credential age, scope, last use, owners,
+- **Credential rotation:** Review credential age, scope, last use, owners,
   and revocation paths. Rotate stale, shared, over-scoped, or exposed secrets.
-- [ ] **Production-key separation:** Confirm production keys are not present in
+- **Production-key separation:** Confirm production keys are not present in
   development `.env` files, shell startup, agent config, CI variables for
   unrelated repositories, or general-purpose credential profiles.
 

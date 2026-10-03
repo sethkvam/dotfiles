@@ -177,7 +177,7 @@ the [profile guide](../docs/agents/model-profiles.md) explains selection.
 `STOWED/agents/.codex/AGENTS.md` is a relative symlink to it, so Codex loads the
 same content through `~/.codex/AGENTS.md` without a second copy or a prompt-time
 include. After installation, `codex debug prompt-input "instruction smoke"`
-should include the shared todo-capture, GitHub diagnostics, and progress rules.
+should include the shared GitHub diagnostics and progress rules.
 Start a fresh Codex session or Desktop task to load the updated instructions and
 skill catalog.
 
@@ -257,8 +257,7 @@ the shared Stow sources.
   from the private `sethkvam/blender_mcp` development copy and restore its
   environment separately. GitHub access is required. The Brewfile's `blender-mcp-server`
   uv tool is a different upstream project from the `blender_mcp` submodule.
-- [Operational guides](README.md): configure Messages, issue trackers, and other
-  account-dependent tools when needed.
+- [Operational guides](README.md): configure account-dependent tools when needed.
 - Rust: the Brewfile installs `rustup`; choose a toolchain with `rustup` when a
   project needs it. macOS defaults, keyboard imports, and VPS scripts stay manual.
 

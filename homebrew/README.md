@@ -42,11 +42,8 @@ flowchart TD
     brewManifest -->|declares| npmGlobals
 
     dockerTap["docker/tap"] -->|provides| sbx["sbx"]
-    xdevTap["xdevplatform/tap"] -->|provides| xurl["xurl"]
     taps --> dockerTap
-    taps --> xdevTap
     casks --> sbx
-    casks --> xurl
 
     visualStudioCode["Visual Studio Code"] -->|hosts| vscodeExtensions
     casks --> visualStudioCode
@@ -101,7 +98,6 @@ than end-user tools themselves.
 | Item                                                               | What it provides                                                |
 | ------------------------------------------------------------------ | --------------------------------------------------------------- |
 | [`docker/tap`](https://github.com/docker/homebrew-tap)             | Docker's Homebrew releases, used here for `sbx`.                |
-| [`xdevplatform/tap`](https://github.com/xdevplatform/homebrew-tap) | X Developer Platform's Homebrew releases, used here for `xurl`. |
 
 ## Formulae
 
@@ -150,7 +146,6 @@ Casks install macOS applications and vendor-distributed command-line tools.
 | ------------------------------------------------------------ | --------------------------------------------------------------------- |
 | [`1password-cli`](https://developer.1password.com/docs/cli/) | Accesses 1Password vault data and integrations from the command line. |
 | [`codex`](https://learn.chatgpt.com/docs/codex/cli)          | Runs OpenAI's coding agent from the terminal.                         |
-| [`xdevplatform/tap/xurl`](https://docs.x.com/tools/xurl)     | Sends authenticated, curl-like requests to the X API.                 |
 | [`docker/tap/sbx`](https://docs.docker.com/ai/sandboxes/)    | Runs AI coding agents in isolated microVM environments.               |
 | [`visual-studio-code`](https://code.visualstudio.com/)       | Provides Microsoft's extensible source-code editor.                   |
 

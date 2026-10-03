@@ -1,5 +1,8 @@
 # Production AI Engineering Learning Plan
 
+Project progress is tracked in the [Local Markdown issue](../.scratch/ai-engineering-learning/issues/01-complete-curriculum-readiness-review.md).
+The procedures below are reusable reference instructions.
+
 ## Purpose
 
 Build the skills needed to design, operate, and debug reliable AI systems in production—not just write prompts. The plan is self-paced; use one module per week for a 12-week track, or stretch each module as needed.
@@ -234,13 +237,13 @@ Exit criteria:
 
 ## Completion Checklist
 
-- [ ] A versioned production-style AI harness exists.
-- [ ] Context and cache choices are measured and documented.
-- [ ] Latency and throughput bottlenecks are understood.
-- [ ] Structured output and tool calls are validated and idempotent.
-- [ ] Agent loops have budgets and explicit termination conditions.
-- [ ] Retrieval has component and end-to-end evaluations.
-- [ ] Traces expose latency, error, quality, and cost signals without retaining sensitive content unnecessarily.
-- [ ] Safety and tenant-isolation tests pass.
-- [ ] Adaptation and optimization choices are supported by comparative evidence.
-- [ ] The failure lab and final readiness review are complete.
+- A versioned production-style AI harness exists.
+- Context and cache choices are measured and documented.
+- Latency and throughput bottlenecks are understood.
+- Structured output and tool calls are validated and idempotent.
+- Agent loops have budgets and explicit termination conditions.
+- Retrieval has component and end-to-end evaluations.
+- Traces expose latency, error, quality, and cost signals without retaining sensitive content unnecessarily.
+- Safety and tenant-isolation tests pass.
+- Adaptation and optimization choices are supported by comparative evidence.
+- The failure lab and final readiness review are complete.

@@ -1,0 +1,27 @@
+# 04: REVISED: Register the guard in local Claude settings
+
+Category: enhancement
+Status: needs-triage
+State: open
+Owner: sethkvam/dotfiles
+Blocked by: None recorded; confirm during triage.
+Legacy ID: TODO 04
+Original status: In progress
+
+**What to build:** REVISED: Register the guard in local Claude settings.
+
+## Imported scope and acceptance criteria
+
+- **Group:** Do first — revised minimum setup
+- **Estimate:** 15–25 minutes
+
+- [ ] Reuse the [tracked Bash guard](../../../STOWED/agents/.local/share/bash-guard/bash-guard.sh). Apply hook registration and native permission choices deliberately on this Mac; document portable defaults for future installations.
+
+Marked in progress per the user's update; completion and fresh-session loading still need verification.
+
+## Source
+
+- Legacy TODO 04: `_docs/todos/claude-setup_01-25/04-local-claude-guard.md` at `fa483fe6d7a7b29bca26f5f63e3dadd80f03d39f`.
+- [Original snapshot](../../../_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/04-local-claude-guard.md).
+
+## Comments

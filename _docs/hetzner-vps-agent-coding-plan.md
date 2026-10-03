@@ -1,5 +1,8 @@
 # Hetzner VPS Cloud Agentic Coding Plan
 
+Project progress is tracked in the [Local Markdown issue](../.scratch/hetzner-vps/issues/03-provision-and-validate-vps.md).
+The procedures below are reusable reference instructions.
+
 ## Outcome
 
 Bring a newly provisioned Hetzner Ubuntu VPS from first contact to a secure,
@@ -321,7 +324,7 @@ window is optional for human observation.
 ### Set up the browser tools
 
 1. Complete host hardening and the Phase 5 sandbox checks first. Resolve the
-   sandbox prerequisites tracked in the [readiness TODO](todos/27-hetzner-vps-provisioning.md).
+   sandbox prerequisites tracked in the [readiness TODO](../.scratch/hetzner-vps/issues/01-fix-provisioning-readiness.md).
 2. Install a supported Node.js release as `coder` for Playwright CLI, following
    the selected project's runtime version. Node is needed for these browser
    tools even though the native Codex CLI does not require it.
@@ -619,32 +622,32 @@ failure modes.
 
 ## Final acceptance checklist
 
-- [ ] Provider console/rescue access is known and tested.
-- [ ] Ubuntu is supported, updated, and reboot-tested.
-- [ ] `admin` has sudo; `coder` does not.
-- [ ] Root/password/keyboard-interactive SSH logins are disabled.
-- [ ] Public-address scans show no reachable TCP services.
-- [ ] SSH over Tailscale survives reconnect and reboot.
-- [ ] Tailnet policy grants TCP 22 to the VPS only from the designated Mac.
-- [ ] Tailscale key expiry and console recovery are intentional and recorded.
-- [ ] Host and cloud firewall rules match the recorded policy.
-- [ ] Automatic security updates are enabled and observable.
-- [ ] Agent runs only as `coder`, in workspace-write mode, with approvals.
-- [ ] Agent network access is off by default.
-- [ ] For web projects, Phase 5a passed in the actual VPS agent session: start,
+- Provider console/rescue access is known and tested.
+- Ubuntu is supported, updated, and reboot-tested.
+- `admin` has sudo; `coder` does not.
+- Root/password/keyboard-interactive SSH logins are disabled.
+- Public-address scans show no reachable TCP services.
+- SSH over Tailscale survives reconnect and reboot.
+- Tailnet policy grants TCP 22 to the VPS only from the designated Mac.
+- Tailscale key expiry and console recovery are intentional and recorded.
+- Host and cloud firewall rules match the recorded policy.
+- Automatic security updates are enabled and observable.
+- Agent runs only as `coder`, in workspace-write mode, with approvals.
+- Agent network access is off by default.
+- For web projects, Phase 5a passed in the actual VPS agent session: start,
       inspect, interact, diagnose, fix, reload, and verify the app.
-- [ ] Dev servers and browser control endpoints remain local; optional Mac
+- Dev servers and browser control endpoints remain local; optional Mac
       viewing uses an SSH tunnel, and browser access has its own scoped policy.
-- [ ] No production or general-purpose credentials exist on the VPS.
-- [ ] Git credentials are repository-scoped and revocable.
-- [ ] One task maps to one worktree.
-- [ ] Untrusted code uses a container or disposable VPS.
-- [ ] No Docker/container port is publicly reachable.
-- [ ] The reusable snapshot predates Tailscale and agent/Git/service authentication.
-- [ ] Any post-Tailscale DR snapshot is labeled non-clonable with node-reset instructions.
-- [ ] Backup, snapshot, credential revocation, and rebuild procedures are
+- No production or general-purpose credentials exist on the VPS.
+- Git credentials are repository-scoped and revocable.
+- One task maps to one worktree.
+- Untrusted code uses a container or disposable VPS.
+- No Docker/container port is publicly reachable.
+- The reusable snapshot predates Tailscale and agent/Git/service authentication.
+- Any post-Tailscale DR snapshot is labeled non-clonable with node-reset instructions.
+- Backup, snapshot, credential revocation, and rebuild procedures are
       documented and tested.
-- [ ] Linux dotfiles are validated independently from the existing macOS setup.
+- Linux dotfiles are validated independently from the existing macOS setup.
 
 ## Sources
 

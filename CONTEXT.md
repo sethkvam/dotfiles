@@ -2,8 +2,6 @@
 
 Personal configuration and provisioning sources for repeatable local and remote development environments.
 
-[Retired iMessage Todo terminology](_docs/zzzz_Archive/imessage-todo/_docs/glossary.md) is preserved in the archive.
-
 ## AI usage accounting
 
 **Credit**:

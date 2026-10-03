@@ -29,13 +29,6 @@ STOWED/ai-credits/.local/share/ai-credits/swiftbar/*
 !STOWED/agents/.local/share/
 !STOWED/agents/.local/share/bash-guard/
 !STOWED/agents/.local/share/bash-guard/bash-guard.sh
-# Keep the X bookmark importer in its Stow package.
-!STOWED/x-bookmarks/.local/
-!STOWED/x-bookmarks/.local/bin/
-!STOWED/x-bookmarks/.local/bin/x-bookmarks
-!STOWED/x-bookmarks/.local/lib/
-!STOWED/x-bookmarks/.local/lib/x-bookmarks/
-!STOWED/x-bookmarks/.local/lib/x-bookmarks/x_bookmarks.py
 #.zshrc.local
 #.gitconfig.local
 !.gitconfig.local.personal

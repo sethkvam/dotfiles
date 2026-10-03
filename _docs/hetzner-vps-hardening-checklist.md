@@ -1,5 +1,8 @@
 # Hetzner Ubuntu VPS Hardening Checklist
 
+Project progress is tracked in the [Local Markdown issue](../.scratch/hetzner-vps/issues/03-provision-and-validate-vps.md).
+The procedures below are reusable reference instructions.
+
 This is the ordered operator runbook for a fresh Hetzner Ubuntu VPS used for
 interactive cloud agentic coding. It assumes Ubuntu 24.04 LTS or 26.04 LTS,
 `admin` as the human sudo account, `coder` as the non-sudo development account,
@@ -136,18 +139,18 @@ YubiKey secret, Hetzner API token, Tailscale auth key, or service credential.
 
 Manual, before connecting:
 
-- [ ] Confirm the provisioned key is a 1Password **SSH Key** item, not only a
+- Confirm the provisioned key is a 1Password **SSH Key** item, not only a
       document or secure note.
-- [ ] Enable 1Password Settings > Developer > Use the SSH Agent.
-- [ ] Register both physical YubiKeys as 1Password security keys.
-- [ ] Enable Hetzner account 2FA. Hetzner's current YubiKey instructions use
+- Enable 1Password Settings > Developer > Use the SSH Agent.
+- Register both physical YubiKeys as 1Password security keys.
+- Enable Hetzner account 2FA. Hetzner's current YubiKey instructions use
       YubiKey OTP, so confirm the models support that interface.
-- [ ] Store 1Password and Hetzner recovery material somewhere available when
+- Store 1Password and Hetzner recovery material somewhere available when
       1Password and the everyday YubiKey are both unavailable.
-- [ ] Keep one YubiKey physically separate as the backup.
-- [ ] Generate or identify separate 1Password SSH keys for `admin` and `coder`.
+- Keep one YubiKey physically separate as the backup.
+- Generate or identify separate 1Password SSH keys for `admin` and `coder`.
       The original provisioned/root key is transitional.
-- [ ] Download only the bootstrap, administrator, and coder public keys into a
+- Download only the bootstrap, administrator, and coder public keys into a
       private scratch directory. They may refer to two or three distinct keys,
       depending on whether the bootstrap key is reused temporarily:
 
@@ -162,10 +165,10 @@ Manual, before connecting:
   install -m 0600 ~/Downloads/hetzner-vps-keys/coder.pub ~/.ssh/hetzner-coder.pub
   ```
 
-- [ ] Create `admin.keys` and `coder.keys`, one OpenSSH public key per line.
+- Create `admin.keys` and `coder.keys`, one OpenSSH public key per line.
       `admin.keys` may also contain both separately generated YubiKey FIDO2
       public keys. Do not include private keys or non-resident handle files.
-- [ ] Record every public-key fingerprint and its corresponding 1Password item
+- Record every public-key fingerprint and its corresponding 1Password item
       or physical YubiKey.
 
 Suggested temporary Mac SSH entry for the provisioned root key:
@@ -196,17 +199,17 @@ Sources: [1Password SSH agent](https://www.1password.dev/ssh/agent),
 
 Manual, in Hetzner Console:
 
-- [ ] Record server ID, name, location, architecture, image, IPv4, and IPv6.
-- [ ] Confirm Ubuntu is 24.04 LTS or 26.04 LTS. Rebuild now if the wrong image
+- Record server ID, name, location, architecture, image, IPv4, and IPv6.
+- Confirm Ubuntu is 24.04 LTS or 26.04 LTS. Rebuild now if the wrong image
       was selected; do not release-upgrade during bootstrap.
-- [ ] Enable server deletion protection.
-- [ ] Enable daily backups.
-- [ ] Attach a Cloud Firewall with one inbound rule: TCP 22 from the current
+- Enable server deletion protection.
+- Enable daily backups.
+- Attach a Cloud Firewall with one inbound rule: TCP 22 from the current
       trusted IPv4 `/32` and, only if used, trusted IPv6 `/128`.
-- [ ] Add no other inbound rule. Leaving the outbound-rule list empty allows
+- Add no other inbound rule. Leaving the outbound-rule list empty allows
       outbound traffic under Hetzner's documented firewall semantics.
-- [ ] Open the browser console and locate the Rescue controls.
-- [ ] If console access is available, record the server host-key fingerprint:
+- Open the browser console and locate the Rescue controls.
+- If console access is available, record the server host-key fingerprint:
 
   ```sh
   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
@@ -293,13 +296,13 @@ cd /usr/local/lib/hetzner-hardening
 
 Review:
 
-- [ ] `/etc/os-release`, kernel, disks, and mounts match the provisioned server.
-- [ ] No unexpected failed service exists.
-- [ ] Only expected listeners exist; on a fresh image this should principally
+- `/etc/os-release`, kernel, disks, and mounts match the provisioned server.
+- No unexpected failed service exists.
+- Only expected listeners exist; on a fresh image this should principally
       be SSH and provider/system services.
-- [ ] Current sshd effective settings and snippets are recorded.
-- [ ] No unexpected user or authorized key exists.
-- [ ] Cloud-init is complete.
+- Current sshd effective settings and snippets are recorded.
+- No unexpected user or authorized key exists.
+- Cloud-init is complete.
 
 Gate 4: explain every listener, failed unit, user, and authorized key before
 allowing mutation.
@@ -393,10 +396,10 @@ and reloads SSH. It restores the previous file if validation or reload fails.
 
 From fresh Mac terminals:
 
-- [ ] Key login as `admin` succeeds.
-- [ ] Key login as `coder` succeeds.
-- [ ] Root login fails.
-- [ ] Password-only login fails:
+- Key login as `admin` succeeds.
+- Key login as `coder` succeeds.
+- Root login fails.
+- Password-only login fails:
 
   ```sh
   ssh -o PubkeyAuthentication=no \
@@ -404,7 +407,7 @@ From fresh Mac terminals:
     admin@<PUBLIC_IPV4>
   ```
 
-- [ ] `ssh -G hetzner-bootstrap | grep -i forwardagent` reports `no`.
+- `ssh -G hetzner-bootstrap | grep -i forwardagent` reports `no`.
 
 Gate 6: do not close the known-good session until every fresh-connection test
 has the expected result.
@@ -648,15 +651,15 @@ sudo ./90-verify.sh | tee ~/hetzner-hardening-verification.txt
 The script exits nonzero for host-visible failures. Its provider/external-access
 warnings are mandatory manual checks, not failures it can prove locally.
 
-- [ ] Zero verifier failures.
-- [ ] Every listening socket is expected.
-- [ ] Hetzner Cloud Firewall has no public TCP 22 rule.
-- [ ] Public-IP SSH fails from the Mac.
-- [ ] SSH over Tailscale works for both users.
-- [ ] The narrow tailnet grant allows TCP 22 only from the designated Mac.
-- [ ] The Tailscale key-expiry choice and recovery path are recorded.
-- [ ] Deletion protection and backups remain enabled.
-- [ ] Both YubiKeys and recovery paths remain accounted for.
+- Zero verifier failures.
+- Every listening socket is expected.
+- Hetzner Cloud Firewall has no public TCP 22 rule.
+- Public-IP SSH fails from the Mac.
+- SSH over Tailscale works for both users.
+- The narrow tailnet grant allows TCP 22 only from the designated Mac.
+- The Tailscale key-expiry choice and recovery path are recorded.
+- Deletion protection and backups remain enabled.
+- Both YubiKeys and recovery paths remain accounted for.
 
 Gate 10: resolve every failure and consciously sign off every manual warning.
 
@@ -707,17 +710,17 @@ Only now proceed to the development phases in
 For web projects, complete [development Phase 5a](hetzner-vps-agent-coding-plan.md#phase-5a---give-the-agent-a-clickable-debuggable-web-app)
 before calling the agent environment ready:
 
-- [ ] Record compatible Node, Codex, Playwright CLI, and Chromium versions;
+- Record compatible Node, Codex, Playwright CLI, and Chromium versions;
       `admin` installs reviewed OS dependencies and `coder` runs the tools.
-- [ ] The dev server binds to loopback, with start/stop, readiness, log, and
+- The dev server binds to loopback, with start/stop, readiness, log, and
       fixture-reset instructions; each worktree has its own port and session.
-- [ ] The actual VPS agent can navigate, fill/click, view screenshots, inspect
+- The actual VPS agent can navigate, fill/click, view screenshots, inspect
       console/request errors, and read server logs.
-- [ ] The agent diagnoses an intentional local error, fixes the app, reloads,
+- The agent diagnoses an intentional local error, fixes the app, reloads,
       and verifies the corrected UI with before/after evidence.
-- [ ] Browser access is scoped and checked separately from command sandbox
+- Browser access is scoped and checked separately from command sandbox
       access. The public IPv4/IPv6 perimeter remains closed to dev/control ports.
-- [ ] Browser profiles and artifacts stay private; the browser/dev server stop
+- Browser profiles and artifacts stay private; the browser/dev server stop
       cleanly and fixtures can be reset. Optional Mac viewing uses an SSH tunnel.
 
 `setup.sh` and `90-verify.sh` cover host hardening. These development checks

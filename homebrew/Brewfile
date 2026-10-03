@@ -1,5 +1,4 @@
 tap "docker/tap"
-tap "xdevplatform/tap"
 # Static analysis and lint tool, for (ba)sh scripts
 brew "shellcheck"
 # Static checker for GitHub Actions workflow files
@@ -71,7 +70,6 @@ cask "1password-cli"
 # OpenAI's coding agent that runs in your terminal
 cask "codex"
 # Official OAuth-aware CLI for the X API
-cask "xdevplatform/tap/xurl"
 # Build, run, and govern agents across the software development lifecycle
 cask "docker/tap/sbx"
 # Open-source code editor

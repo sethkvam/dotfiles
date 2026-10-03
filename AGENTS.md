@@ -21,7 +21,18 @@
 - Keep diagram refresh manual. Add hooks or CI regeneration only when explicitly
   requested and after checking the current Codex and Mermaid schemas.
 
-## Domain docs
+## Agent skills
 
-Use the single-context layout: `CONTEXT.md` at the repository root and
-repository-wide ADRs under `docs/adr/`. See `docs/agents/domain.md`.
+### Issue tracker
+
+Repository issues and specs use Local Markdown under `.scratch/<feature>/`.
+For capture, lookup, migration, or lifecycle changes, read `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+For triage, use the five default roles in `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Use the single-context layout: root `CONTEXT.md` and repository-wide `docs/adr/`.
+For domain terminology or recorded decisions, read `docs/agents/domain.md`.

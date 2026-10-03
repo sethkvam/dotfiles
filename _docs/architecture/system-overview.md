@@ -23,8 +23,6 @@ flowchart TD
         %% source[codexLimitWatchPackage]: STOWED/codex-limit-watch/**, _scripts/install-codex-limit-watch.py, _scripts/test-codex-limit-watch.py, _docs/codex-limit-watch.md
         codexLimitWatchPackage["Codex and Claude limit watcher"]
 
-        %% source[xBookmarksPackage]: STOWED/x-bookmarks/**, _scripts/test-x-bookmarks.py
-        xBookmarksPackage["X bookmark importer package"]
 
         %% source[_experiments_skill_catalog]: _experiments/skill-catalog/catalog.ts, _experiments/skill-catalog/activation.ts, _experiments/skill-catalog/schema.sql, _experiments/skill-catalog/static/**, _experiments/skill-catalog/README.md
         _experiments_skill_catalog["Experimental skill catalog and profile UI"]
@@ -119,8 +117,6 @@ flowchart TD
         %% source[STOWED_codex_limit_watch_forecast]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py, _docs/codex-limit-watch.md
         STOWED_codex_limit_watch_forecast["ResetBeacon public extra-reset forecast"]
         ntfyPushService["ntfy.sh and iPhone subscription"]
-        xBookmarkAccess["X OAuth app, credits, and bookmarks"]
-        githubTodoAccess["GitHub CLI auth and private todo repository"]
     end
 
     subgraph consumers["Provisioning and validation tools"]
@@ -147,18 +143,15 @@ flowchart TD
         codexLimitWatchRuntime["Installed Python watcher and user launchd job"]
         %% source[_scripts_install_codex_limit_watch_py]: _scripts/install-codex-limit-watch.py
         _scripts_install_codex_limit_watch_py["Manual watcher install and reload"]
-        xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
     end
 
     stowRunner -->|selects packages| stowedPackages
     stowRunner -->|selects package| aiCreditsPackage
-    stowRunner -->|selects package| xBookmarksPackage
     stowRunner -->|preflight and expose skills| _scripts_link_agent_skills_py
     stowedPackages -->|input| gnuStow
     stowedPackages -->|authored skill folders| _scripts_link_agent_skills_py
     aiCreditsPackage -->|input| gnuStow
     codexLimitWatchPackage -->|versioned inputs| _scripts_install_codex_limit_watch_py
-    xBookmarksPackage -->|input| gnuStow
     brewManifest -->|manifest| packageManagers
     _scripts_brewfile_helpers -->|install or parse export| packageManagers
     _scripts_brewfile_helpers -->|promote successful export| brewManifest
@@ -199,8 +192,6 @@ flowchart TD
         usageLedger["Metadata-only usage ledger"]
         creditStatus["tmux and optional SwiftBar status"]
         codexResetAlert["Mac and iPhone limit notifications"]
-        todoInbox["Private GitHub todo issues"]
-        xBookmarkReceipts["Local bookmark ID receipts"]
     end
 
     gnuStow -->|creates or refreshes| homeLinks
@@ -227,12 +218,6 @@ flowchart TD
     codexLimitWatchRuntime -->|local notification| codexResetAlert
     codexLimitWatchRuntime -->|reset, timing, news, advisory and health| ntfyPushService
     ntfyPushService -->|pushes| codexResetAlert
-    homeLinks -->|command| xBookmarksRuntime
-    xBookmarkAccess -->|read-only OAuth and paid reads| xBookmarksRuntime
-    githubTodoAccess -->|authenticated issue access| xBookmarksRuntime
-    localTools -->|xurl and GitHub CLI| xBookmarksRuntime
-    xBookmarksRuntime -->|creates only with apply| todoInbox
-    xBookmarksRuntime -->|records returned issue URLs| xBookmarkReceipts
 
     _docs_setup_md -->|manual sequence| stowRunner
     _docs_setup_md -->|manual restore| _scripts_brewfile_helpers
@@ -245,10 +230,13 @@ flowchart TD
 
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class _docs_hetzner_vps_agent_coding_plan_md,_docs_hetzner_vps_agent_coding_plan_md_browser manual;
-    class _docs_setup_md,_scripts_local_config_py,_scripts_local_config_drift_check_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,_scripts_render_hetzner_vps_ts,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime manual;
+    class _docs_setup_md,_scripts_local_config_py,_scripts_local_config_drift_check_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,_scripts_render_hetzner_vps_ts,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert manual;
 ```
 
 ## Scope and evidence
+
+[X-bookmarks](../zzzz_Archive/x-bookmarks/README.md) is archived and excluded from active provisioning.
+Local Markdown work records live under `.scratch/`; they are repository inputs for manual agent work.
 
 Later lives in [sethkvam/later](https://github.com/sethkvam/later) and is outside
 this repository's provisioning graph. See [the migration handoff](../later.md).
@@ -269,7 +257,6 @@ active provisioning and validation as of 2026-10-03.
 | Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute, official RSS hourly, and ResetBeacon's public forecast every 15 minutes for third-party advisories. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
-| X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
 | Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated skill roots into private ignored SQLite state. The loopback UI edits groups and agent/global/project profiles, previews changes, and explicitly applies local links and visibility settings with durable backups and Undo. Temporary-home apply/undo and browser checks cover the implementation; actual host adoption and fresh agent-session loading remain pending. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | VPS field guide | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_scripts/render-hetzner-vps.ts`, `_docs/hetzner-vps.html` | Manual Bun Markdown rendering embeds both guides into one offline HTML file. `--check` verifies source freshness; browser checkmarks are personal local state. |

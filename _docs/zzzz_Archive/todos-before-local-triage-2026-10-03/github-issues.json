@@ -1,0 +1,425 @@
+[
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/1",
+      "title": "change emacs package installs to automatic",
+      "issue_number": 1,
+      "body": null,
+      "state": "closed",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": null,
+      "milestone": null,
+      "state_reason": "not_planned",
+      "comments": 0,
+      "created_at": "2018-05-18T06:04:37Z",
+      "updated_at": "2026-08-03T00:57:13Z",
+      "closed_at": "2026-08-03T00:57:13Z",
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/1",
+      "display_title": "change emacs package installs to automatic"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/7",
+      "title": "Build a local Codex and OpenCode credit estimator",
+      "issue_number": 7,
+      "body": "## Problem\n\nThe work account provides 1,000 Codex credits per allowance window and 4,000 credits per month, but exposes no usable account meter before cutoff. All relevant usage occurs through Codex CLI, Codex Desktop, and OpenCode on one work Mac. Build a privacy-preserving local credit estimate from native usage metadata so remaining capacity is visible during terminal and desktop work.\n\nThis is a calibrated estimate, not authoritative provider accounting.\n\n## Domain language\n\nUse the canonical terms in `CONTEXT.md`: Usage Event, Usage Ledger, Rate Card, Allowance Window, Credit Estimate, Partial Estimate, Unverified Source, Unpriced Usage, and Calibration.\n\nThe foundational source and privacy decision is recorded in `docs/adr/0001-estimate-ai-credits-from-local-metadata.md`.\n\n## Accepted design\n\n- Package the tool as a self-contained `ai-credits` GNU Stow package.\n- Use Python from the repository's existing mise-managed runtime and only the standard library.\n- Keep machine-local state outside Git.\n- Store only timestamps, source identifiers, model and service tier, token counters, calculated credits, and deduplication identifiers.\n- Never copy prompts, responses, repository paths, filenames, tool output, or raw message JSON into the Usage Ledger.\n- Do not call a personal-machine or server account meter. Local metadata is the primary source.\n- Do not install, launch, or enable third-party applications automatically.\n\n## Usage sources\n\n### Codex CLI and Codex Desktop\n\nRead active and archived Codex JSONL session logs incrementally.\n\n- Use each `token_count.info.last_token_usage` as the per-model-call Usage Event.\n- Treat `cached_input_tokens` as a subset of `input_tokens`; uncached input is `input_tokens - cached_input_tokens`.\n- Treat reasoning output as a subset of output; do not add it twice.\n- Resolve the model from the preceding chronological `turn_context` state.\n- Resolve the service tier from chronological `thread_settings.service_tier` transitions.\n- Use cumulative token totals only for reconciliation or recovery, never as additional billable events.\n- Mark unresolved model/tier, malformed counters, schema drift, or nonzero unsupported `cache_write_input_tokens` visibly partial or unpriced.\n\nCodex rollout JSONL is not a documented stable API. Version/schema checks and fixtures are required.\n\n### OpenCode\n\nRead assistant-message token metadata from `~/.local/share/opencode/opencode.db` without selecting raw message content into Python.\n\n- Select only message ID, session ID, timestamps, provider, model, token counters, completion state, and any proven service-tier field through SQLite `json_extract` projections.\n- Upsert by message ID because assistant messages may accumulate several model steps while tool calls complete.\n- Rescan the cursor timestamp inclusively and retain incomplete message IDs until completion.\n- Do not add session token aggregates to assistant-message totals; session aggregates are reconciliation-only.\n- Version/schema-gate `message` versus newer storage structures.\n- Ship the adapter as an **Unverified Source** until one populated OpenCode 1.18.10 work-account turn validates JSON paths, step accumulation, model/provider values, cache semantics, and any service-tier persistence.\n\n## Accounting\n\n- Default to the current published standard Enterprise rate card, stored as a versioned editable configuration with an effective date.\n- Calculate: `(uncached input * input rate) + (cached input * cached-input rate) + (output * output rate)`.\n- Apply only recognized model and service-tier multipliers.\n- Never silently price an unknown model, tier, or token category.\n- An Allowance Window starts with its first priced Usage Event and lasts 168 hours with a 1,000-credit allowance.\n- Infer windows by replaying available history. Provide an explicit reset-time correction command.\n- Show calendar-month usage informationally; do not enforce a separate monthly cutoff.\n- Preserve Rate Card versions so later changes do not silently rewrite historical calculations.\n\n## CLI and state behavior\n\nProvide at least:\n\n- `ai-credits status` for the detailed human-readable Credit Estimate.\n- `ai-credits status --compact` for tmux and menu-bar use.\n- `ai-credits status --json` as a metadata-only integration seam.\n- `ai-credits doctor` for runtime, source-schema, history-coverage, Rate Card, renderer, and source-verification status.\n- `ai-credits rebuild` for an explicit full replay from native metadata.\n- an explicit allowance reset-time correction command.\n- `ai-credits calibrate exhausted` to record a real cutoff, report the implied correction, and require review before changing future estimates.\n\nNormal refreshes must process only new or changed native records. Protect concurrent tmux/SwiftBar invocations from corrupting state.\n\nFirst run should backfill enough available history to reconstruct anchored windows. If native history cannot prove complete coverage, show a Partial Estimate rather than treating the missing period as zero.\n\n## Visibility and alerts\n\n### tmux\n\n- Add a compact status item using tmux's asynchronous command substitution.\n- Target an approximately 15-second refresh.\n- Preserve the existing status line and make absence/failure cheap and non-blocking.\n\n### SwiftBar\n\n- Ship an optional executable SwiftBar plugin with an approximately 30-second refresh.\n- Configure it only when SwiftBar is already installed and the user explicitly selects a plugin directory.\n- Display remaining weekly credits and reset time, with a dropdown for detailed status and doctor output.\n\n### Notchy\n\n- Do **not** implement a direct Notchy socket publisher yet. The public documentation mentions JSON on loopback port 9999 but does not publish a payload contract.\n- Keep `status --json` stable enough to support a later adapter after the Notchy contract is verified.\n- Document Notchy as optional and currently unverified.\n\n### Notifications\n\nNotify at most once per Allowance Window when estimated remaining credits cross 250, 100, 50, and exhaustion. Persist notification state so frequent renderer refreshes do not repeat alerts.\n\n## Installation and removal\n\n- Core CLI and tmux integration are managed through Stow.\n- SwiftBar and Notchy remain optional and disabled unless already installed and explicitly enabled.\n- Setup must report what is active, optional, missing, or unverified.\n- Missing prerequisites must fail with guidance; setup must not auto-install software or mutate unrelated host configuration.\n- Document validation, reset/calibration operations, machine-local state location, privacy boundary, and uninstall steps.\n\n## Validation and acceptance criteria\n\n- Synthetic Codex fixtures cover model/tier state transitions, cached input, reasoning output, cumulative-total reconciliation, missing ordering state, unknown fields, malformed counters, and schema drift.\n- Synthetic OpenCode fixtures cover mutable assistant messages, multi-step accumulation, inclusive cursor replay, deduplication, incomplete messages, schema versions, missing tier, and session-total non-double-counting.\n- Tests prove prompts, responses, paths, filenames, tool output, and raw message JSON never enter the Usage Ledger.\n- Tests prove concurrent refreshes cannot double-count or corrupt state.\n- Tests cover anchored 168-hour windows, monthly informational totals, rate-card versioning, unknown pricing, partial history, notification deduplication, reset correction, and reviewed cutoff calibration.\n- tmux and SwiftBar renderers consume the same Credit Estimate and degrade safely when the collector is unavailable.\n- `doctor` distinguishes implemented, verified, unverified, partial, and unpriced states without claiming exact provider usage.\n- A work-Mac smoke test verifies one completed Codex CLI turn, one Codex Desktop turn, and one OpenCode turn before calling each source operationally verified.\n- Update `_docs/architecture/system-overview.md` because this adds a Stow package, managed local target, and validation path.\n- Run `bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md` and report clearly if `mmdc` is unavailable.\n- Run repository-relevant syntax, unit, privacy-boundary, and integration tests plus `git diff --check`.\n\n## Out of scope\n\n- Scraping or bypassing employer/provider account controls.\n- Cross-device aggregation.\n- Retaining work content.\n- Automatically changing rates after a cutoff.\n- Automatically installing SwiftBar or Notchy.\n- A guessed Notchy port-9999 protocol.\n- Claiming the Credit Estimate is an exact account balance.\n",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "ready-for-agent",
+          "color": "0E8A16",
+          "description": "Fully specified and ready for an AFK agent"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-08-06T04:24:28Z",
+      "updated_at": "2026-08-06T04:24:28Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/7",
+      "display_title": "Build a local Codex and OpenCode credit estimator"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/23",
+      "title": "Scope Later validation and keep build logs concise",
+      "issue_number": 23,
+      "body": "## Problem Statement\n\nLater development can spend unnecessary agent context and developer time on repeated broad validation, verbose command output, repeated investigation, and retries of unavailable UI automation. The owner wants checks proportional to the changed behavior while retaining confidence in persistence, account isolation, ingestion, synchronization, reading decisions, and summary accounting.\n\nRecorded validation shows that the core suite can complete in about three seconds, while simulator sessions and failed Mac automation startup can take much longer. These are historical observations, not a token-usage audit or proof that every earlier check was unnecessary.\n\n## Solution\n\nIntroduce concise Later-specific agent guidance and a small extension to the existing build-command interface. Select checks by affected behavior, run focused checks while iterating, and run the appropriate broader checks once at completion. Capture complete command logs locally while returning concise results and bounded failure diagnostics.\n\nKeep the workflow understandable to a small team. Agents choose validation using changed behavior and callers; there is no automatic dependency classifier or persistent result cache.\n\n## User Stories\n\n1. As the owner, I want checks proportional to each change, so that routine edits consume less development time and agent context.\n2. As an implementing agent, I want a concise validation matrix, so that I can choose checks without rereading historical evidence.\n3. As an implementing agent, I want to filter core tests, so that iteration focuses on affected behavior.\n4. As a maintainer, I want a full core run after core changes are complete, so that focused iteration does not miss regressions elsewhere.\n5. As a maintainer, I want Mac-only presentation changes checked in the native Mac app, so that their actual rendered behavior is verified.\n6. As a maintainer, I want shared UI changes built and checked on both platforms, so that platform differences remain visible.\n7. As a maintainer, I want collector and startup changes checked through existing process smoke tests, so that process boundaries remain covered.\n8. As a maintainer, I want relevant WebKit checks enabled for extraction changes, so that extraction behavior is verified in its real execution environment.\n9. As an implementing agent, I want successful output summarized, so that routine logs do not fill the task context.\n10. As an implementing agent, I want bounded failure diagnostics and a full local log, so that I can investigate without losing evidence.\n11. As an implementing agent, I want command exit statuses preserved, so that logging cannot turn failed validation into apparent success.\n12. As the owner, I want elapsed time reported for each major check, so that expensive validation is identifiable.\n13. As a maintainer, I want separate logs for each invocation, so that concurrent or repeated checks do not overwrite evidence.\n14. As an implementing agent, I want to record which later edits invalidate a passing check, so that I rerun checks for a concrete reason.\n15. As the owner, I want unavailable automation reported honestly, so that infrastructure failures are not mistaken for passing UI tests.\n16. As a maintainer, I want retries tied to an environment change or a specific transient-failure hypothesis, so that identical failures do not repeat without new evidence.\n17. As the owner, I want final reports to state checks performed and material omissions, so that I understand the evidence behind completion.\n18. As the owner, I want synthetic validation to preserve Later's privacy boundaries, so that improving tooling does not expose personal reading data or credentials.\n\n## Implementation Decisions\n\n- Add short app-specific agent instructions describing the validation matrix, iteration policy, retry policy, logging behavior, and final reporting expectations.\n- Extend the existing build-command interface rather than introducing a framework or separate orchestration system. Preserve existing Mac, phone, and test modes and their current destinations, cache configuration, and signing behavior.\n- Forward additional arguments in test mode as separate arguments to the existing Swift test invocation, allowing focused test filters. Preserve existing no-argument behavior.\n- Use a small shared logging helper at the command boundary. It must not evaluate reconstructed command strings.\n- Create unique temporary local log locations for each invocation. Capture complete standard output and standard error, preserve the underlying exit status, and report the check name, status, elapsed time, and absolute log path.\n- Successful checks emit a compact result rather than full command output. Failed checks emit a bounded diagnostic excerpt. When recognizable diagnostics are absent, provide a bounded fallback excerpt and the complete log path.\n- If logging cannot initialize, fail clearly before executing the check.\n- Keep check records in the task: command/scope, result, relevant code state, and subsequent edits that could invalidate the result. Do not build persistent caching or automatic invalidation infrastructure.\n- Use the following defaults, combining rows when a change crosses boundaries:\n\n| Changed behavior | Default validation |\n| --- | --- |\n| Mac-only layout or controls | Mac build and focused native inspection |\n| Shared UI | Mac and iPhone builds and affected interactions on each |\n| Core logic or persistence | Focused tests during iteration; full core suite at completion |\n| Collector or startup | Mac build and relevant existing process smoke checks |\n| Extraction or WebKit | Relevant extraction tests, enabling host WebKit where needed |\n| Documentation | Relevant document checks; app validation only when executable behavior is affected |\n| Architecture relationships | Existing Mermaid validation |\n\n- Repeat passing checks when subsequent changes can affect their result, a failure remains unresolved, or new evidence raises a specific concern.\n- After automation infrastructure fails, retry only for a concrete environmental change or bounded transient-failure hypothesis. For the known Mac automation-mode timeout, use available native inspection and interaction tools and report XCTest execution as unverified.\n- Preserve existing privacy and reading semantics. Routine checks use synthetic disposable stores. Live-provider, personal Messages, CloudKit, and physical-device checks remain distinct evidence and are not introduced as blanket gates.\n- Update the repository architecture overview only if implementation changes documented validation relationships, following existing repository rules.\n\n## Testing Decisions\n\n- Validate observable command behavior: focused-test arguments reach Swift tooling correctly, failures retain their exit status, full logs remain available, and displayed results stay concise with elapsed time and useful diagnostics.\n- Choose the smallest meaningful verification using existing repository tooling. No new test seam or dedicated fake-command harness is required.\n- Run one real focused Later core test to verify the updated command interface integrates with Swift tooling.\n- Review the written policy against representative Mac-only, shared-UI, persistence, and documentation changes; do not create an automated classifier to test prose.\n- Preserve existing Later regression tests and process smoke checks. No live provider calls, personal reading-list access, or app installation is needed to validate this tooling.\n\n## Out of Scope\n\n- Deleting existing application regression tests or weakening privacy, migration, sync, or accounting coverage.\n- Jev integration, AI category suggestions, summary-provider changes, or model selection changes.\n- Automatic test selection from Git diffs, persistent validation caches, a test scheduler, or new CI/release gates.\n- Repairing the Mac XCTest automation environment.\n- Changing app behavior, installing a build, or accessing the owner's personal reading data.\n- A retrospective token accounting audit or a guaranteed savings percentage.\n- Broad rewrites of global agent guidance or historical validation records.\n\n## Further Notes\n\nSuccess means agents can run focused checks through the established command interface, receive compact actionable results with complete local evidence, and explain why each check was selected or omitted. The policy should reduce avoidable work without making validation more complicated than the application changes it supports.\n\nHistorical timings motivate prioritization but do not establish current performance. Runtime, model-token usage, API cost, and subscription usage are separate measurements.\n\n",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "ready-for-agent",
+          "color": "0E8A16",
+          "description": "Fully specified and ready for an AFK agent"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-09-21T21:41:25Z",
+      "updated_at": "2026-09-21T21:41:25Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/23",
+      "display_title": "Scope Later validation and keep build logs concise"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/24",
+      "title": "Implement Later\u2019s reading desk on Mac",
+      "issue_number": 24,
+      "body": "## Problem Statement\n\nLater's Mac reading list still feels visually dense and mechanically disconnected compared with Things. Small, similarly weighted text, repeated controls, and a persistent diagnostics footer compete with the saved material. Reading replaces the list, so browsing several items requires repeatedly entering and leaving the reader.\n\nThe owner selected **B \u2014 The reading desk** from the current interactive prototype and accepted five refinements: a remembered resizable divider, quieter reader typography and decisions, distinct selection and keyboard focus, a stable reader toolbar with completion at the article's end, and compact discoverable status.\n\n## Solution\n\nMake the Mac library a stable sidebar, item list, and adjacent reader. Selecting an item shows it immediately in the reader while preserving the list's position. Each pane scrolls independently. Keep Later's Unread Links, Unread Texts, History, and Categories vocabulary.\n\nGive titles and readable content clear visual priority. Keep organization and reading decisions readily available through a stable reader toolbar, with Mark read also at the end of readable content. Place collection and download details behind one compact status control that remains available when the sidebar is hidden.\n\nRetain the same reading, privacy, category, download, and recovery semantics. Selection, viewing, fetching, editing, and searching never constitute a reading decision.\n\n## User Stories\n\n1. As the owner, I want the list beside the reader, so that I can browse without repeatedly returning to another screen.\n2. As the owner, I want a stable sidebar, so that Unread Links, Unread Texts, History, and Categories remain familiar destinations.\n3. As the owner, I want single-click selection to display an item, so that reading does not require an extra preview step.\n4. As the owner, I want selecting an item to leave it unread, so that only my explicit decision completes it.\n5. As the owner, I want a clear selected row, so that I can locate the article currently displayed.\n6. As a keyboard user, I want focus distinguished from selection, so that I know where the next keystroke will act.\n7. As a keyboard user, I want Up and Down to select adjacent visible items while the list has focus, so that browsing feels immediate.\n8. As a keyboard user, I want keys in article text and editors to retain their normal meaning, so that navigation does not interrupt reading or writing.\n9. As the owner, I want independent list and reader scrolling, so that reading does not move the list.\n10. As the owner, I want an article's position restored when I revisit it, so that I can continue where I stopped.\n11. As the owner, I want list position retained across temporary dialogs and pane changes, so that I keep my bearings.\n12. As the owner, I want to resize the list and reader, so that I can balance long titles against comfortable line lengths.\n13. As the owner, I want my preferred divider position remembered, so that reopening Later preserves my layout.\n14. As the owner, I want the layout to remain usable in a small window, so that reading and actions never become clipped.\n15. As the owner, I want larger, restrained list titles, so that I can scan a populated library comfortably.\n16. As the owner, I want long titles to wrap predictably and remain fully available in the reader, so that meaningful text is not lost.\n17. As the owner, I want source metadata subordinate to titles, so that repeated domains do not dominate the list.\n18. As the owner, I want the reader to use the same summary title or owner-edited title as the list, so that the selected item remains recognizable.\n19. As the owner, I want the publisher title and source attribution retained in Details, so that summarization does not erase provenance.\n20. As the owner, I want a quieter reader heading, so that article content receives appropriate emphasis.\n21. As the owner, I want a stable reader toolbar, so that categories, notes, and further actions stay in predictable places.\n22. As the owner, I want Mark read near the end of readable content, so that completion is available where I finish reading.\n23. As the owner, I want Dismiss and Restore to remain distinct from Mark read, so that History reflects my actual decisions.\n24. As the owner, I want Undo after a decision, so that I can recover from a slip without searching for the item.\n25. As the owner, I want a predictable next selection after a decision removes an item, so that I can continue browsing.\n26. As the owner, I want incoming links to preserve my current selection and scroll position, so that background collection does not interrupt me.\n27. As the owner, I want a newly received occurrence protected from a decision about an earlier occurrence, so that unseen material stays unread.\n28. As the owner, I want Quick Find to reveal the result in both panes, so that search takes me directly to the right item.\n29. As the owner, I want cancelling Quick Find to restore focus and context, so that exploration does not disturb my place.\n30. As the owner, I want category filtering and nested categories preserved, so that the redesign retains my organization.\n31. As the owner, I want category drag and drop to preserve reliable clicks and undo, so that organizing does not accidentally open or complete items.\n32. As the owner, I want new links, local text, title editing, and notes to remain accessible, so that the layout does not remove existing capabilities.\n33. As the owner, I want text and notes to keep their local privacy boundary, so that interface changes do not authorize new synchronization.\n34. As the owner, I want saved content to appear without unnecessary retrieval, so that offline reading remains dependable.\n35. As the owner, I want unavailable and partial saves clearly described, so that I can distinguish content from retrieval failures.\n36. As the owner, I want Retry, Download now, and Open original available when appropriate, so that a failed save does not trap me.\n37. As the owner, I want failed refreshes to retain the previous saved copy, so that retrying does not remove readable content.\n38. As the owner, I want live X content separately labeled, so that I know what depends on a network connection.\n39. As the owner, I want a compact status control, so that operational details remain available without occupying the reading surface.\n40. As the owner, I want status problems communicated with a label as well as color, so that failures remain understandable and accessible.\n41. As the owner, I want collection and download controls available with the sidebar hidden, so that window layout cannot hide recovery actions.\n42. As the owner, I want honest empty, loading, and no-selection states, so that every pane explains what is happening.\n43. As the owner, I want immediate feedback and restrained motion, so that repeated browsing feels direct.\n44. As a user of accessibility settings, I want readable light and dark appearances and support for increased contrast and reduced motion, so that the interface suits my needs.\n45. As a VoiceOver user, I want named panes, selection, controls, and status, so that the reading workflow is navigable without visual interpretation.\n46. As the owner, I want account changes to clear old content and transient context, so that one account's material cannot appear in another.\n47. As an iPhone user, I want existing phone navigation and reading behavior preserved, so that a Mac redesign does not regress the phone experience.\n\n## Implementation Decisions\n\n- **Selected direction:** implement B \u2014 The reading desk on Mac. This supersedes the earlier A quiet-list presentation for the Mac browsing surface. Keep the domain contracts and existing capabilities. Do not port the browser prototype into the native app.\n- **Ownership and seams:** keep the coupled Mac layout, selection, reader presentation, focus, and scroll work under one implementation owner. Reuse LibraryRootView, the existing Mac list presentation, LibraryModel, ReaderContentPane, TextContentPane, category views, Quick Find, and operational-status views. Add only narrowly scoped presentation helpers where needed; no new navigation framework, service layer, or generic state machine.\n- **Native split layout:** prefer the existing SwiftUI navigation boundary and supported native split-view APIs. Use a three-column NavigationSplitView if it satisfies the layout and restoration requirements on the project's supported deployment target. A small AppKit split-view adapter is acceptable only if native width persistence cannot be implemented reliably through the existing seam. Verify SDK-compatible official documentation before choosing APIs. No OS-target upgrade is required.\n- **Initial dimensions:** use approximately 220 points for the sidebar, 300\u2013340 for the list, and the remaining width for the reader. These are starting measurements, not pixel-lock acceptance criteria. Preserve usable minimum widths and allow the owner to drag the list/reader divider. Persist the preferred width in local UI preferences; clamp its applied width to the available window without overwriting the preference merely because a window becomes small.\n- **Compact windows:** when three useful columns do not fit, collapse the sidebar first. If list and reader still cannot coexist, show list or reader with an explicit Back to list action. Widening restores the split layout, selected identity, list position, and current reader position. Include a roughly 720-by-500-point window in native review. Never hide the only reader or leave actions offscreen.\n- **Selection behavior:** one click on a row selects it and shows its reader. The Mac split layout has no intermediate inline expansion and requires no Read article click. On a fresh nonempty destination, show the first visible item when no remembered selection exists. Empty destinations show an intentional empty reader. Selection itself never changes read state.\n- **Keyboard and focus:** while the list has focus, Up/Down changes selection and the reader immediately; Return transfers focus into the reader. Provide an accessible return-to-list focus action without clearing the selection. Preserve standard scrolling, text selection, typing, Tab navigation, and menu behavior in their own regions. Opening and dismissing dialogs returns focus to the initiating control or a surviving equivalent.\n- **Selection appearance:** selected rows retain a clear background when focus is in the reader. Keyboard focus has a separate visible treatment. Use native semantic colors and accessibility state; color alone must not convey selection or an error.\n- **Stable identity and scroll:** use item IDs and reading occurrence identity, not row indices, for selection, commands, and restoration. Retain list anchors per destination/filter and reader positions per item and occurrence for the current window session. Returning to the same item restores its position; a different item starts at its own saved position or the top. Saving this browsing history across launches is not required. Divider preferences persist separately.\n- **Incoming changes and decisions:** new items may appear in the list without stealing selection or moving the visible anchor. When an explicit reading decision removes the selected item, choose the next surviving item in the previous visible order, otherwise the preceding survivor, otherwise the empty state. Undo restores the prior item and decision according to the existing occurrence-safe contract. If a newer occurrence arrives for the displayed item, never silently retarget a pending decision to it; invalidate the stale decision context and expose that the item changed before another decision is accepted.\n- **Async content:** a late reply for an old selection must never replace the new reader. Reuse the existing account-generation and content-request protections. Do not tear down and refetch unchanged saved content on focus, resizing, toolbar updates, or status changes.\n- **Typography and density:** use the system font with regular-weight list titles around 14\u201315 points, a modest weight change for the selected title, and secondary source text around 11\u201312 points. Allow two title lines in the list and the full title in the reader. Keep headings, rows, and section labels on a consistent alignment. Start the reader heading around 26\u201328 points and body around 17\u201318 points with comfortable leading and approximately 55\u201375 characters per line where space allows. Adapt to supported text sizing and window width. These values guide native review; they are not screenshot-test constants.\n- **Reader content and actions:** keep source/summary ownership, title editing, Details, saved content, local text, notes, refresh, removal, and Open original through their existing commands. Put organization controls and further actions in a stable reader toolbar. Use a quieter Mark read control there and repeat Mark read at the end of the saved article/text body, before any separately labeled live embed. Both invoke the same occurrence-bound command. History uses the existing Restore action. Keep recovery and reading decisions available when content is unavailable; prevent duplicate in-flight decisions.\n- **Sidebar and categories:** retain Unread Links, Unread Texts, History, All items, Uncategorized, nested category filtering, multiple assignments, creation/management, and existing drag/drop rules. Hovering or cancelling a drag makes no assignment, and dragging must not accidentally select or mark an item read. Do not add category assignment to text items.\n- **Search and creation:** keep Command-K Quick Find and existing creation/editing commands reachable. Choosing a result navigates to the correct destination, reveals its row, and displays its reader; cancelling restores context. Retain existing create-item flows. A broader unified tabbed composer or creation-latency overhaul is a separate task.\n- **Status:** replace the multi-line always-visible diagnostics footer with one compact status button in a stable window-level location. Healthy state is quiet; work in progress and actionable failures have short truthful labels and accessible descriptions. The attention dot supplements the label. Clicking exposes the existing collection/download details and commands, including setup, last-check outcome, unresolved work, progress, cancellation/retry, and storage/removal where currently available. Keep the control reachable with the sidebar hidden. Do not hide mutation-blocking failures only inside the status popover.\n- **Content contracts:** preserve the accepted ADRs for exact-URL links, single-writer ownership, occurrence-bound decisions, private link sync, local text and notes, category identity, and public-content summary titles. Ordinary saved article viewing remains local. Missing/removed copies require the established explicit download behavior. Preserve the ADR-0009 amendment allowing a separately labeled live X embed alongside saved content. No new website requests arise merely from resizing or refocusing the existing reader.\n- **Motion and performance:** selection and keyboard navigation have no decorative animation or artificial delay. Respond to pointer-down immediately. Keep occasional popovers short and interruptible; respect reduced motion and reduced transparency. Use lazy/native list behavior for large libraries and avoid loading every reader as part of list rendering.\n- **Data boundary:** no reading-store schema, sync payload, collector, extraction, summary-provider, or network contract changes are planned. Store only UI width preferences newly; keep transient restoration state bounded to the current account/window session and clear it on account changes.\n\n## Testing Decisions\n\n- Prefer observable behavior at the existing native LibraryUITests seam with synthetic disposable stores. Reuse its launch fixtures, stable accessibility identifiers, and native interaction helpers. Assert selected content, enabled actions, reading counts/state, visible controls, focus destinations, and restored context rather than SwiftUI view structure or exact layout numbers.\n- Prior art includes the quiet-list/reader/Quick Find test, explicit-read and Undo/History tests, title-editing tests, category assignment/drag tests, compact reader-action tests, hidden-sidebar status tests, and saved-copy/unavailable/failed-refresh tests. Update the Mac interaction helpers to select directly; retain independent iPhone expectations.\n- Cover direct selection and keyboard selection without a reading decision; focus moving between panes; independent scroll and return-to-item restoration; resize, compact fallback, widening, and divider preference restoration after relaunch. Use native visual inspection where pixel/scroll assertions would be brittle.\n- Cover a decision removing the selected row, predictable next selection, Undo, a new insertion above the viewport, a newer occurrence arriving for the selected item, rapid selection with delayed content replies, and an account change. Reuse existing controllable fixtures; extend those fixtures narrowly only when a scenario cannot already be driven.\n- Cover Quick Find selection/cancellation, category filtering and drag cancellation, local text/notes, both Mark read placements invoking the same behavior, disabled/repeated actions, unavailable content, retained content after failed refresh, and status/recovery access with the sidebar hidden.\n- Use existing CategoryTests and ContentCacheTests only for touched category/cache behavior; use existing occurrence/account tests if the implementation changes those contracts. No new low-level presentation test framework or duplicate tests for each view helper.\n- Native visual and interaction review must include a realistic populated list with mixed title lengths, dark and light appearances, compact and wide windows, divider dragging, keyboard-only use, increased contrast, reduced motion, and a focused VoiceOver pass. Compare against selected B while applying the accepted refinements. Inspect long lists and rapid selection for visible stalls; no new benchmark framework or invented performance threshold.\n- Run a Mac build and the focused native Mac tests affected by the change. If shared reader/control code changes, also build iPhone and check its affected flows. If core behavior changes, follow the repository's focused-then-full core-test guidance. Do not run unrelated suites as blanket gates.\n- Record elapsed times, results, fixture scope, and omissions. Browser prototype checks prove design behavior only; they do not prove native rendering, VoiceOver, persistence, live collection, CloudKit, or device behavior. If automation is blocked by the environment, report the missing evidence and retry only after a concrete environment change.\n- The owner confirmed reusing the existing native LibraryUITests with synthetic data. Supplement this seam with existing category/cache/core tests only where behavior changes; do not introduce new testing infrastructure.\n\n## Out of Scope\n\n- iPhone layout redesign or new cross-platform navigation architecture.\n- Replacing Later's vocabulary with Things' task taxonomy.\n- Shipping prototype HTML, the A/C alternatives, a permanent variant switcher, or a new design-mode setting.\n- Collection, synchronization, download-engine, extraction, summary-generation, budget, or storage-policy changes.\n- Automatic read-on-selection, read-on-scroll, or completion inferred from reader visibility.\n- New text/notes synchronization, expanded Messages access, personal-data fixtures, or external transmission of private library material.\n- A new tabbed creation workflow, broad latency investigation, multi-select/bulk triage, or additional gestures.\n- Cross-launch article-position history, generalized workspace persistence, new telemetry, or a test/benchmark framework.\n- Installing/replacing the owner's app, publishing a release, pushing the local prototype branch, or changing live account/permission settings as part of specification.\n\n## Further Notes\n\nThe owner explicitly chose **B** and accepted the proposed refinements on 2026-09-22. The earlier recommendation of A is superseded by this selection.\n\nPrimary design source: local throwaway branch **codex/later-feel-prototype**, prototype snapshot **992f1e519f4ac3e1a6a8717e4c9ec77194410b31**, variant **B \u2014 The reading desk**. The local review URL is **http://127.0.0.1:8783/?variant=B**. This URL and commit are local references, not remotely published artifacts; an implementing agent needs the local branch to inspect them. The spec is self-contained for implementation intent.\n\nThe snapshot demonstrates the split list/reader direction with synthetic data. It does not implement all five accepted refinements: native resizable/persistent widths, final focus/selection treatment, final toolbar placement, end-of-content completion, and compact status still require implementation and native verification.\n\nThe production baseline inspected for this spec is the existing Mac quiet-list UI at **b0e2befd**. Preserve unrelated working-tree changes. Keep the full prototype on its throwaway branch and implement the chosen behavior through the native app's existing seams.\n\nOfficial API references: [NavigationSplitView](https://developer.apple.com/documentation/swiftui/navigationsplitview) and [column width preferences](https://developer.apple.com/documentation/swiftui/view/navigationsplitviewcolumnwidth(min:ideal:max:)). Apple documents widths as preferences that the presentation environment may adjust; verify the actual resizing and persistence behavior on the supported macOS version.\n",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "ready-for-agent",
+          "color": "0E8A16",
+          "description": "Fully specified and ready for an AFK agent"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-09-22T23:44:54Z",
+      "updated_at": "2026-09-22T23:44:54Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/24",
+      "display_title": "Implement Later\u2019s reading desk on Mac"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/29",
+      "title": "Review the davidondrej/skills repository",
+      "issue_number": 29,
+      "body": "## Why\n\nThis repository was saved for later evaluation but had no durable context or next action.\n\n## Next step\n\nReview its skills, identify anything worth adopting, and record a concrete follow-up or close the issue.\n\n## Source\n\n- Legacy migration: todo-jul21.26.md:1\n- Origin: todo-jul21.26.md line 1\n- URL: https://github.com/davidondrej/skills/tree/main\n- Captured: 2026-08-02",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "explore",
+          "color": "1D76DB",
+          "description": "Needs research or design"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-08-02T15:36:33Z",
+      "updated_at": "2026-10-03T16:39:00Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/29",
+      "display_title": "Review the davidondrej/skills repository"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/30",
+      "title": "Review SSH and YubiKey files that should be Stow-managed",
+      "issue_number": 30,
+      "body": "## Why\n\nThe legacy todo asks whether SSH hardening needs additional YubiKey work and whether files beyond SSH config belong under Stow.\n\n## Next step\n\nAudit the current SSH package, identify missing durable configuration, and propose only the necessary additions.\n\n## Source\n\n- Legacy migration: _docs/todo.txt:1-2\n- Origin: _docs/todo.txt lines 1-2\n- Captured: 2026-08-02",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "explore",
+          "color": "1D76DB",
+          "description": "Needs research or design"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-08-02T15:36:48Z",
+      "updated_at": "2026-10-03T16:39:46Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/30",
+      "display_title": "Review SSH and YubiKey files that should be Stow-managed"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/31",
+      "title": "Exclude editor backup files from Stow",
+      "issue_number": 31,
+      "body": "## Why\n\nEditor backup files such as todo.txt~ should not be linked into the home directory.\n\n## Next step\n\nAdd the smallest appropriate Stow ignore rule and verify it against a representative backup file.\n\n## Source\n\n- Legacy migration: _docs/todo.txt:6\n- Origin: _docs/todo.txt line 6\n- Captured: 2026-08-02",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "implement",
+          "color": "0E8A16",
+          "description": "Understood well enough to build"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-08-02T15:36:49Z",
+      "updated_at": "2026-10-03T16:39:49Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/31",
+      "display_title": "Exclude editor backup files from Stow"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/32",
+      "title": "Add an ordered Makefile workflow for Stow setup",
+      "issue_number": 32,
+      "body": "## Why\n\nThe legacy workflow calls for Stowing zsh, reloading it, and then Stowing the remaining packages in a loop.\n\n## Next step\n\nDesign and validate a safe Makefile target sequence without hiding failures or mutating unrelated packages.\n\n## Source\n\n- Legacy migration: _docs/todo.txt:9-12\n- Origin: _docs/todo.txt lines 9-12\n- Captured: 2026-08-02",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "implement",
+          "color": "0E8A16",
+          "description": "Understood well enough to build"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-08-02T15:36:50Z",
+      "updated_at": "2026-10-03T16:39:53Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/32",
+      "display_title": "Add an ordered Makefile workflow for Stow setup"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/33",
+      "title": "Continue EC2 and Hetzner hardening review",
+      "issue_number": 33,
+      "body": "## Why\n\nThe legacy todo retains a broad follow-up for EC2 and Hetzner hardening.\n\n## Next step\n\nReview the existing Hetzner runbook and identify the next unverified hardening action.\n\n## Source\n\n- Legacy migration: _docs/todo.txt:14\n- Origin: _docs/todo.txt line 14\n- Captured: 2026-08-02",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "explore",
+          "color": "1D76DB",
+          "description": "Needs research or design"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-08-02T15:36:52Z",
+      "updated_at": "2026-10-03T16:39:58Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/33",
+      "display_title": "Continue EC2 and Hetzner hardening review"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/34",
+      "title": "Evaluate a global Prettier setup",
+      "issue_number": 34,
+      "body": "## Why\n\nThe empty legacy filename records an unresolved global Prettier setup idea.\n\n## Next step\n\nDecide whether Prettier should remain project-local or be managed globally, then document the smallest justified change.\n\n## Source\n\n- Legacy migration: _docs/todo-prettier-global.txt\n- Origin: _docs/todo-prettier-global.txt filename; file was empty\n- Captured: 2026-08-02",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "explore",
+          "color": "1D76DB",
+          "description": "Needs research or design"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-08-02T15:36:54Z",
+      "updated_at": "2026-10-03T16:40:02Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/34",
+      "display_title": "Evaluate a global Prettier setup"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/35",
+      "title": "Remove unnecessary sudo or root use from Docker workflows",
+      "issue_number": 35,
+      "body": "## Why\n\nThe empty legacy filename records a Docker privilege-reduction follow-up.\n\n## Next step\n\nLocate the remaining sudo or root requirement, verify why it exists, and replace it with the least-privilege workflow.\n\n## Source\n\n- Legacy migration: _docs/todo-remove-docker-sudoroot.txt\n- Origin: _docs/todo-remove-docker-sudoroot.txt filename; file was empty\n- Captured: 2026-08-02",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "implement",
+          "color": "0E8A16",
+          "description": "Understood well enough to build"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-08-02T15:36:56Z",
+      "updated_at": "2026-10-03T16:40:05Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/35",
+      "display_title": "Remove unnecessary sudo or root use from Docker workflows"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/36",
+      "title": "voice mode",
+      "issue_number": 36,
+      "body": "<!-- A title is enough for quick capture. Complete these during triage. -->\n\n## Why\n\n\n\n## Next step\n\n\n\n## Source\n\n- Captured: YYYY-MM-DD\n",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "inbox",
+          "color": "BFDADC",
+          "description": "Captured but not triaged"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-08-05T19:25:26Z",
+      "updated_at": "2026-10-03T16:40:09Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/36",
+      "display_title": "voice mode"
+    },
+    "comments": []
+  },
+  {
+    "issue": {
+      "url": "https://github.com/sethkvam/dotfiles/issues/37",
+      "title": "open-island",
+      "issue_number": 37,
+      "body": "<!-- A title is enough for quick capture. Complete these during triage. -->\n\n## Why\n\n\n\n## Next step\n\n\n\n## Source\n\n- Captured: YYYY-MM-DD\n",
+      "state": "open",
+      "user": {
+        "login": "sethkvam",
+        "name": "sethkvam",
+        "email": null,
+        "avatar_url": "https://avatars.githubusercontent.com/u/1945940?v=4",
+        "id": 1945940
+      },
+      "assignees": null,
+      "labels": [
+        {
+          "name": "inbox",
+          "color": "BFDADC",
+          "description": "Captured but not triaged"
+        }
+      ],
+      "milestone": null,
+      "state_reason": null,
+      "comments": 0,
+      "created_at": "2026-08-05T19:25:44Z",
+      "updated_at": "2026-10-03T16:40:12Z",
+      "closed_at": null,
+      "display_url": "https://github.com/sethkvam/dotfiles/issues/37",
+      "display_title": "open-island"
+    },
+    "comments": []
+  }
+]

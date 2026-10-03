@@ -416,9 +416,9 @@ function seedCatalog(db: Database) {
     [
       "starter",
       "Five starter skills",
-      "The exact selection from TODO 03.",
+      "The exact selection from Claude setup issue 03.",
       starter,
-      "TODO 03",
+      ".scratch/claude-setup/issues/03-starter-skills.md",
     ],
     [
       "engineering",

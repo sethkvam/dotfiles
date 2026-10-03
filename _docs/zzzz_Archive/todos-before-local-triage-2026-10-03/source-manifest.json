@@ -1,0 +1,192 @@
+[
+  {
+    "source": "_docs/todos/26-pstack-skills.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/26-pstack-skills.md",
+    "sha256": "25324defa443e4ab187ef1e8a5b82cfdfbb540e49cd4b9999b5989e450a11db3"
+  },
+  {
+    "source": "_docs/todos/27-hetzner-vps-provisioning.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/27-hetzner-vps-provisioning.md",
+    "sha256": "990e206025a1e86beb170a69d4bced5ca330ca3a039076576b198b0616e21018"
+  },
+  {
+    "source": "_docs/todos/28-explore-jev.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/28-explore-jev.md",
+    "sha256": "091eb1aa05be723f7dc7f93ec1373e371866e588b6c79059411ebf2c67b07bcb"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/01-claude-settings-seed.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/01-claude-settings-seed.md",
+    "sha256": "e9c47fddd7652e54c0ffc11b28233ef34e332f4a36345a1a0a683abd494cd466"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/02-shared-global-instructions.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/02-shared-global-instructions.md",
+    "sha256": "b9076f2fab2f0252f5cd6fbfec9f20da5f444e57fb9c3a4426bdd78169d5228e"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/03-starter-skills.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/03-starter-skills.md",
+    "sha256": "29e379b23275ca4424d3ef17ae1b6c397b58019531fe7df5de5ad62f0ed55ba3"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/04-local-claude-guard.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/04-local-claude-guard.md",
+    "sha256": "26da48c96a2fe1eb7f09d5c166b75cad4778da06a3f5e76c0d87cdbf3b155bb0"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/05-preservation-and-loading.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/05-preservation-and-loading.md",
+    "sha256": "040569c8e8fb4964ae99a54335a1cbaa4548f6e2261ab2a3b0a21675d3869084"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/06-review-and-research.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/06-review-and-research.md",
+    "sha256": "94fb3e6e20eb210d3339ed05fd1343d95f5a206afe85a2a87dfa3cd30748f99b"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/07-git-shipping.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/07-git-shipping.md",
+    "sha256": "aada1dab4988d8f272f1605005579d693da097f1c1311544de50e0e3c1577d7d"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/08-apple-development-skills.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/08-apple-development-skills.md",
+    "sha256": "74b152997436a24a6e5df33b2183a756f34441398bd4a22fcb015ec714f6dbc3"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/09-architecture-and-planning-skills.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/09-architecture-and-planning-skills.md",
+    "sha256": "39eb5f384cc31389e284b2cfd7f79cd4a904a3326d033dd269a8ef0facc0ed42"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/10-design-skills.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/10-design-skills.md",
+    "sha256": "e3d28ead27e1fdf5d23bf695dadd5b5149cd3e81bedc0699fd2d2f0581c05335"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/11-ask-claude-review-workflow.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/11-ask-claude-review-workflow.md",
+    "sha256": "baf6001198f8e64dcb7ecd6bb9af61d67fb2881eb3f1e14405c6f8ed4a9cd276"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/12-background-handoff.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/12-background-handoff.md",
+    "sha256": "2bc88f862cced3721f389a9761b6c8c36da3b757d97dd8fc186d3b18e20c94b5"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/13-delegated-edit-isolation.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/13-delegated-edit-isolation.md",
+    "sha256": "125ad49cbcc8c5b4b5ede19e9364cc66014aeb9b05ee6d4373c367525325b4fa"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/14-installation-updates-and-ownership.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/14-installation-updates-and-ownership.md",
+    "sha256": "9a58ca2722bbd4d3767c46b8118f5aa8abf6a2e6aeed751e3f4980505820e3d2"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/15-provisioning-diagram.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/15-provisioning-diagram.md",
+    "sha256": "9e31ece948e98fb5e0d881887a287dc1fdf790473b5de354aa21234d1ffaaad0"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/16-openai-documentation-mcp.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/16-openai-documentation-mcp.md",
+    "sha256": "ddcc4055bcdf53b09bc9edd1a678cbb7bb0a2f449666b35440b937cefd0d8a88"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/17-host-local-1password.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/17-host-local-1password.md",
+    "sha256": "91a7b4566adf77b0562437c2542cdb27c6502ce336c9c58d33e2b119f28e6732"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/18-claude-plannotator.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/18-claude-plannotator.md",
+    "sha256": "4a1c5cf43d76a8fc1812a9e1508c5fd1efddd84077b857b0bf34f174da27f2d2"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/19-claude-codex-harness-experiment.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/19-claude-codex-harness-experiment.md",
+    "sha256": "f3551a7c7eec6b9d1aaf6658e127152aa8d42b35623a1207e5c67525c483bc2e"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/20-cowork-and-cloud-skills.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/20-cowork-and-cloud-skills.md",
+    "sha256": "84e6763914ae46a4e345bd2f5170646b8d203307d5fba0b1f81717586e1ae308"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/21-codex-primary-coordinator.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/21-codex-primary-coordinator.md",
+    "sha256": "9f36ee4004fa1a134217af254997aa18d3745fe95da84f2a79402363fd80665a"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/22-shared-safety-script.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/22-shared-safety-script.md",
+    "sha256": "4aab0fd5951370b215d4cc8acb2ad4e4efaeecb72f37d25a16a82d4bf0c8eee1"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/23-host-selected-codex-settings.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/23-host-selected-codex-settings.md",
+    "sha256": "6f461a622fa109eebd8ba2e5b7df2703fed60ac97e06285b39c3067d01b0d7c1"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/24-separate-memory.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/24-separate-memory.md",
+    "sha256": "776cf12a23743cad12f79fd638d80adfa2120b88e7ac7fa02a273194aae538e0"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/25-defer-reconciliation-and-bulk-migration.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/25-defer-reconciliation-and-bulk-migration.md",
+    "sha256": "af9cc4abc6f352fc0515d10411c353aca4c19fc0e9ea7a2903fba45e6f6ad98d"
+  },
+  {
+    "source": "_docs/todos/claude-setup_01-25/README.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/README.md",
+    "sha256": "99c5c0524571829bc0b603ef601d0844b425d2ba2bf070d29aeaea53c3d20d25"
+  },
+  {
+    "source": "_docs/todos/ignore-this--reference-only.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/ignore-this--reference-only.md",
+    "sha256": "fe108bd7d206501f6235b66c7e6173587b7815282461ca7e4b04a7223ed7f944"
+  },
+  {
+    "source": "_docs/mise_bootstrap_TODO_or_read.txt",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/mise_bootstrap_TODO_or_read.txt",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "source": "keyboard/iris-rev-4/readme.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/keyboard/iris-rev-4/readme.md",
+    "sha256": "482241b3e3f8cf7d7b7b47c53482d6bd6ef635fbd0947f8496bad604c70982cd"
+  },
+  {
+    "source": "_docs/durable-cross-device-todo-plan.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/durable-cross-device-todo-plan.md",
+    "sha256": "41e7f62cd1b038ce027138d4aa6188cec7a7590946797913b51b164f18d186ea"
+  },
+  {
+    "source": "_docs/visual-planning-and-teaching.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/visual-planning-and-teaching.md",
+    "sha256": "a740a60db4fe496678703d48fa502b20d48f63909150605107a6fb37d1856b4d"
+  },
+  {
+    "source": "_docs/agent-dev-hardening-operating-guide.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/agent-dev-hardening-operating-guide.md",
+    "sha256": "6720399c0084fa82fe78dc87f6316aee616ec510834bdb40a747ce0e76d2b0db"
+  },
+  {
+    "source": "_docs/ai-engineering-learning-plan.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/ai-engineering-learning-plan.md",
+    "sha256": "1f1affd1149d2bb704dbdf146ad21289a257c2f757f9c6b3e3affb767d97716f"
+  },
+  {
+    "source": "_docs/hetzner-vps-agent-coding-plan.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/hetzner-vps-agent-coding-plan.md",
+    "sha256": "b7a7bb588f35e02f8d19808aa1310bde3de8c150774439e73f4c921ebaf93de9"
+  },
+  {
+    "source": "_docs/hetzner-vps-hardening-checklist.md",
+    "archive": "_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/hetzner-vps-hardening-checklist.md",
+    "sha256": "b407ba7631a4adb5e246f3de91b87a7501261442c3124a002288f7c57e480112"
+  }
+]

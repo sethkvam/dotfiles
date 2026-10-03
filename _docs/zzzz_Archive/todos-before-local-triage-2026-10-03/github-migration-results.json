@@ -1,0 +1,91 @@
+{
+  "date": "2026-10-03",
+  "repository": "sethkvam/dotfiles",
+  "verified_open_issues_remaining": 0,
+  "records": [
+    {
+      "number": 7,
+      "path": ".scratch/ai-credit-estimator/issues/01-local-credit-estimator.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/7"
+    },
+    {
+      "number": 23,
+      "path": ".scratch/later-handoffs/issues/01-scope-validation-and-logs.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/23"
+    },
+    {
+      "number": 24,
+      "path": ".scratch/later-handoffs/issues/02-mac-reading-desk.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/24"
+    },
+    {
+      "number": 29,
+      "path": ".scratch/shared-skills/issues/01-review-davidondrej-skills.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/29"
+    },
+    {
+      "number": 30,
+      "path": ".scratch/ssh-hardening/issues/01-review-ssh-yubikey-stow.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/30"
+    },
+    {
+      "number": 31,
+      "path": ".scratch/stow-setup/issues/01-exclude-editor-backups.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/31"
+    },
+    {
+      "number": 32,
+      "path": ".scratch/stow-setup/issues/02-ordered-makefile-workflow.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/32"
+    },
+    {
+      "number": 33,
+      "path": ".scratch/hetzner-vps/issues/02-review-ec2-and-hetzner-hardening.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/33"
+    },
+    {
+      "number": 34,
+      "path": ".scratch/prettier/issues/01-evaluate-global-prettier.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/34"
+    },
+    {
+      "number": 35,
+      "path": ".scratch/docker-workflows/issues/01-reduce-docker-privilege.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/35"
+    },
+    {
+      "number": 36,
+      "path": ".scratch/voice-mode/issues/01-clarify-voice-mode.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/36"
+    },
+    {
+      "number": 37,
+      "path": ".scratch/open-island/issues/01-clarify-open-island.md",
+      "state": "closed",
+      "state_reason": "not_planned",
+      "url": "https://github.com/sethkvam/dotfiles/issues/37"
+    }
+  ]
+}

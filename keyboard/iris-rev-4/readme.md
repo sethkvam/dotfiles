@@ -1,3 +1,3 @@
 import with usevia.com
 
-TODO: auto apply?
+Follow-up: [evaluate automatic layout import](../../.scratch/keyboard/issues/01-evaluate-automatic-layout-import.md).

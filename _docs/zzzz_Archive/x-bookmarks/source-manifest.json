@@ -1,0 +1,18 @@
+[
+  {
+    "source": "STOWED/x-bookmarks/.local/bin/x-bookmarks",
+    "sha256": "100037849bc067f8de41fa1a5af2d4970629b784015981cc6300e943c2e2354f"
+  },
+  {
+    "source": "STOWED/x-bookmarks/.local/lib/x-bookmarks/x_bookmarks.py",
+    "sha256": "564b161a69700e6c4ff3682a9a66c4f6704cf36204eca8e712a53445f9472dd7"
+  },
+  {
+    "source": "_docs/x-bookmark-todos.md",
+    "sha256": "9bc08930d1114cdd2f20b96610b6629c0ef72ef531c7100ad2271ee9b06f76ef"
+  },
+  {
+    "source": "_scripts/test-x-bookmarks.py",
+    "sha256": "a6eded7ff3bbb25a347fc65a156ff556bcc9f933835ab7ed3a5bed22e93da049"
+  }
+]

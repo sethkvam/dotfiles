@@ -16,7 +16,8 @@ It needs Git, Bash, Python 3.11+, jq, ShellCheck, and GNU Stow. It checks:
   and temporary-target Stow, local configuration migration, and Brewfile failure tests.
 
 The archived [iMessage Todo project](zzzz_Archive/imessage-todo/README.md) and
-[issue workbench](zzzz_Archive/issue-workbench/README.md), including their optional
+[issue workbench](zzzz_Archive/issue-workbench/README.md), and
+[X-bookmarks](zzzz_Archive/x-bookmarks/README.md), including their optional
 web runtimes and test suites, are outside this validation command.
 
 Configuration fixtures verify that tracked settings remain linked through

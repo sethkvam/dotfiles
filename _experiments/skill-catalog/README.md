@@ -2,7 +2,7 @@
 
 A local SQLite catalog and loopback web UI for choosing skill working sets for
 Codex and Claude. This is the experiment associated with
-[TODO 03](../../_docs/todos/claude-setup_01-25/03-starter-skills.md).
+[Claude setup issue 03](../../.scratch/claude-setup/issues/03-starter-skills.md).
 
 From the dotfiles root, using the existing Bun installation:
 
@@ -85,7 +85,7 @@ Backups are stored in `activation_runs`, never returned through the HTTP API.
 The database and its WAL sidecars use owner-only permissions. Keep this local
 database private: backups can include private host settings. The initial schema
 upgrades in place; existing skills, groups, and profiles are retained.
-TODO 03's actual host adoption and fresh agent-session verification remain pending.
+Claude setup issue 03's actual host adoption and fresh agent-session verification remain pending.
 
 Profiles select **local skills**. Bundled/system, admin, plugin-cache, and
 Claude-synced definitions are inspectable, but their activation stays with the
@@ -109,7 +109,7 @@ DISABLE_TELEMETRY=1 DO_NOT_TRACK=1 npx --yes skills@1.7.0 add typesafe-ai/skills
 The installer operates inside the tracked Stow package; the existing Stow links
 provide global exposure. This installs development instructions, with no TypeSafe
 SDK, credentials, or inference requests. A possible future semantic skill-suggestion
-pilot is described in [TODO 28](../../_docs/todos/28-explore-jev.md).
+pilot is described in [Jev issue 01](../../.scratch/jev/issues/01-explore-jev.md).
 TypeSafe's [skill-suggestion cookbook](https://docs.typesafe.ai/cookbooks/skill_suggestion)
 is a relevant starting point for that evaluation; its results need verification
 against this cabinet's skills and tasks.
@@ -166,7 +166,7 @@ Metadata is evidence-based:
   are stored as an empty timestamp with an explicit unknown basis. These are
   local timestamps, not the upstream's latest release dates.
 - **Mentions** come from explicit named references in local instructions and
-  do not establish a dependency. Starter membership comes from TODO 03. Other
+  do not establish a dependency. Starter membership comes from Claude setup issue 03. Other
   seeded groups are suggestions, saved once and then editable.
 
 Imports read only designated skill roots: tracked shared/Codex/OpenCode skills,

@@ -1,0 +1,289 @@
+[
+  {
+    "path": ".scratch/claude-setup/issues/01-claude-settings-seed.md",
+    "title": "REVISED: Add a Claude settings seed",
+    "status": "needs-triage",
+    "state": "closed",
+    "legacy": "TODO 01"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/02-shared-global-instructions.md",
+    "title": "Connect shared global instructions",
+    "status": "needs-triage",
+    "state": "closed",
+    "legacy": "TODO 02"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/03-starter-skills.md",
+    "title": "Expose five starter skills",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 03"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/04-local-claude-guard.md",
+    "title": "REVISED: Register the guard in local Claude settings",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 04"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/05-preservation-and-loading.md",
+    "title": "REVISED: Verify preservation and actual loading",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 05"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/06-review-and-research.md",
+    "title": "Add review and research",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 06"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/07-git-shipping.md",
+    "title": "Add Git shipping",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 07"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/08-apple-development-skills.md",
+    "title": "Add Apple development skills",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 08"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/09-architecture-and-planning-skills.md",
+    "title": "Add architecture and planning skills",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 09"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/10-design-skills.md",
+    "title": "Add design skills when needed",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 10"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/11-ask-claude-review-workflow.md",
+    "title": "Create an explicit \u201cask Claude\u201d review workflow",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 11"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/12-background-handoff.md",
+    "title": "Adapt the background handoff",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 12"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/13-delegated-edit-isolation.md",
+    "title": "Isolate delegated edits",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 13"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/14-installation-updates-and-ownership.md",
+    "title": "Document installation, updates, and ownership",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 14"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/15-provisioning-diagram.md",
+    "title": "REVISED: Extend the existing provisioning diagram",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 15"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/16-openai-documentation-mcp.md",
+    "title": "Add OpenAI documentation MCP",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 16"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/17-host-local-1password.md",
+    "title": "Configure 1Password per host",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 17"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/18-claude-plannotator.md",
+    "title": "Extend Plannotator to Claude",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 18"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/19-claude-codex-harness-experiment.md",
+    "title": "Try Claude behind the Codex harness",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 19"
+  },
+  {
+    "path": ".scratch/claude-setup/issues/20-cowork-and-cloud-skills.md",
+    "title": "Package skills for Cowork or cloud sessions",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 20"
+  },
+  {
+    "path": ".scratch/pstack-skills/issues/01-evaluate-pstack-skills.md",
+    "title": "Evaluate and selectively adopt pstack skills",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 26"
+  },
+  {
+    "path": ".scratch/hetzner-vps/issues/01-fix-provisioning-readiness.md",
+    "title": "Fix Hetzner VPS provisioning readiness issues",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 27"
+  },
+  {
+    "path": ".scratch/jev/issues/01-explore-jev.md",
+    "title": "Explore Jev",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "TODO 28"
+  },
+  {
+    "path": ".scratch/emacs/issues/01-automatic-package-installation.md",
+    "title": "change emacs package installs to automatic",
+    "status": "wontfix",
+    "state": "closed",
+    "legacy": "GH#1"
+  },
+  {
+    "path": ".scratch/ai-credit-estimator/issues/01-local-credit-estimator.md",
+    "title": "Build a local Codex and OpenCode credit estimator",
+    "status": "ready-for-agent",
+    "state": "open",
+    "legacy": "GH#7"
+  },
+  {
+    "path": ".scratch/later-handoffs/issues/01-scope-validation-and-logs.md",
+    "title": "Scope Later validation and keep build logs concise",
+    "status": "ready-for-agent",
+    "state": "open",
+    "legacy": "GH#23"
+  },
+  {
+    "path": ".scratch/later-handoffs/issues/02-mac-reading-desk.md",
+    "title": "Implement Later\u2019s reading desk on Mac",
+    "status": "ready-for-agent",
+    "state": "open",
+    "legacy": "GH#24"
+  },
+  {
+    "path": ".scratch/shared-skills/issues/01-review-davidondrej-skills.md",
+    "title": "Review the davidondrej/skills repository",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "GH#29"
+  },
+  {
+    "path": ".scratch/ssh-hardening/issues/01-review-ssh-yubikey-stow.md",
+    "title": "Review SSH and YubiKey files that should be Stow-managed",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "GH#30"
+  },
+  {
+    "path": ".scratch/stow-setup/issues/01-exclude-editor-backups.md",
+    "title": "Exclude editor backup files from Stow",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "GH#31"
+  },
+  {
+    "path": ".scratch/stow-setup/issues/02-ordered-makefile-workflow.md",
+    "title": "Add an ordered Makefile workflow for Stow setup",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "GH#32"
+  },
+  {
+    "path": ".scratch/hetzner-vps/issues/02-review-ec2-and-hetzner-hardening.md",
+    "title": "Continue EC2 and Hetzner hardening review",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "GH#33"
+  },
+  {
+    "path": ".scratch/prettier/issues/01-evaluate-global-prettier.md",
+    "title": "Evaluate a global Prettier setup",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "GH#34"
+  },
+  {
+    "path": ".scratch/docker-workflows/issues/01-reduce-docker-privilege.md",
+    "title": "Remove unnecessary sudo or root use from Docker workflows",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "GH#35"
+  },
+  {
+    "path": ".scratch/voice-mode/issues/01-clarify-voice-mode.md",
+    "title": "voice mode",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "GH#36"
+  },
+  {
+    "path": ".scratch/open-island/issues/01-clarify-open-island.md",
+    "title": "open-island",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "GH#37"
+  },
+  {
+    "path": ".scratch/keyboard/issues/01-evaluate-automatic-layout-import.md",
+    "title": "Evaluate automatic Iris layout import",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "Iris auto-apply note"
+  },
+  {
+    "path": ".scratch/bootstrap/issues/01-clarify-mise-bootstrap-follow-up.md",
+    "title": "Clarify the mise bootstrap follow-up",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": "Empty mise bootstrap TODO"
+  },
+  {
+    "path": ".scratch/host-hardening/issues/01-review-host-and-remote-hardening.md",
+    "title": "Review host and remote hardening",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": null
+  },
+  {
+    "path": ".scratch/ai-engineering-learning/issues/01-complete-curriculum-readiness-review.md",
+    "title": "Complete the AI engineering curriculum readiness review",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": null
+  },
+  {
+    "path": ".scratch/hetzner-vps/issues/03-provision-and-validate-vps.md",
+    "title": "Provision and validate the Hetzner coding VPS",
+    "status": "needs-triage",
+    "state": "open",
+    "legacy": null
+  }
+]

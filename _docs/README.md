@@ -13,7 +13,6 @@ Start with the [macOS setup guide](setup.md) for new and existing machines.
 - [Codex worktree environments](codex-worktree-environments.md)
 - [Interactive Hetzner VPS field guide](hetzner-vps.html) — the coding plan and
   hardening checklist in one offline, mobile-friendly page.
-- [X bookmarks](x-bookmark-todos.md)
 
 Runtime versions belong to mise. The Brewfile owns Homebrew packages and
 persistent npm/uv tools. Bun globals have an exact restore manifest; see
@@ -35,3 +34,7 @@ After editing either Hetzner guide, refresh its embedded HTML with
 Open `_docs/hetzner-vps.html` directly in a browser. Search, section navigation,
 code copying, and personal checklist marks work without a server or CDN.
 Checkmarks stay in that browser's local storage and do not modify the runbook.
+
+[X-bookmarks](zzzz_Archive/x-bookmarks/README.md) was archived on 2026-10-03.
+
+[Repository work tracker](../.scratch/README.md) uses Local Markdown for issues and specs.
