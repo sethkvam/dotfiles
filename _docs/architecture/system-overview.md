@@ -24,10 +24,10 @@ flowchart TD
         codexLimitWatchPackage["Codex and Claude limit watcher"]
 
 
-        %% source[_experiments_skill_catalog]: _experiments/skill-catalog/catalog.ts, _experiments/skill-catalog/activation.ts, _experiments/skill-catalog/schema.sql, _experiments/skill-catalog/static/**, _experiments/skill-catalog/README.md
+        %% source[_experiments_skill_catalog]: _experiments/skill-catalog/catalog.ts, _experiments/skill-catalog/activation.ts, _experiments/skill-catalog/consideration.ts, _experiments/skill-catalog/later-connector.ts, _experiments/skill-catalog/schema.sql, _experiments/skill-catalog/static/**, _experiments/skill-catalog/README.md
         _experiments_skill_catalog["Experimental skill catalog and profile UI"]
 
-        %% source[_experiments_skill_catalog_tests]: _experiments/skill-catalog/catalog.test.ts
+        %% source[_experiments_skill_catalog_tests]: _experiments/skill-catalog/catalog.test.ts, _experiments/skill-catalog/later.test.ts, _experiments/skill-catalog/fixtures/**
         _experiments_skill_catalog_tests["Skill catalog fixture checks"]
 
         %% source[stowRunner]: _scripts/stowfile.sh
@@ -90,7 +90,7 @@ flowchart TD
     STOWED_agents_plannotator -->|Stow launcher and helper skills| plannotatorTargets
 
     skillCatalogRuntime["Bun SQLite and manual loopback UI"]
-    skillCatalogState["Private skill catalog, profiles, and apply backups"]
+    skillCatalogState["Private skill catalog, candidate reviews, profiles, and apply backups"]
     skillCatalogPlan["Reviewed activation preview"]
     %% source[skillCatalogTargets]: _experiments/skill-catalog/activation.ts, _experiments/skill-catalog/catalog.ts
     skillCatalogTargets["Local skill links and host or project visibility settings"]
@@ -108,6 +108,8 @@ flowchart TD
         direction TB
         %% source[skillCatalogRoots]: _experiments/skill-catalog/catalog.ts, STOWED/agents/skills-lock.json
         skillCatalogRoots["Selected local skill roots and visibility settings"]
+        %% source[_experiments_skill_catalog_later_collector]: _experiments/skill-catalog/later-connector.ts, _experiments/skill-catalog/consideration.ts, _experiments/skill-catalog/README.md
+        _experiments_skill_catalog_later_collector["Owner-selected Later collector and category - live import unverified"]
         nativeUsageMetadata["Codex and OpenCode local metadata"]
         codexAccountMeter["Authenticated Codex account meter"]
         %% source[STOWED_codex_limit_watch_claude]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py
@@ -207,6 +209,7 @@ flowchart TD
     _docs_hetzner_vps_agent_coding_plan_md_browser -.->|coder and loopback app - unverified| remoteVps
     nativeUsageMetadata -->|read only| aiCreditsRuntime
     skillCatalogRoots -->|read only| skillCatalogRuntime
+    _experiments_skill_catalog_later_collector -->|read only, explicit candidate import| skillCatalogRuntime
     homeLinks -->|command and rates| aiCreditsRuntime
     aiCreditsRuntime -->|writes locally| usageLedger
     aiCreditsRuntime -->|renders estimate| creditStatus
@@ -238,9 +241,11 @@ flowchart TD
 [X-bookmarks](../zzzz_Archive/x-bookmarks/README.md) is archived and excluded from active provisioning.
 Local Markdown work records live under `.scratch/`; they are repository inputs for manual agent work.
 
-Later lives in [sethkvam/later](https://github.com/sethkvam/later) and is outside
-this repository's provisioning graph. Its former `apps/ReadingList` location
-is documented in the [migration archive](../zzzz_Archive/reading-list/README.md).
+Later lives in [sethkvam/later](https://github.com/sethkvam/later) and is provisioned
+separately. The cabinet can read its same-user collector to import selected links
+as review candidates; this repository does not manage Later's runtime or data.
+Its former `apps/ReadingList` location is documented in the
+[migration archive](../zzzz_Archive/reading-list/README.md).
 
 iMessage Todo, `todo-shortlist`, and the native Inbox app were retired on
 2026-10-02. Their [source archive](../zzzz_Archive/imessage-todo/README.md) is
@@ -258,7 +263,7 @@ active provisioning and validation as of 2026-10-03.
 | Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute, official RSS hourly, and ResetBeacon's public forecast every 15 minutes for third-party advisories. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
-| Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated skill roots into private ignored SQLite state. The loopback UI edits groups and agent/global/project profiles, previews changes, and explicitly applies local links and visibility settings with durable backups and Undo. Temporary-home apply/undo and browser checks cover the implementation; actual host adoption and fresh agent-session loading remain pending. |
+| Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated skill roots into private ignored SQLite state. The loopback UI edits profiles, previews changes, and explicitly applies local links and visibility settings with durable backups and Undo. A separate consideration page imports selected links from one Later category over a read-only collector adapter, preserving review notes and keeping candidates outside activation. Synthetic socket, temporary-home apply/undo, and browser checks cover the implementation; real-library import, host adoption, and fresh agent-session loading remain pending. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | VPS field guide | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_scripts/render-hetzner-vps.ts`, `_docs/hetzner-vps.html` | Manual Bun Markdown rendering embeds both guides into one offline HTML file. `--check` verifies source freshness; browser checkmarks are personal local state. |
 | VPS browser feedback | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_docs/hetzner-vps-agent-coding-research.md` | Manual development guidance runs Codex, headless Chromium via Playwright CLI, and a loopback app as `coder`. The actual agent must inspect, interact, diagnose, fix, and verify the app. Installation, browser access, and live acceptance remain unverified; hardening scripts do not configure this workflow. |
