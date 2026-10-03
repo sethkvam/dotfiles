@@ -1,0 +1,6 @@
+{
+  "name": "blast-radius",
+  "version": "0.1.0",
+  "description": "Holds risky Bash commands (recursive deletes, git reset --hard, migrations) for a preview of what they would change",
+  "types": "./types/index.d.ts"
+}
