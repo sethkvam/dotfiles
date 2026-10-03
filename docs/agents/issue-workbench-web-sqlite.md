@@ -1,5 +1,9 @@
 # Local GitHub Issue Workbench: Web + Disposable SQLite
 
+This guide documents an optional GitHub review tool. It applies when the user
+explicitly chooses the tool; it does not select a repository issue tracker or
+establish agent capture rules.
+
 ## Outcome and authority
 
 `issue-workbench-web` is a localhost-only review surface for

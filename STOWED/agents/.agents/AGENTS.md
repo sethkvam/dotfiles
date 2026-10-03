@@ -17,37 +17,6 @@ For long-running scripts or commands, always report elapsed times for major step
 
 Describe the intended behavior directly, using positive, concrete wording.
 
-## Durable todo capture
-
-These exact phrases authorize a local approved-item capture:
-
-- `add todo: ...` uses workflow `inbox`.
-- `add explore: ...` uses workflow `explore`.
-- `add implement: ...` uses workflow `implement`.
-
-On the owning inbox host, run `imessage-todo capture --json-stdin` immediately.
-Supply JSON with `request_id` (a UUID reused for retries), `title`, `notes`,
-`workflow`, `labels`, and `urls`. Use an action-oriented title; notes contain
-compact `Why`, `Next step`, and `Source` sections with thread/repository context
-and capture date. Keep credentials and unnecessary private details out.
-
-The command requires the operator's host-matching local cutover record. Success
-means a committed local transaction and returned item UUID; reply with that UUID
-and workflow. Missing activation, an unavailable owning host, or an uncertain
-result means `NOT CAPTURED`: preserve the full draft and request UUID for retry.
-Never create another canonical inbox or silently fall back to GitHub. Do not run
-`cutover` or `recovery-release` to bypass a failed capture gate.
-
-Due dates remain notes plus the supplemental `reminder` label; Apple Reminders
-is a separate manual notification layer. GitHub publication is a distinct action
-requiring the exact destination/draft preview and explicit confirmation. Local
-capture authorization does not authorize disclosure or a GitHub issue write.
-
-For setup, legacy workflow transition, remote-host limits, migration or recovery,
-read `_docs/imessage-todo-inbox-operations.md` in the dotfiles checkout. Install
-these instructions at the operator's deliberate cutover; the legacy GitHub and
-Linear commands remain explicitly separate workflows.
-
 ## GitHub CLI diagnostics in managed worktrees
 
 GitHub CLI authentication is user-wide; changing the working directory between

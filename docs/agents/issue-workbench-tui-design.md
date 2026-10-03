@@ -1,5 +1,9 @@
 # Local terminal issue workbench (TUI)
 
+Historical GitHub workbench proposal. Its repository tracking defaults were
+retired on 2026-10-02. The design below is reference material for explicitly
+requested workbench use; it does not configure current agent workflows.
+
 ## Decision
 
 Build a small local terminal workbench for reviewing `sethkvam/dotfiles` GitHub
@@ -71,7 +75,7 @@ flowchart TD
   LEAD -->|validate commit push| PR["draft PR: Closes issue"]
   PR -->|canonical linkage| GH
   %% source[TUI]: docs/agents/issue-workbench-tui.md
-  %% source[GH]: docs/agents/issue-tracker.md
+  %% source[GH]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py
   %% source[LEAD]: STOWED/agents/.agents/skills/lead-dev-orchestrator/SKILL.md
 ```
 

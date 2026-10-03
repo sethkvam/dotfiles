@@ -1,5 +1,9 @@
 # Issue workbench architecture decision
 
+Historical GitHub workbench proposal. Its repository tracking defaults were
+retired on 2026-10-02. The design below is reference material for explicitly
+requested workbench use; it does not configure current agent workflows.
+
 ## Outcome
 
 Keep GitHub Issues and pull requests authoritative, use the GitHub-native
@@ -52,7 +56,7 @@ flowchart TD
     lead_orchestrator -->|"implement and validate"| draft_pr["Draft PR with Closes issue"]
     draft_pr -->|"open links"| human_review["Human review and merge decision"]
 
-    %% source[issue_queue]: docs/agents/issue-tracker.md
+    %% source[issue_queue]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py
     %% source[lead_orchestrator]: STOWED/agents/.agents/skills/lead-dev-orchestrator/SKILL.md
 ```
 

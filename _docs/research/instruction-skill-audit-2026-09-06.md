@@ -311,7 +311,7 @@ validator finding described above. Sizes are parsed description characters.
 - [STOWED/agents/.agents/skills/progress-check/SKILL.md](/Users/kvams/.dotfiles/STOWED/agents/.agents/skills/progress-check/SKILL.md)
 - [STOWED/agents/.agents/skills/progress-check/METHODOLOGY.md](/Users/kvams/.dotfiles/STOWED/agents/.agents/skills/progress-check/METHODOLOGY.md)
 - [STOWED/agents/.agents/skills/progress-check/agents/openai.yaml](/Users/kvams/.dotfiles/STOWED/agents/.agents/skills/progress-check/agents/openai.yaml)
-- [docs/agents/issue-tracker.md](/Users/kvams/.dotfiles/docs/agents/issue-tracker.md)
+- `docs/agents/issue-tracker.md` (historical audit target; removed on 2026-10-02)
 - [docs/agents/domain.md](/Users/kvams/.dotfiles/docs/agents/domain.md)
 - [STOWED/agents/.agents/skills-readme.md](/Users/kvams/.dotfiles/STOWED/agents/.agents/skills-readme.md)
 

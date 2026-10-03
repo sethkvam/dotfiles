@@ -200,7 +200,6 @@ STOWED/agents/.local/share/imessage-todo/ingest.py
 _scripts/test-imessage-todo-ingest.py
 _docs/imessage-todo-ingestion.md
 _docs/imessage-todo-ingestion-plan.md
-_docs/todo-workflow.md
 _docs/architecture/system-overview.md
 ```
 

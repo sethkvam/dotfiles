@@ -1,5 +1,9 @@
 # Local GitHub Issue Workbench: Web + Disposable SQLite Read Model
 
+Historical GitHub workbench proposal. Its repository tracking defaults were
+retired on 2026-10-02. The design below is reference material for explicitly
+requested workbench use; it does not configure current agent workflows.
+
 ## Decision
 
 Build a **localhost-only** web workbench for reviewing `sethkvam/dotfiles`
@@ -49,7 +53,7 @@ flowchart TD
     service_localhost -->|one confirmed dispatch| codex_isolated_worktree["Isolated Codex worktree"]
     codex_isolated_worktree -->|draft PR with Closes issue| github_issues
     %% source[ui_localhost]: docs/agents/issue-workbench-web-sqlite.md
-    %% source[github_issues]: docs/agents/issue-tracker.md
+    %% source[github_issues]: STOWED/agents/.local/share/issue-workbench-web/app.py
     %% source[codex_isolated_worktree]: STOWED/agents/.agents/skills/lead-dev-orchestrator/SKILL.md
 ```
 

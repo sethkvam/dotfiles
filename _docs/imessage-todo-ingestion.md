@@ -1,5 +1,8 @@
 # iMessage Todo Ingestion
 
+This is an optional personal-inbox workflow for explicit use of the importer.
+It does not configure repository work tracking or agent capture instructions.
+
 Local SQLite mode is implemented: `imessage-todo review --local` saves explicitly
 approved content and all confirmed occurrence decisions in one local transaction.
 The UUID is the capture receipt. This mode uses local receipt reconciliation and
@@ -21,8 +24,8 @@ team. It is not a background importer: a message stays on the Mac until it is
 selected, reviewed in the final summary, and confirmed.
 
 Use it only on the personal Mac that has access to the selected Messages
-conversations. GitHub remains the default destination and the engineering
-issue authority. Linear is an optional personal-inbox destination; promotion
+conversations. GitHub remains the legacy importer's default destination.
+Linear is an optional personal-inbox destination; promotion
 from Linear into a repository issue remains a separate manual decision. Do not
 configure GitHub-Linear synchronization for this importer.
 

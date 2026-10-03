@@ -1,5 +1,9 @@
 # Local inbox: setup, migration, and recovery
 
+This guide covers the optional personal-inbox application. Its commands apply
+when the user chooses that application; they do not configure repository work
+tracking or install global agent capture instructions.
+
 The implementation is runnable from the checkout. Repository tests use synthetic
 Messages and backlog fixtures. This document is the operator handoff; the agent has
 not opened live Messages, migrated personal records, changed Tailscale, installed a
@@ -267,19 +271,18 @@ imessage-todo cutover --migration-reviewed --devices-reviewed
 ```
 
 This takes a backup and writes a private activation record matching this hostname and
-inbox path. Restow the reviewed `agents` instructions at this point, then verify every
-route below. A different host, absent activation, or unavailable inbox returns
+inbox path. Verify each enabled personal-inbox route below. For explicit personal-inbox CLI capture,
+a different host, absent activation, or unavailable inbox returns
 `NOT CAPTURED`; preserve the draft and use the authenticated app on the owning Mac.
 There is no silent fallback to GitHub or another SQLite file.
 
 | Writer | Chosen behavior after cutover |
 | --- | --- |
 | Messages picker | Operator runs `imessage-todo review --local`; configured self-conversations and final confirmation remain required. Legacy GitHub/Linear review stays available only as an explicitly separate workflow. |
-| Agent `add todo/explore/implement` phrases | `imessage-todo capture --json-stdin`, stable request UUID, matching host activation; returns local item UUID/workflow after commit. |
+| Explicit personal-inbox CLI capture | When the user requests this destination, use `imessage-todo capture --json-stdin` with a stable request UUID and matching host activation; returns local item UUID/workflow after commit. |
 | Mac/iPhone manual capture | Authenticated private app; Save returns a local receipt. |
 | X-bookmark importer | Retained as a separate legacy GitHub workflow; stop using it for canonical personal intake at cutover. Use the app/add command for chosen bookmarks. No automatic sync added. |
 | Manual GitHub intake | Stop using it for this personal inbox after cutover. Keep it only for deliberate independent GitHub work. Existing issues remain migration references. |
-| Repository engineering issues | Remain in GitHub; promotion requires its own reviewed draft and confirmation. |
 
 ## Backup, restore, rollback
 
@@ -314,9 +317,10 @@ Restore procedure:
    require marker reconciliation. If history cannot be reconciled, retain the hold.
 6. Restart app, verify records and a small synthetic save/reload, then resume writers.
 
-A workflow rollback means stopping local writers, preserving/exporting every item added
-since cutover, moving the activation record aside, and deliberately restoring the old
-capture instructions/routes. Restoring a pre-cutover database alone is not rollback.
+A personal-inbox workflow rollback means stopping local writers, preserving/exporting
+every item added since cutover, moving the activation record aside, and deliberately
+choosing the personal-inbox routes to resume. Global agent instructions are outside
+this app's recovery procedure. Restoring a pre-cutover database alone is not rollback.
 No cleanup command deletes GitHub references or post-cutover tasks.
 
 ## Required live device smoke
@@ -335,7 +339,8 @@ Record date/device/client versions and each result. These checks remain operator
 - Review/publish one synthetic GitHub draft and observe exactly one durable receipt.
 - Restore a synthetic backup to a separate private fixture DB first, compare counts
   and sample content, then follow the real recovery procedure only when needed.
-- Verify every enabled route in the cutover table returns the intended local receipt.
+- Verify every enabled personal-inbox route in the cutover table returns the intended
+  local receipt.
 
 ## Repeat repository verification
 

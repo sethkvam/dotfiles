@@ -15,7 +15,6 @@ Start with the [macOS setup guide](setup.md) for new and existing machines.
   hardening checklist in one offline, mobile-friendly page.
 - [iMessage todo ingestion](imessage-todo-ingestion.md)
 - [X bookmarks](x-bookmark-todos.md)
-- [Todo workflow](todo-workflow.md)
 
 Runtime versions belong to mise. The Brewfile owns Homebrew packages and
 persistent npm/uv tools. Bun globals have an exact restore manifest; see

@@ -1,5 +1,9 @@
 # GitHub-native issue workbench
 
+Historical GitHub workbench proposal. Its repository tracking defaults were
+retired on 2026-10-02. The design below is reference material for explicitly
+requested workbench use; it does not configure current agent workflows.
+
 ## Decision and scope
 
 Use GitHub Issues as the system of record, with a GitHub Project as a thin
@@ -43,9 +47,9 @@ flowchart TD
     github_pr -->|"native Development link"| github_issues
     github_pr -->|"PR URL"| github_project
 
-    %% source[github_issues]: docs/agents/issue-tracker.md
+    %% source[github_issues]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py
     %% source[orchestrator]: STOWED/agents/.agents/skills/lead-dev-orchestrator/SKILL.md
-    %% source[github_pr]: docs/agents/issue-tracker.md
+    %% source[github_pr]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py
 ```
 
 ## Operator workbench

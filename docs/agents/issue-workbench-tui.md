@@ -1,5 +1,9 @@
 # Issue workbench terminal operation
 
+This guide documents an optional GitHub review tool. It applies when the user
+explicitly chooses the tool; it does not select a repository issue tracker or
+establish agent capture rules.
+
 `issue-workbench-tui` is a small, local, standard-library review surface for
 GitHub Issues in `sethkvam/dotfiles`. GitHub remains the source of truth. The
 program stores only an optional disposable JSON display snapshot in

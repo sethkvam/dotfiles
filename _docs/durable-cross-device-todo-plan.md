@@ -1,6 +1,8 @@
 # Durable Cross-Device Todo System
 
-Status: Implemented on 2026-08-02. Personal-device acceptance checks remain.
+Status: Historical implementation record from 2026-08-02. The global capture
+contract and workflow guide described here were removed on 2026-10-02. This
+record does not configure current agent behavior or repository work tracking.
 
 ## Goal
 
@@ -24,8 +26,7 @@ synchronization initially.
   URL formerly present on lines 10 and 13 was consolidated into issue #10.
 - The global agent capture contract and GitHub worktree safety guidance were
   added to `STOWED/agents/.agents/AGENTS.md`.
-- The active operator workflow is in [`todo-workflow.md`](todo-workflow.md), and
-  the legacy reconciliation record is under
+- The operator workflow guide was later removed. The legacy reconciliation record is under
   [`zzzz_Archive/todos-migrated-2026-08-02/`](zzzz_Archive/todos-migrated-2026-08-02/).
 
 ## Capture Contract

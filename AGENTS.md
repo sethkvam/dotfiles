@@ -21,20 +21,7 @@
 - Keep diagram refresh manual. Add hooks or CI regeneration only when explicitly
   requested and after checking the current Codex and Mermaid schemas.
 
-## Agent skills
-
-### Issue tracker
-
-Engineering issues and specs are tracked in GitHub Issues for
-`sethkvam/dotfiles`. See `docs/agents/issue-tracker.md`.
-
-### Triage labels
-
-Use the five default triage labels: `needs-triage`, `needs-info`,
-`ready-for-agent`, `ready-for-human`, and `wontfix`. See
-`docs/agents/triage-labels.md`.
-
-### Domain docs
+## Domain docs
 
 Use the single-context layout: `CONTEXT.md` at the repository root and
 repository-wide ADRs under `docs/adr/`. See `docs/agents/domain.md`.
