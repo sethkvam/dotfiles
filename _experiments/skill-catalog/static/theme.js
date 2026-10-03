@@ -10,7 +10,7 @@
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="color-scheme"]').content = theme;
     document.querySelector('meta[name="theme-color"]').content =
-      theme === "dark" ? "#141c18" : "#f9faf6";
+      theme === "dark" ? "#1b2620" : "#ffffff";
   }
   apply();
   document.addEventListener("DOMContentLoaded", () => {

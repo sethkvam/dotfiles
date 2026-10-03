@@ -19,6 +19,7 @@ Local Markdown is canonical for repository issues and specs. See
 - [prettier](prettier/README.md).
 - [pstack-skills](pstack-skills/README.md).
 - [shared-skills](shared-skills/README.md).
+- [skill-cabinet](skill-cabinet/README.md).
 - [ssh-hardening](ssh-hardening/README.md).
 - [stow-setup](stow-setup/README.md).
 - [voice-mode](voice-mode/README.md).

@@ -4,31 +4,49 @@ A local SQLite catalog and loopback web UI for choosing skill working sets for
 Codex and Claude. This is the experiment associated with
 [Claude setup issue 03](../../.scratch/claude-setup/issues/03-starter-skills.md).
 
-From the dotfiles root, using the existing Bun installation:
+For the proposed import of Later links into a separate consideration inbox,
+see the [Later integration assessment](../../.scratch/skill-cabinet/spec.md).
 
-```sh
-bun _experiments/skill-catalog/catalog.ts serve
-```
+## Open on iPhone or Mac
 
-Open **http://127.0.0.1:4317**. Stop the server with Ctrl-C. No package install,
-build, account, model API, or network fetch is needed. The implementation uses
-Bun's SQLite driver, YAML/TOML parsers, HTTP server, and browser JavaScript.
-It was verified with **Bun 1.4.2**.
+With Tailscale connected, open
+**[Skill cabinet](https://your-mac.your-tailnet.ts.net/)**.
+On iPhone, open it in Safari; use **Share → Add to Home Screen** for a shortcut.
+The Mac must be awake with Tailscale and the cabinet server running.
 
-For mobile access through an already connected Tailscale network, start the
-loopback server with one explicit private origin, then proxy that port:
+Start the server from the dotfiles root with its private HTTPS origin:
 
 ```sh
 bun _experiments/skill-catalog/catalog.ts serve --allow-origin https://your-mac.your-tailnet.ts.net
-tailscale serve --bg --https=443 http://127.0.0.1:4317
 ```
 
-Open **https://your-mac.your-tailnet.ts.net/** with Tailscale connected.
-This mapping is tailnet-only; the Mac and catalog server must remain running.
-Disable just this mapping with `tailscale serve --https=443 off`.
+The same server also opens locally at **http://127.0.0.1:4317**.
+Stop a foreground server with Ctrl-C. If port 4317 is already occupied, stop its
+existing cabinet process first. A server started without `--allow-origin`
+returns **403 Allowed host required** through Tailscale; restart it with the
+command above.
+
+The existing Tailscale route forwards HTTPS port 443 to this server. Inspect
+the routes before first-time setup; configure only the root handler so sibling
+paths and Later's separate port are preserved:
+
+```sh
+tailscale serve status
+tailscale serve --bg --https=443 --set-path=/ http://127.0.0.1:4317
+```
+
+This mapping is tailnet-only. Disable just the cabinet's root handler with
+`tailscale serve --https=443 --set-path=/ off`.
 [Tailscale Serve](https://tailscale.com/docs/reference/tailscale-cli/serve)
 terminates HTTPS and proxies to the HTTP server bound to loopback.
-The default server command continues to accept only loopback hosts.
+Serve's `--bg` persists the proxy route; it does not start or keep the Bun
+server running after a reboot.
+
+For Mac-only use, run `bun _experiments/skill-catalog/catalog.ts serve` and open
+**http://127.0.0.1:4317**. No package install, build, account, model API, or
+network fetch is needed. The implementation uses Bun's SQLite driver,
+YAML/TOML parsers, HTTP server, and browser JavaScript. It was verified with
+**Bun 1.4.2**.
 
 The default database is
 `_experiments/skill-catalog/data/catalog.sqlite3`. The entire `data/` directory
@@ -121,6 +139,12 @@ skill with Enter; narrow layouts move focus into its details, and **Back to
 collection** returns to the originating skill. Form errors stay in the form,
 and loading failures offer a retry. Touch layouts use larger controls and
 wrapping action rows to accommodate enlarged text.
+
+iPhone layouts reserve safe areas, use dynamic viewport heights, and keep text
+fields at least 16px to avoid Safari focus zoom. Hover effects apply to precise
+hovering pointers; buttons retain press feedback on touch screens. Browser
+chrome follows the selected header theme. Physical iPhone keyboard, landscape,
+and Home Screen checks still require a device.
 
 The [accessibility fixes and re-audit](.context/audit-2026-09-29.md) include
 measurements and screenshots. The [original audit](.context/audit-2026-09-29-before.md)
