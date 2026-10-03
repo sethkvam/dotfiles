@@ -135,7 +135,7 @@ def prepare_state_directory() -> Path:
 
 def load_state(path: Path) -> dict[str, Any]:
     if not path.exists():
-        return {"version": STATE_VERSION, "windows": {}, "pending": [], "sources": {}, "resetBanks": {}}
+        return {"version": STATE_VERSION, "windows": {}, "pending": [], "sources": {}, "resetBanks": {}, "resetTiming": {}}
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as error:
@@ -159,6 +159,11 @@ def load_state(path: Path) -> dict[str, Any]:
         raise WatchError("invalid watcher state")
     state.setdefault("sources", {})
     state.setdefault("resetBanks", {})
+    if "resetTiming" not in state:
+        # Existing baselines already queued or reported their known reset time.
+        state["resetTiming"] = {key: [window.resets_at // 60]
+                                for key, window in deserialize_windows(state["windows"]).items()
+                                if key.startswith("codex.") and window.resets_at is not None}
     return state
 
 
@@ -692,6 +697,26 @@ def notification_message(transition: ResetTransition, test: bool = False) -> str
     return ("Test successful. " if test else "") + message
 
 
+def check_reset_timing(state: dict[str, Any], current: dict[str, LimitWindow], reset_keys: set[str], now: float) -> None:
+    history = state["resetTiming"]
+    for key, minutes in history.items():
+        history[key] = [minute for minute in minutes if (minute + 1) * 60 > now]
+    for key, window in current.items():
+        if window.resets_at is None or window.resets_at <= now:
+            continue
+        # Match the minute shown by reset_time(), retaining precise meter data.
+        minute = window.resets_at // 60
+        seen = history.setdefault(key, [])
+        if minute in seen:
+            continue
+        if key not in reset_keys:
+            enqueue(state, f"{WINDOW_LABELS[key]} reset timing",
+                    f"Your account meter reports the next reset: {reset_time(window.resets_at)}. Current allowance: {100-window.used_percent:g}% remaining.")
+        # A reset alert already includes the next time. Save this with its queue
+        # entry before delivery, so retries reuse the existing channel receipts.
+        seen.append(minute)
+
+
 def publish_ntfy(
     config: NtfyConfig,
     title: str,
@@ -975,12 +1000,7 @@ def check_once() -> int:
                 for transition in transitions:
                     enqueue(state, f"{WINDOW_LABELS[transition.limit_id]} limit reset", notification_message(transition))
                 if source == "codex":
-                    for key, window in current.items():
-                        old = previous.get(key)
-                        if (key not in reset_keys and window.resets_at is not None and window.resets_at > now
-                                and (old is None or old.resets_at != window.resets_at)):
-                            enqueue(state, f"{WINDOW_LABELS[key]} reset timing",
-                                    f"Your account meter reports the next reset: {reset_time(window.resets_at)}. Current allowance: {100-window.used_percent:g}% remaining.")
+                    check_reset_timing(state, current, reset_keys, now)
                     credit_details = payload.get("rateLimitResetCredits")
                     credits = credit_details.get("availableCount") if isinstance(credit_details, dict) else None
                     if isinstance(credits, int) and not isinstance(credits, bool) and credits >= 0:

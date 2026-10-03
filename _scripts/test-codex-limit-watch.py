@@ -269,6 +269,71 @@ class LifecycleTest(unittest.TestCase):
         self.assertEqual(self.publish.call_count, 3)
         self.assertIn('4 banked', self.publish.call_args.kwargs['message'])
 
+    def test_same_displayed_reset_time_sends_once_across_checks(self):
+        reset = 1_791_580_500  # The screenshot's Oct 9, 14:15 PDT, on the minute.
+        with mock.patch.object(w.time, 'time', return_value=1_791_040_000):
+            for seconds in (0, 44, 1, 45):
+                self.codex.return_value = codex(used=47, reset=reset + seconds)
+                self.assertEqual(w.check_once(), 0)
+        self.assertEqual(self.publish.call_count, 1)
+        self.assertEqual(self.macos.call_count, 1)
+        self.assertEqual(self.read()['windows']['codex.weekly']['resets_at'], reset + 45)
+
+    def test_reset_timing_survives_missing_timestamp_and_schedule_revisit(self):
+        reset = 1_791_580_500
+        with mock.patch.object(w.time, 'time', return_value=1_791_040_000):
+            for timestamp in (reset, None, reset, reset + 3600, reset):
+                self.codex.return_value = codex(reset=timestamp)
+                self.assertEqual(w.check_once(), 0)
+        self.assertEqual(self.publish.call_count, 2)
+        self.assertEqual(self.read()['pending'], [])
+
+    def test_existing_baseline_seeds_timing_history_without_resending(self):
+        reset = 1_791_580_500
+        old_window = asdict(w.codex_windows(codex(reset=reset))['codex.weekly'])
+        w.save_state(self.path, {'version': w.STATE_VERSION, 'windows': {'codex.weekly': old_window},
+                                 'pending': [], 'sources': {}})
+        self.codex.return_value = codex(reset=reset + 44)
+        with mock.patch.object(w.time, 'time', return_value=1_791_040_000):
+            self.assertEqual(w.check_once(), 0)
+        self.publish.assert_not_called()
+
+    def test_timing_retry_keeps_one_event_and_preserves_channel_receipts(self):
+        reset = 1_791_580_500
+        self.publish.side_effect = w.WatchError('offline')
+        with mock.patch.object(w.time, 'time', return_value=1_791_040_000):
+            self.codex.return_value = codex(reset=reset)
+            self.assertEqual(w.check_once(), 1)
+            event_id = self.read()['pending'][0]['id']
+            self.codex.return_value = codex(reset=reset + 44)
+            self.assertEqual(w.check_once(), 1)
+            self.assertEqual(len(self.read()['pending']), 1)
+            self.assertEqual(self.read()['pending'][0]['id'], event_id)
+            self.assertEqual(self.read()['pending'][0]['delivered'], ['macos'])
+            self.publish.side_effect = None
+            self.codex.return_value = codex(reset=reset + 1)
+            self.assertEqual(w.check_once(), 0)
+        self.assertEqual(self.publish.call_count, 3)  # Two failures, one success.
+        self.assertEqual(self.macos.call_count, 1)
+        self.assertEqual(self.read()['pending'], [])
+
+    def test_reset_alert_covers_next_timing_and_windows_stay_independent(self):
+        reset = 1_791_580_500
+        self.codex.return_value = codex(reset=reset)
+        with mock.patch.object(w.time, 'time', return_value=1_791_040_000):
+            self.assertEqual(w.check_once(), 0)
+            self.publish.reset_mock()
+            self.codex.return_value = codex(used=0, reset=reset + 3600)
+            self.assertEqual(w.check_once(), 0)
+            self.assertIn('limit reset', self.publish.call_args.kwargs['title'])
+            payload = codex(used=1, reset=reset + 3644)
+            payload['rateLimitsByLimitId']['codex']['secondary'] = {
+                'usedPercent': 1, 'resetsAt': reset + 3600, 'windowDurationMins': 300}
+            self.codex.return_value = payload
+            self.assertEqual(w.check_once(), 0)
+        self.assertEqual(self.publish.call_count, 2)
+        self.assertEqual(self.publish.call_args.kwargs['title'], 'Codex five-hour reset timing')
+
     def test_status_is_read_only(self):
         w.check_once()
         original = self.path.read_bytes()
