@@ -61,7 +61,7 @@ using a fresh baseline with an older watcher.
 | Previously used allowance now reports zero usage | Reports 100% remaining, even if the reset timestamp did not change. |
 | Live meter advances to a new window after the old deadline | Reports the rollover and the actual current remaining percentage. This catches usage that resumes between polls. |
 | Partial usage decrease without a confirmed rollover | Keeps monitoring; an allowance adjustment is not presented as a full reset. |
-| Codex next-reset timestamp first becomes known or changes | Sends the account-specific time. A reset alert already includes its next known reset time. |
+| Codex next-reset time first becomes known or changes to a previously unreported minute | Sends that account-specific time once per allowance window and displayed minute. A reset alert already includes its next known reset time. |
 | Codex banked reset count first appears above zero or increases | Announces available resets; it never redeems them. |
 | An unused banked reset approaches its reported expiration | Reminds at 5 days, 3 days, 2 days, 1 day, 8 hours, 1 hour, and 20 minutes, where the provider exposes grant details. |
 | New reset-related entry in OpenAI's official changelog RSS | Sends the entry title and official source link, marked as an announcement. |
@@ -72,6 +72,14 @@ one-shot watch also establishes a fresh baseline instead of reporting old resets
 An active version 1 baseline is migrated explicitly. State version 3 drops the
 one-shot completion marker and migrates version 2 without losing queued alerts
 or allowance baselines, so successful alerts never stop the service.
+
+Reset timing history is saved separately from the latest meter sample. Changes
+to seconds within the displayed minute, a temporarily missing timestamp, usage
+changes, or revisiting an already reported future time do not repeat the notice.
+Restarts preserve that history and failed deliveries retry the existing event.
+On upgrade, existing allowance baselines seed the history, so installing the fix
+does not announce their current timing again. History is pruned after those
+minutes pass. This optional state field preserves the existing state version.
 
 Polling cannot guarantee observation of every transient state. In particular,
 a surprise reset followed by new usage entirely between samples, with no new
