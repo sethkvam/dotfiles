@@ -2,11 +2,13 @@
 """Exercise the Stow runner against disposable targets, never the real home."""
 
 from pathlib import Path
+import importlib.util
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,12 +22,14 @@ class StowRunnerTest(unittest.TestCase):
         self.repo = self.root / "checkout with spaces"
         (self.repo / "_scripts").mkdir(parents=True)
         shutil.copy2(ROOT / "_scripts/stowfile.sh", self.repo / "_scripts/stowfile.sh")
+        shutil.copy2(ROOT / "_scripts/link-agent-skills.py", self.repo / "_scripts/link-agent-skills.py")
         for package in (ROOT / "STOWED").iterdir():
             if package.is_dir():
                 (self.repo / "STOWED" / package.name).mkdir(parents=True)
         source = self.repo / "STOWED/agents/.codex"
         source.mkdir()
         (source / "fixture.toml").write_text("fixture = true\n")
+        shutil.copy2(ROOT / "STOWED/agents/.stow-local-ignore", self.repo / "STOWED/agents/.stow-local-ignore")
         self.target = self.root / "target with spaces"
         self.target.mkdir()
         self.env = dict(os.environ, STOW_DIR="/unused-ambient-stow-directory")
@@ -129,6 +133,137 @@ class StowRunnerTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.target / ".codex/__pycache__").exists())
         self.assertFalse((self.target / ".codex/fixture.pyc").exists())
+
+    def test_skill_directory_links_survive_restow_and_preserve_other_skills(self) -> None:
+        roots = (".agents/skills", ".codex/skills", ".config/opencode/skills")
+        for root in roots:
+            source = self.repo / "STOWED/agents" / root / "fixture-skill"
+            source.mkdir(parents=True)
+            (source / "SKILL.md").write_text("skill instructions\n")
+        for args in (("--simulate",), (), ("-R",)):
+            result = self.run_stow(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            if args == ("--simulate",):
+                self.assertEqual(list(self.target.iterdir()), [])
+                continue
+            for root in roots:
+                skill = self.target / root / "fixture-skill"
+                self.assertTrue(skill.is_symlink())
+                self.assertFalse(skill.resolve().joinpath("SKILL.md").is_symlink())
+                self.assertFalse(skill.parent.is_symlink())
+        provider = self.target / ".codex/skills/provider-skill"
+        provider.mkdir()
+        (provider / "SKILL.md").write_text("provider owned\n")
+        result = self.run_stow("-D")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for root in roots:
+            self.assertFalse((self.target / root / "fixture-skill").is_symlink())
+        self.assertEqual((provider / "SKILL.md").read_text(), "provider owned\n")
+
+    def test_legacy_skill_links_migrate_with_backups(self) -> None:
+        source = self.repo / "STOWED/agents/.agents/skills/fixture-skill"
+        source.mkdir(parents=True)
+        (source / "SKILL.md").write_text("instructions\n")
+        (source / "scripts").mkdir()
+        (source / "scripts/run.sh").write_text("echo fixture\n")
+        skill = self.target / ".agents/skills/fixture-skill"
+        (skill / "scripts").mkdir(parents=True)
+        for relative in ("SKILL.md", "scripts/run.sh"):
+            (skill / relative).symlink_to(os.path.relpath(source / relative, (skill / relative).parent))
+        result = self.run_stow()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(skill.is_symlink())
+        self.assertEqual(skill.resolve(), source.resolve())
+        backups = list(self.target.glob(".local/state/dotfiles/skill-links/*/.agents/skills/fixture-skill"))
+        self.assertEqual(len(backups), 1)
+        self.assertTrue((backups[0] / "SKILL.md").is_symlink())
+        self.assertEqual((backups[0] / "SKILL.md").readlink(), Path(os.path.relpath(source / "SKILL.md", skill)))
+        run = backups[0].parents[2]
+        self.assertEqual(run.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((run / "manifest.json").stat().st_mode & 0o777, 0o600)
+        before = list(self.target.glob(".local/state/dotfiles/skill-links/*"))
+        result = self.run_stow("-R")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(self.target.glob(".local/state/dotfiles/skill-links/*")), before)
+
+    def test_local_skill_content_blocks_before_other_stow_changes(self) -> None:
+        source = self.repo / "STOWED/agents/.agents/skills/fixture-skill"
+        source.mkdir(parents=True)
+        (source / "SKILL.md").write_text("tracked instructions\n")
+        skill = self.target / ".agents/skills/fixture-skill"
+        skill.mkdir(parents=True)
+        (skill / "SKILL.md").symlink_to(source / "SKILL.md")
+        (skill / "private-notes.txt").write_text("keep this local\n")
+        result = self.run_stow()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Preserve local skill content", result.stderr)
+        self.assertEqual((skill / "private-notes.txt").read_text(), "keep this local\n")
+        self.assertFalse((self.target / ".codex/fixture.toml").exists())
+
+    def test_folded_skill_parent_and_other_link_ownership_block(self) -> None:
+        source = self.repo / "STOWED/agents/.agents/skills/fixture-skill"
+        source.mkdir(parents=True)
+        (source / "SKILL.md").write_text("tracked instructions\n")
+        outside = self.root / "other skills"
+        outside.mkdir()
+        agents = self.target / ".agents"
+        agents.mkdir()
+        (agents / "skills").symlink_to(outside, target_is_directory=True)
+        result = self.run_stow()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("parent must be a real directory", result.stderr)
+        self.assertEqual(list(outside.iterdir()), [])
+        (agents / "skills").unlink()
+        (agents / "skills").mkdir()
+        (agents / "skills/fixture-skill").symlink_to(outside, target_is_directory=True)
+        result = self.run_stow()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Preserve unrelated skill link", result.stderr)
+
+    def test_raw_no_folding_restow_preserves_helper_links(self) -> None:
+        source = self.repo / "STOWED/agents/.agents/skills/fixture-skill"
+        source.mkdir(parents=True)
+        (source / "SKILL.md").write_text("tracked instructions\n")
+        result = self.run_stow()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        result = subprocess.run(
+            ["stow", "--no-folding", "--restow", "--dir", str(self.repo / "STOWED"),
+             "--target", str(self.target), "agents"], capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.target / ".agents/skills/fixture-skill").is_symlink())
+
+    def test_failed_skill_link_creation_restores_the_previous_layout(self) -> None:
+        for name in ("a-legacy", "z-new"):
+            source = self.repo / "STOWED/agents/.agents/skills" / name
+            source.mkdir(parents=True)
+            (source / "SKILL.md").write_text("tracked instructions\n")
+        legacy = self.target / ".agents/skills/a-legacy"
+        legacy.mkdir(parents=True)
+        original = self.repo / "STOWED/agents/.agents/skills/a-legacy/SKILL.md"
+        (legacy / "SKILL.md").symlink_to(original)
+        spec = importlib.util.spec_from_file_location("fixture_skill_linker", self.repo / "_scripts/link-agent-skills.py")
+        helper = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(helper)
+        original_symlink = os.symlink
+        calls = 0
+
+        def fail_second_link(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise PermissionError("fixture denied link creation")
+            return original_symlink(*args, **kwargs)
+
+        target = self.target.resolve()
+        changes = helper.plan(target, False)
+        with mock.patch("os.symlink", side_effect=fail_second_link):
+            with self.assertRaises(PermissionError):
+                helper.apply(target, changes, False)
+        self.assertFalse(legacy.is_symlink())
+        self.assertTrue((legacy / "SKILL.md").is_symlink())
+        self.assertEqual((legacy / "SKILL.md").readlink(), original)
+        self.assertFalse((self.target / ".agents/skills/z-new").exists())
 
 
 if __name__ == "__main__":
