@@ -26,12 +26,6 @@ flowchart TD
         %% source[xBookmarksPackage]: STOWED/x-bookmarks/**, _scripts/test-x-bookmarks.py
         xBookmarksPackage["X bookmark importer package"]
 
-        %% source[issueWorkbenchTui]: STOWED/agents/.local/bin/issue-workbench-tui, STOWED/agents/.local/share/issue-workbench-tui/**, _scripts/test-issue-workbench-tui.py
-        issueWorkbenchTui["Review-first issue workbench TUI"]
-
-        %% source[issueWorkbenchWeb]: STOWED/agents/.local/bin/issue-workbench-web, STOWED/agents/.local/share/issue-workbench-web/**, _scripts/test-issue-workbench-web.py
-        issueWorkbenchWeb["Loopback issue workbench"]
-
         %% source[_experiments_skill_catalog]: _experiments/skill-catalog/catalog.ts, _experiments/skill-catalog/activation.ts, _experiments/skill-catalog/schema.sql, _experiments/skill-catalog/static/**, _experiments/skill-catalog/README.md
         _experiments_skill_catalog["Experimental skill catalog and profile UI"]
 
@@ -127,7 +121,6 @@ flowchart TD
         ntfyPushService["ntfy.sh and iPhone subscription"]
         xBookmarkAccess["X OAuth app, credits, and bookmarks"]
         githubTodoAccess["GitHub CLI auth and private todo repository"]
-        engineeringIssueAccess["GitHub CLI auth and dotfiles engineering tracker"]
     end
 
     subgraph consumers["Provisioning and validation tools"]
@@ -155,8 +148,6 @@ flowchart TD
         %% source[_scripts_install_codex_limit_watch_py]: _scripts/install-codex-limit-watch.py
         _scripts_install_codex_limit_watch_py["Manual watcher install and reload"]
         xBookmarksRuntime["Python importer, xurl, and GitHub CLI"]
-        issueWorkbenchRuntime["Python curses, GitHub CLI, Git, and interactive Codex"]
-        issueWorkbenchWebRuntime["Loopback Python, SQLite, Git, and GitHub CLI"]
     end
 
     stowRunner -->|selects packages| stowedPackages
@@ -168,8 +159,6 @@ flowchart TD
     aiCreditsPackage -->|input| gnuStow
     codexLimitWatchPackage -->|versioned inputs| _scripts_install_codex_limit_watch_py
     xBookmarksPackage -->|input| gnuStow
-    issueWorkbenchTui -->|input| gnuStow
-    issueWorkbenchWeb -->|input| gnuStow
     brewManifest -->|manifest| packageManagers
     _scripts_brewfile_helpers -->|install or parse export| packageManagers
     _scripts_brewfile_helpers -->|promote successful export| brewManifest
@@ -212,12 +201,6 @@ flowchart TD
         codexResetAlert["Mac and iPhone limit notifications"]
         todoInbox["Private GitHub todo issues"]
         xBookmarkReceipts["Local bookmark ID receipts"]
-        %% source[issueWorkbenchHandoff]: STOWED/agents/.local/share/issue-workbench-tui/workbench.py, docs/agents/issue-workbench-tui.md
-        issueWorkbenchHandoff["Isolated issue worktree and draft-PR handoff"]
-        %% source[issueWorkbenchWebState]: STOWED/agents/.local/share/issue-workbench-web/app.py, docs/agents/issue-workbench-web-sqlite.md
-        issueWorkbenchWebState["Private disposable issue cache and handoff packets"]
-        %% source[issueWorkbenchWebHandoff]: STOWED/agents/.local/share/issue-workbench-web/app.py, docs/agents/issue-workbench-web-sqlite.md
-        issueWorkbenchWebHandoff["Operator-reviewed isolated issue worktrees"]
     end
 
     gnuStow -->|creates or refreshes| homeLinks
@@ -250,15 +233,6 @@ flowchart TD
     localTools -->|xurl and GitHub CLI| xBookmarksRuntime
     xBookmarksRuntime -->|creates only with apply| todoInbox
     xBookmarksRuntime -->|records returned issue URLs| xBookmarkReceipts
-    homeLinks -->|manual review command| issueWorkbenchRuntime
-    engineeringIssueAccess -->|read-only issue and PR access| issueWorkbenchRuntime
-    localTools -->|GitHub CLI, Git, and Codex| issueWorkbenchRuntime
-    issueWorkbenchRuntime -.->|operator-confirmed interactive handoff; live unverified| issueWorkbenchHandoff
-    homeLinks -->|manual loopback command| issueWorkbenchWebRuntime
-    engineeringIssueAccess -->|allowlisted reads| issueWorkbenchWebRuntime
-    localTools -->|Python, Git, and GitHub CLI| issueWorkbenchWebRuntime
-    issueWorkbenchWebRuntime -->|caches and records locally| issueWorkbenchWebState
-    issueWorkbenchWebRuntime -.->|confirmed packet handoff only| issueWorkbenchWebHandoff
 
     _docs_setup_md -->|manual sequence| stowRunner
     _docs_setup_md -->|manual restore| _scripts_brewfile_helpers
@@ -271,7 +245,7 @@ flowchart TD
 
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class _docs_hetzner_vps_agent_coding_plan_md,_docs_hetzner_vps_agent_coding_plan_md_browser manual;
-    class _docs_setup_md,_scripts_local_config_py,_scripts_local_config_drift_check_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,_scripts_render_hetzner_vps_ts,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime,issueWorkbenchRuntime,issueWorkbenchHandoff,issueWorkbenchWebRuntime,issueWorkbenchWebHandoff manual;
+    class _docs_setup_md,_scripts_local_config_py,_scripts_local_config_drift_check_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,_scripts_render_hetzner_vps_ts,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,xBookmarksRuntime manual;
 ```
 
 ## Scope and evidence
@@ -283,6 +257,10 @@ iMessage Todo, `todo-shortlist`, and the native Inbox app were retired on
 2026-10-02. Their [source archive](../zzzz_Archive/imessage-todo/README.md) is
 outside active provisioning and validation.
 
+The [issue workbench archive](../zzzz_Archive/issue-workbench/README.md) contains
+the retired TUI, web reviewer, guides, fixtures, and tests. It is also outside
+active provisioning and validation as of 2026-10-03.
+
 | Area                | Source of truth                                         | What the diagram claims                                                                                                                                            |
 | ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`, `_scripts/link-agent-skills.py`, `_scripts/local-config.py`, `_templates/**` | GNU Stow links shared defaults, authored hooks, profiles, source, and the shell theme with real runtime directories. The skill helper exposes complete skill folders, backs up matching legacy link trees, and preserves local content. The local config helper seeds missing settings and detaches legacy config links with backups. |
@@ -292,8 +270,6 @@ outside active provisioning and validation.
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute, official RSS hourly, and ResetBeacon's public forecast every 15 minutes for third-party advisories. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
 | X bookmark capture  | `STOWED/x-bookmarks/**`, `_scripts/test-x-bookmarks.py` | Stow exposes a manually invoked, read-only X importer; the Brewfile supplies xurl and GitHub CLI. Only `--apply` creates private GitHub issues and local receipts. |
-| Issue workbench review | `STOWED/agents/.local/bin/issue-workbench-tui`, `STOWED/agents/.local/share/issue-workbench-tui/**`, `_scripts/test-issue-workbench-tui.py` | Stow exposes a manual GitHub issue/PR review TUI. A separate worktree and normal interactive Codex handoff require startup opt-in, typed confirmation, and fresh duplicate guards; live dispatch remains unverified. |
-| Issue workbench web review | `STOWED/agents/.local/bin/issue-workbench-web`, `STOWED/agents/.local/share/issue-workbench-web/**`, `_scripts/test-issue-workbench-web.py` | Stow exposes a loopback-only reviewer backed by disposable private SQLite state. An opt-in confirmed handoff creates only an isolated worktree and prompt packet for a separate operator-controlled Codex task. |
 | Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated skill roots into private ignored SQLite state. The loopback UI edits groups and agent/global/project profiles, previews changes, and explicitly applies local links and visibility settings with durable backups and Undo. Temporary-home apply/undo and browser checks cover the implementation; actual host adoption and fresh agent-session loading remain pending. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | VPS field guide | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_scripts/render-hetzner-vps.ts`, `_docs/hetzner-vps.html` | Manual Bun Markdown rendering embeds both guides into one offline HTML file. `--check` verifies source freshness; browser checkmarks are personal local state. |

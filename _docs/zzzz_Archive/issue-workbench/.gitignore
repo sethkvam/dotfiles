@@ -1,0 +1,3 @@
+# Keep the archived source tree visible despite the repository's *.local rule.
+!STOWED/agents/.local/
+!STOWED/agents/.local/**

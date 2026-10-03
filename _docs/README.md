@@ -26,6 +26,9 @@ written; the setup guide is the current installation path.
 [iMessage Todo and its Inbox app](zzzz_Archive/imessage-todo/README.md) were
 retired on 2026-10-02. Their source, guides, and checks are archived together.
 
+[Issue workbench](zzzz_Archive/issue-workbench/README.md) was archived on
+2026-10-03, including its terminal and web tools, guides, fixtures, and checks.
+
 After editing either Hetzner guide, refresh its embedded HTML with
 `bun _scripts/render-hetzner-vps.ts`. Use the repository's mise-pinned Bun;
 `bun _scripts/render-hetzner-vps.ts --check` checks freshness without writing.

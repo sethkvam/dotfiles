@@ -160,7 +160,7 @@ Update `CONTEXT.md`, the affected workflow documents, capture instructions, and 
 
 - [Current ingestion workflow](imessage-todo-ingestion.md)
 - [Current shortlist behavior](todo-shortlist.md)
-- [Existing loopback workbench](../../../../docs/agents/issue-workbench-web-sqlite.md)
+- [Existing loopback workbench](../../issue-workbench/docs/agents/issue-workbench-web-sqlite.md)
 - [Local approval ADR](../../../../docs/adr/0002-require-local-approval-for-imessage-todo-capture.md)
 - [Python sqlite3 interface and backup support](https://docs.python.org/3/library/sqlite3.html)
 - [SQLite backup API](https://www.sqlite.org/backup.html)

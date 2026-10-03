@@ -1,5 +1,8 @@
 # Issue workbench terminal operation
 
+Archived on 2026-10-03. See the [archive index](../../README.md) for scope
+and historical command paths.
+
 This guide documents an optional GitHub review tool. It applies when the user
 explicitly chooses the tool; it does not select a repository issue tracker or
 establish agent capture rules.
@@ -64,7 +67,7 @@ branch `codex/issue-N-slug`. It then runs the normal interactive command:
 codex --profile deep --cd <isolated-worktree> <generated-prompt>
 ```
 
-The [deep model profile](model-profiles.md) pins Sol/XHigh for this
+The [deep model profile](../../../../../docs/agents/model-profiles.md) pins Sol/XHigh for this
 unattended-to-interactive engineering boundary. The generated prompt invokes
 `$lead-dev-orchestrator`, limits work to one issue, asks it to validate,
 commit, push, and create a draft PR with `Closes #N`, and forbids auto-merge.

@@ -16,7 +16,8 @@ It needs Git, Bash, Python 3.11+, jq, ShellCheck, and GNU Stow. It checks:
   and temporary-target Stow, local configuration migration, and Brewfile failure tests.
 
 The archived [iMessage Todo project](zzzz_Archive/imessage-todo/README.md) and
-its optional web runtime are outside this validation command.
+[issue workbench](zzzz_Archive/issue-workbench/README.md), including their optional
+web runtimes and test suites, are outside this validation command.
 
 Configuration fixtures verify that tracked settings remain linked through
 Stow and helper reruns, while untracked overrides retain their contents. Credit fixtures cover repeated token snapshots,

@@ -1,5 +1,8 @@
 # Local GitHub Issue Workbench: Web + Disposable SQLite
 
+Archived on 2026-10-03. See the [archive index](../../README.md) for scope
+and historical command paths.
+
 This guide documents an optional GitHub review tool. It applies when the user
 explicitly chooses the tool; it does not select a repository issue tracker or
 establish agent capture rules.

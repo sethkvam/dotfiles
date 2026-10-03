@@ -1,5 +1,8 @@
 # GitHub-native issue workbench
 
+Archived on 2026-10-03. See the [archive index](../../README.md) for scope
+and historical command paths.
+
 Historical GitHub workbench proposal. Its repository tracking defaults were
 retired on 2026-10-02. The design below is reference material for explicitly
 requested workbench use; it does not configure current agent workflows.

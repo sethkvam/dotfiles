@@ -73,11 +73,6 @@ independent review. The skill caps concurrency even without the CLI profile.
 Neither a profile nor the skill can replace the model of an already-running
 lead. Existing tasks and scheduled jobs retain their own settings.
 
-The issue-workbench TUI always launches `deep` because a dispatch can implement,
-publish, and open a draft pull request after its isolation and eligibility
-gates. It still uses normal interactive approvals and never gains merge
-authority from the profile.
-
 ## Astra/Luna evaluation
 
 Adopt the model split from
@@ -119,7 +114,6 @@ the repository architecture diagram's relationships remain unchanged.
 From the repository root, run:
 
 ```bash
-python3 -B _scripts/test-issue-workbench-tui.py
 bash _scripts/stowfile.sh --simulate
 codex --profile quick debug prompt-input "configuration smoke" >/dev/null
 codex --profile build debug prompt-input "configuration smoke" >/dev/null
