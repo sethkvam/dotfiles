@@ -8,7 +8,8 @@ From the dotfiles root on an Apple Silicon Mac:
 
 ```bash
 bash _scripts/plannotator-install.sh
-stow --dir=STOWED --target="$HOME" agents
+bash _scripts/stowfile.sh --simulate
+bash _scripts/stowfile.sh
 plannotator --version
 ```
 

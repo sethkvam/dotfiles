@@ -40,7 +40,15 @@ fi
 # The account watcher is copied by install-codex-limit-watch.py so it survives
 # temporary worktree removal and changes to the checkout.
 packages=(stow tmux emacs zsh omz git ssh npm mise uv ai-credits x-bookmarks agents)
-# Stow plans the entire operation before applying it. Keeping directories real
-# protects machine-local state without mkdir side effects during simulation.
-exec stow --dir="$repo_root/STOWED" --target="$target" \
+skill_options=(--target "$target")
+[[ $action != --delete ]] || skill_options+=(--delete)
+for option in "${options[@]}"; do
+  [[ $option != --simulate ]] || skill_options+=(--simulate)
+done
+# Preflight skill ownership before Stow changes any other configuration.
+python3 -B "$repo_root/_scripts/link-agent-skills.py" "${skill_options[@]}" --check
+# Stow keeps runtime directories real. The agents ignore file delegates skill
+# roots to the helper, which exposes complete skill directories to Codex.
+stow --dir="$repo_root/STOWED" --target="$target" \
   "${options[@]}" "$action" "${packages[@]}"
+python3 -B "$repo_root/_scripts/link-agent-skills.py" "${skill_options[@]}"

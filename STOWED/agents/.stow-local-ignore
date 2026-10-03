@@ -4,3 +4,8 @@
 \.DS_Store
 # Claude Code mods load in place via CLAUDE_CODE_PLUGIN_DIRS (it rejects linked plugin files).
 ^/\.claude/mods(/|$)
+# The Stow runner exposes whole skill folders through link-agent-skills.py.
+# File-level SKILL.md symlinks are skipped by Codex discovery.
+^/\.agents/skills(/|$)
+^/\.codex/skills(/|$)
+^/\.config/opencode/skills(/|$)

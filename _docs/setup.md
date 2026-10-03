@@ -105,11 +105,42 @@ from the file's last committed version, before rerunning setup. Never replace a 
 Codex config link with the seed and assume the previous settings were recovered.
 
 Stow links authored hooks, the existing hooks backup, named profiles, rules,
-skills, tool source, and the watcher LaunchAgent. Its ignore rules exclude the
-local base config and any leftover legacy copy.
+and tool source. Its ignore rules exclude the local base config, any leftover
+legacy copy, and skill roots managed by the runner's skill helper.
 
 The Stow runner includes the theme and uses `--no-folding`, so runtime directories
-stay real. It does not reload your shell or launch background services. Bun's
+stay real. After Stow succeeds, `link-agent-skills.py` exposes each complete skill
+folder with a relative directory symlink. This covers the shared `.agents/skills`
+library, additional `.codex/skills`, and `.config/opencode/skills`. The skill roots
+themselves stay real so separately installed skills can coexist. Codex 0.160.0
+discovers directory links but skips file-level `SKILL.md` symlinks; the helper
+preserves the tracked sources and skill visibility settings.
+
+The helper preflights every destination before the runner changes configuration.
+It converts existing directories only when every entry is a matching link to
+this package or a matching directory. Local files and unrelated links stop the
+operation. Original layouts and an operation manifest remain under the private
+`~/.local/state/dotfiles/skill-links/<run>/` directory. Link creation failures
+restore completed changes; a recovery error names the backup directory. Existing
+complete directory links are retained. `--simulate` creates no files or directories;
+`-D` removes only this checkout's skill exposures and preserves other installed skills.
+
+To repair just an existing skill installation without restowing other configuration:
+
+```bash
+python3 -B _scripts/link-agent-skills.py --simulate
+python3 -B _scripts/link-agent-skills.py
+```
+
+To restore a migrated directory, identify its relative path in the backup's
+`manifest.json`. Confirm the current destination is still the helper's skill link,
+unlink that destination, and move the saved directory to its original location.
+The backup retains the original relative link text; those links resolve correctly
+after restoration. Keep backups local and retain them until discovery is verified.
+Use the Stow runner for future installs and restows; raw `stow agents` now leaves
+skill roots to the helper.
+
+The runner does not reload your shell or launch background services. Bun's
 manifest restores exact global CLI versions and explicitly reviewed postinstall
 scripts; see [JavaScript tooling](../STOWED/npm/readme.md).
 
@@ -163,7 +194,7 @@ This table describes ownership after the local migration runs on a host.
 
 | Owner | Files | Update behavior |
 | --- | --- | --- |
-| Git and Stow | Shell/Git defaults, authored Codex hooks and existing hooks backup, named profiles, rules, skills, tool source, and watcher LaunchAgent | Live files are linked into the repository. Review their changes with Git. |
+| Git, Stow, and the skill helper | Shell/Git defaults, authored Codex hooks and existing hooks backup, named profiles, rules, skills, and tool source | Live files are linked into the repository. Skills use complete directory links. Review their changes with Git. |
 | Local seed templates | `_templates/codex/config.toml`, `_templates/claude/settings.json`, `_templates/zshrc.local`, Git local example | Seed missing local settings only. Changing a seed affects future installations; existing settings are changed deliberately on the host. |
 | Portable reference templates | Other `_templates/codex/*` files | Optional references; setup keeps the authored Stow hooks. |
 | Host and applications | `~/.codex/config.toml`, `~/.claude/settings.json`, Git identity overrides, `.zshrc.local`, credentials, databases, downloaded plugins, and runtime state | Remain local and untracked. |

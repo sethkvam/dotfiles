@@ -101,7 +101,7 @@ flowchart TD
     repository --> _scripts_plannotator_install_sh
     repository --> STOWED_agents_plannotator
     _scripts_plannotator_install_sh -->|checksum and provenance| plannotatorTargets
-    STOWED_agents_plannotator -->|GNU Stow| plannotatorTargets
+    STOWED_agents_plannotator -->|Stow launcher and helper skills| plannotatorTargets
 
     skillCatalogRuntime["Bun SQLite and manual loopback UI"]
     skillCatalogState["Private skill catalog, profiles, and apply backups"]
@@ -192,6 +192,8 @@ flowchart TD
     subgraph consumers["Provisioning and validation tools"]
         direction TB
         gnuStow["GNU Stow"]
+        %% source[_scripts_link_agent_skills_py]: _scripts/link-agent-skills.py, _scripts/stowfile.sh, STOWED/agents/.stow-local-ignore, _scripts/test-stowfile.py
+        _scripts_link_agent_skills_py["Skill directory link helper"]
         %% source[_scripts_local_config_py]: _scripts/local-config.py
         _scripts_local_config_py["Local config seed and migration"]
         %% source[_scripts_local_config_drift_check_py]: _scripts/local-config-drift-check.py, _scripts/test-local-config-drift-check.py
@@ -222,7 +224,9 @@ flowchart TD
     stowRunner -->|selects packages| stowedPackages
     stowRunner -->|selects package| aiCreditsPackage
     stowRunner -->|selects package| xBookmarksPackage
+    stowRunner -->|preflight and expose skills| _scripts_link_agent_skills_py
     stowedPackages -->|input| gnuStow
+    stowedPackages -->|authored skill folders| _scripts_link_agent_skills_py
     aiCreditsPackage -->|input| gnuStow
     codexLimitWatchPackage -->|versioned inputs| _scripts_install_codex_limit_watch_py
     xBookmarksPackage -->|input| gnuStow
@@ -286,6 +290,7 @@ flowchart TD
     end
 
     gnuStow -->|creates or refreshes| homeLinks
+    _scripts_link_agent_skills_py -->|whole skill folders and backups| homeLinks
     homeLinks --> agentConfig
     homeLinks --> shellConfig
     packageManagers -->|installs or updates| localTools
@@ -358,7 +363,7 @@ this repository's provisioning graph. See [the migration handoff](../later.md).
 
 | Area                | Source of truth                                         | What the diagram claims                                                                                                                                            |
 | ------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`, `_scripts/local-config.py`, `_templates/**` | GNU Stow links shared defaults, authored hooks, profiles, source, the watcher LaunchAgent, and the shell theme. The local helper seeds missing Codex and Claude Code settings and overrides and detaches legacy links with local backups. Existing regular files remain unchanged. |
+| Home configuration  | `STOWED/**`, `_scripts/stowfile.sh`, `_scripts/link-agent-skills.py`, `_scripts/local-config.py`, `_templates/**` | GNU Stow links shared defaults, authored hooks, profiles, source, and the shell theme with real runtime directories. The skill helper exposes complete skill folders, backs up matching legacy link trees, and preserves local content. The local config helper seeds missing settings and detaches legacy config links with backups. |
 | Local tools         | `homebrew/Brewfile`, mise config, JavaScript tool manifests, and `_scripts/bun-global-install.sh` | The Brewfile declares Homebrew packages plus persistent npm and uv tools; mise declares Bun and language runtimes; an exact Bun-global manifest has a manual restore script; the npm list is reference-only and the on-demand JavaScript list documents manual invocations. Brewfile helpers install without upgrades and promote only successful, parsed exports. None proves installation on a host. |
 | Codex worktrees     | `.codex/environments/environment.toml`, `_scripts/check.py`, `_scripts/test-*.py`, `_scripts/test-bash-guard.sh` | New managed worktrees check prerequisites. Validate checks tracked AI-credit sources, submodule metadata, shell syntax/lint, guard fixtures, and all Dotfiles Python suites; skipped tests fail the aggregate check. Blender and host acceptance remain separate. |
 | Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
