@@ -18,7 +18,7 @@ Current inspection found 52 repo-managed skill entrypoints plus separate plugin 
 
 The on-disk configuration uses Astra/high with memories enabled, without the context-management opt-in, manual context thresholds, or default subagent model. CLI version: 0.153.4. This does not establish every desktop/session override or account eligibility. [Configuration](/Users/kvams/.dotfiles/STOWED/agents/.codex/config.toml).
 
-Existing tools include the importer, a local GitHub workbench with fixtures and disposable SQLite state, and a usage-reset watcher. The workbench currently restricts its repository to dotfiles; it is not already a general todo dashboard. [Importer](/Users/kvams/.dotfiles/_docs/imessage-todo-ingestion.md), [workbench](/Users/kvams/.dotfiles/docs/agents/issue-workbench-web-sqlite.md), [watcher](/Users/kvams/.dotfiles/_docs/codex-limit-watch.md).
+Existing tools include the importer, a local GitHub workbench with fixtures and disposable SQLite state, and a usage-reset watcher. The workbench currently restricts its repository to dotfiles; it is not already a general todo dashboard. [Importer](/Users/kvams/.dotfiles/_docs/zzzz_Archive/imessage-todo/_docs/imessage-todo-ingestion.md), [workbench](/Users/kvams/.dotfiles/docs/agents/issue-workbench-web-sqlite.md), [watcher](/Users/kvams/.dotfiles/_docs/codex-limit-watch.md).
 
 ## Ranked opportunities
 

@@ -8,7 +8,7 @@ not justified by the evidence collected here.
 This follows todo issues [#274](https://github.com/sethkvam/todo/issues/274),
 [#299](https://github.com/sethkvam/todo/issues/299), and
 [#262](https://github.com/sethkvam/todo/issues/262). Their source links and earlier
-summaries are in [the opportunity review](todo-x-opportunities-2026-09-06.md).
+summaries are in [the opportunity review](../../../../research/todo-x-opportunities-2026-09-06.md).
 The issues were refreshed for this pass; direct X retrieval was unavailable.
 The implementation decisions below come from inspected code and measurements.
 

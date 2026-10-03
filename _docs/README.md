@@ -13,7 +13,6 @@ Start with the [macOS setup guide](setup.md) for new and existing machines.
 - [Codex worktree environments](codex-worktree-environments.md)
 - [Interactive Hetzner VPS field guide](hetzner-vps.html) — the coding plan and
   hardening checklist in one offline, mobile-friendly page.
-- [iMessage todo ingestion](imessage-todo-ingestion.md)
 - [X bookmarks](x-bookmark-todos.md)
 
 Runtime versions belong to mise. The Brewfile owns Homebrew packages and
@@ -23,6 +22,9 @@ each project's environment and lockfile.
 
 Historical plans and implementation logs record evidence at the time they were
 written; the setup guide is the current installation path.
+
+[iMessage Todo and its Inbox app](zzzz_Archive/imessage-todo/README.md) were
+retired on 2026-10-02. Their source, guides, and checks are archived together.
 
 After editing either Hetzner guide, refresh its embedded HTML with
 `bun _scripts/render-hetzner-vps.ts`. Use the repository's mise-pinned Bun;

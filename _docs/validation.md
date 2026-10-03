@@ -12,8 +12,11 @@ It needs Git, Bash, Python 3.11+, jq, ShellCheck, and GNU Stow. It checks:
 - submodule metadata is readable, without fetching or initializing the submodule;
 - Bash syntax for `_scripts/**/*.sh` and the maintained shell entry points;
 - ShellCheck for the Stow and Brewfile helpers, guard/harness, and AI-credit shell entry points;
-- the guard fixtures and every `_scripts/test-*.py` suite, including all six tools
+- the guard fixtures and every maintained `_scripts/test-*.py` suite, including local tools
   and temporary-target Stow, local configuration migration, and Brewfile failure tests.
+
+The archived [iMessage Todo project](zzzz_Archive/imessage-todo/README.md) and
+its optional web runtime are outside this validation command.
 
 Configuration fixtures verify that tracked settings remain linked through
 Stow and helper reruns, while untracked overrides retain their contents. Credit fixtures cover repeated token snapshots,
@@ -75,5 +78,5 @@ bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md
 ```
 
 Rendering requires the separately installed Mermaid CLI and a browser. Actual
-Messages capture, GitHub/Linear writes, notifications, macOS setup, and remote
+GitHub writes, notifications, macOS setup, and remote
 VPS operations are separate acceptance steps, not effects of validation.

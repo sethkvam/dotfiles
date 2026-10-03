@@ -60,16 +60,8 @@ def main() -> int:
         run("shellcheck", *SHELLCHECK_SOURCES)
         run("bash", "_scripts/test-bash-guard.sh")
 
-        app_python = Path(os.environ.get("IMESSAGE_TODO_APP_PYTHON",
-            Path.home() / "Library/Application Support/imessage-todo/app-venv/bin/python"))
-        if not app_python.is_file():
-            raise RuntimeError("Inbox web tests require explicit setup: run imessage-todo app-setup, "
-                               "or set IMESSAGE_TODO_APP_PYTHON to the locked test runtime Python.")
-        run(str(app_python), "-B", "_scripts/test-imessage-todo-app.py")
         suite = unittest.TestSuite()
         for path in sorted((ROOT / "_scripts").glob("test-*.py")):
-            if path.name == "test-imessage-todo-app.py":
-                continue  # Runs in its explicitly installed web runtime above.
             spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
             if spec is None or spec.loader is None:
                 raise RuntimeError(f"Cannot load test module: {path}")

@@ -102,7 +102,6 @@ PYTHONPYCACHEPREFIX=/private/tmp/issue-workbench-pyc python3 -m py_compile \
   STOWED/agents/.local/share/issue-workbench-tui/workbench.py
 STOWED/agents/.local/bin/issue-workbench-tui --inspect \
   --fixture STOWED/agents/.local/share/issue-workbench-tui/fixture.json
-python3 -B _scripts/test-imessage-todo-ingest.py
 python3 -B _scripts/test-x-bookmarks.py
 bash _scripts/test-bash-guard.sh
 bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md

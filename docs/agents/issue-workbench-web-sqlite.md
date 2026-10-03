@@ -230,7 +230,6 @@ PYTHONPYCACHEPREFIX=/tmp/issue-workbench-pycache \
   python3 -m py_compile \
   STOWED/agents/.local/share/issue-workbench-web/app.py \
   _scripts/test-issue-workbench-web.py
-python3 -B _scripts/test-imessage-todo-ingest.py
 python3 -B _scripts/test-x-bookmarks.py
 bash _scripts/test-bash-guard.sh
 bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md

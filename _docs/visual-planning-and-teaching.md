@@ -23,17 +23,20 @@ round of independent questions together. Keep the discussion within this
 one decision. Once we agree, record the decision and its revisit condition.
 ```
 
-### Selected pilot: find worthwhile todo issues
+### Archived pilot: find worthwhile todo issues
+
+This pilot was retired with iMessage Todo on 2026-10-02.
 
 The user identified review noise, rather than startup waiting, as the friction.
 The GitHub-first shortlist reads existing `sethkvam/todo` issues and should prioritize dotfiles, personal automation, and AI agents,
 with a concrete first step that fits within two hours. AI may analyze public
 link content only; private message notes stay local.
 
-The [shortlist design](todo-shortlist-design.md) records those decisions,
+The [shortlist design](zzzz_Archive/imessage-todo/_docs/todo-shortlist-design.md) records those decisions,
 the implemented first version, and its acceptance checks.
-Use the [todo-shortlist operator guide](todo-shortlist.md) to run it. The earlier
-[CLI measurements](research/cli-cleanup-2026-09-06.md) remain useful evidence but
+The [archived operator guide](zzzz_Archive/imessage-todo/_docs/todo-shortlist.md)
+preserves its historical instructions. The earlier
+[CLI measurements](zzzz_Archive/imessage-todo/_docs/research/cli-cleanup-2026-09-06.md) remain useful evidence but
 do not decide which ideas deserve attention.
 
 ## Learn one thing: teach + the existing plan

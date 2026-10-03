@@ -1,0 +1,8 @@
+# Preserve the retired Stow source tree despite the repository's *.local rule.
+!STOWED/agents/.local/
+!STOWED/agents/.local/bin/
+!STOWED/agents/.local/share/
+!STOWED/agents/.local/share/imessage-todo/
+
+__pycache__/
+*.py[cod]

@@ -9,7 +9,7 @@ The atlas covers the Inbox app and its directly connected host tools. Cards grou
 logical components, Swift targets, the InboxCore package and external dependencies;
 they are not a claim that every directory is a separately packaged library.
 The repository-wide provisioning diagram remains in
-[system-overview.md](system-overview.md).
+[system-overview.md](../../../../architecture/system-overview.md).
 
 ## Update the map
 

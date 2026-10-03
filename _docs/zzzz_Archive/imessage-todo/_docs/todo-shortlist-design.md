@@ -117,8 +117,8 @@ Tune topics, batch size, and effort estimates using real review feedback.
 
 ## Existing-surface evidence
 
-The [TUI](../STOWED/agents/.local/share/issue-workbench-tui/workbench.py) and
-[web workbench](../STOWED/agents/.local/share/issue-workbench-web/app.py) are fixed
+The [TUI](../../../../STOWED/agents/.local/share/issue-workbench-tui/workbench.py) and
+[web workbench](../../../../STOWED/agents/.local/share/issue-workbench-web/app.py) are fixed
 to the dotfiles engineering repository. The web workbench additionally validates
 the checkout origin and owns dispatch storage. Adapting either would broaden
 this initial feature substantially.
