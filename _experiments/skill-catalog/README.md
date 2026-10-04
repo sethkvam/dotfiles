@@ -4,8 +4,8 @@ A local SQLite catalog and loopback web UI for choosing skill working sets for
 Codex and Claude. This is the experiment associated with
 [Claude setup issue 03](../../.scratch/claude-setup/issues/03-starter-skills.md).
 
-For the proposed import of Later links into a separate consideration inbox,
-see the [Later integration assessment](../../.scratch/skill-cabinet/spec.md).
+The separate **For consideration** page imports selected Later links as review
+candidates. See the [integration design](../../.scratch/skill-cabinet/spec.md).
 
 ## Open on iPhone or Mac
 
@@ -77,6 +77,55 @@ is running, or stop the server before copying the directory.
    Changes after the preview require a new preview; previews expire after ten minutes.
 8. Restart Codex, or check `/skills` in a fresh Claude session. **Apply history and
    undo** restores a prior apply when its files still match what the cabinet wrote.
+
+## Bring skill discoveries from Later
+
+1. In Later, assign skill-related links to a category such as **Agent skills to
+   consider**. Open **For consideration** from the cabinet collection sidebar.
+2. Choose **Connect Later**. Check the Mac library folder (normally
+   `~/Library/Application Support/LaterLocal`, entered as an absolute path) and
+   Later web address. The collector on the same Mac must be running. The defaults
+   use local port 8766, or the cabinet's configured private HTTPS host on port 8766.
+3. **Find categories**, select the intended category, then **Use this category**.
+   Connections are bound to the canonical library folder and collector account.
+   Only exact category assignments are selected; child categories are independent.
+4. **Import from Later** opens a preview. Choose the links, then **Import selected**.
+   New links start checked. Existing candidates start unchecked; selecting them
+   refreshes source details while retaining notes and review decisions. Imports
+   deduplicate exact URLs within a source/account, including resent links.
+5. **Review candidate** saves notes and a New, Reviewing, or Dismissed status.
+   Source links and **Open in Later** retain the article's provenance. A reading
+   link may describe several skills and still needs investigation.
+6. After separately installing and reviewing a skill, choose **Adopted**, rescan
+   local definitions, select the definition, and confirm the match. Saving checks
+   its current file hash against the scan. Adopted items move into review history.
+   Use the collection's profile preview and Apply to change agent visibility.
+
+Candidates live outside skill/profile counts and cannot enter an activation plan.
+Import and review write only the cabinet database. They do not install a skill,
+fetch linked pages, invoke a model, or change Later reading decisions, notes, or
+category assignments. Removed source links remain in the review history.
+
+The adapter uses only Later's `identity` and account-bound `occurrences` commands
+over its private, same-user Unix socket. The collector sends link occurrences;
+the cabinet retains only the selected category's URL, title, date, reading state,
+and occurrence identity. Source-message IDs, unrelated links, and private text
+bodies are excluded from storage and browser replies. Category names and IDs are
+listed during setup. The reply limit is 8 MiB with a 15-second deadline; a selected
+category can contain at most 1,000 unique links. A larger library may need a future
+filtered collector export, even when its selected category is small.
+
+An import preview expires after ten minutes or a server restart. Import rechecks
+the source account, category, connection revision, and selected link details.
+If they changed, refresh the preview. Unavailable collectors leave saved reviews
+intact. Concurrent review changes require reloading the saved review; unsaved
+notes remain in the dialog until you explicitly replace them.
+
+Schema version 3 adds `later_sources` and `skill_candidates` while retaining
+existing profiles, groups, and apply history. Back up the database with the
+server stopped before switching versions; older cabinet code rejects version 3.
+
+## Activation and recovery
 
 **Saving and previewing only write the catalog. Apply is an explicit step.**
 Each apply stores exact settings bytes, permissions, and link snapshots in the
@@ -169,6 +218,8 @@ See [schema.sql](schema.sql) for the complete relational model.
 | `relationships`              | Directed typed relationships with evidence                            |
 | `profiles`, `profile_skills` | Agent + global/project target and selected definitions                |
 | `activation_runs`            | Durable apply/undo history and private file backups                   |
+| `later_sources`              | Explicit library/account/category connections for candidate imports   |
+| `skill_candidates`           | Imported link provenance, review notes/status, and verified local links |
 | `meta`                       | Import time, roots, warnings, and initial-seed marker                 |
 
 Symlinked copies of the same file share one skill record. Different files or
@@ -210,8 +261,12 @@ bun _experiments/skill-catalog/catalog.ts scan
 # Print a saved profile's plan without writing agent configuration.
 bun _experiments/skill-catalog/catalog.ts plan --profile starter-claude
 
-# Apply/undo regression checks, writing only temporary directories.
-bun test _experiments/skill-catalog/catalog.test.ts
+# Apply/undo and synthetic Later regression checks in temporary directories.
+bun test _experiments/skill-catalog/catalog.test.ts _experiments/skill-catalog/later.test.ts
+
+# Disposable browser demo on port 4318. Connect the printed fixture library path.
+# Ctrl-C removes its temporary database and synthetic collector.
+bun _experiments/skill-catalog/fixtures/serve.ts
 ```
 
 `--db`, `--repo`, `--home`, and `--port` provide explicit experiment/fixture

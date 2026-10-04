@@ -1,7 +1,7 @@
 # Skill cabinet: phone access and Later consideration inbox
 
 Date: 2026-10-03
-Scope: phone access implemented; Later integration assessed and proposed.
+Scope: phone access published; category-scoped Later inbox implemented on a feature branch.
 
 ## Requested behavior
 
@@ -10,7 +10,7 @@ Later, or should import Later reading links specifically about agent skills.
 Imported suggestions must have a clearly separate **Not installed · For
 consideration** section.
 
-## Recommendation
+## Chosen design
 
 Keep the cabinet as the skill-management application. Add an explicit,
 category-scoped import from Later, with navigation links between the two apps.
@@ -24,7 +24,10 @@ local definitions, working sets, and reviewed activation.
 | Embed cabinet inside Later | Current cabinet CSP disallows framing; root-relative routes also need a proxy/mount design | Prefer ordinary navigation |
 | Fully migrate into Later | Feasible, but ports Bun SQLite and activation/file-recovery code into or alongside a Python web app and Swift collector; adds agent-settings authority to a reading product | Defer until shared navigation and import prove insufficient |
 
-This is a proposal. The import pipeline and consideration UI are not implemented.
+The owner approved this design on 2026-10-03. The import pipeline and separate
+consideration page are implemented; live reading-library import remains an owner
+action. The cabinet links to Later. A reciprocal Later navigation link is deferred
+to that repository and its installed-runtime update workflow.
 
 ## First workflow
 
@@ -57,7 +60,7 @@ The current Later collector already supports:
   uses `LibraryProjection.occurrences`, rather than appending local text items as
   the broader `snapshot` command does.
 
-Use that same-user Unix socket through a narrow Cabinet adapter. Validate socket
+The narrow Cabinet adapter uses that same-user Unix socket. Validate socket
 ownership/private mode, bound the response and timeout, and bind the connection
 to an explicitly configured source and account. Filter assignments by category ID
 and exact URL, then copy only an allowlist of fields for selected links. Drop
@@ -66,7 +69,7 @@ links before storage. Show collector-unavailable/account-changed failures withou
 changing the prior inbox or switching libraries. Older collectors that lack the
 required command should show an upgrade message.
 
-This can be implemented without a Later schema migration or writes to its
+This implementation requires no Later schema migration or writes to its
 SQLite store. A versioned JSON export of the same selected fields is a useful
 optional portable import later; it is not a prerequisite for the first adapter.
 A new filtered collector export command becomes worthwhile if the 8 MiB transport
@@ -79,7 +82,7 @@ verify that filtering still permits the item to open. The existing UI resolves
 
 ## Separate storage and UI
 
-Add `skill_candidates` separately from `skills`, `exposures`, and
+Schema version 3 adds `later_sources` and `skill_candidates` separately from `skills`, `exposures`, and
 `profile_skills`. Existing `skills.path` requires a real local definition; remote
 suggestions must never be fabricated as installed definitions.
 
@@ -94,7 +97,7 @@ A minimal candidate contains:
 
 Unique key: `(source_id, account_id, exact_url)`. A repeated import updates source
 facts while retaining the user's consideration state and notes. A resend updates
-provenance and can show a new-source indicator; it does not silently reopen a
+provenance; it does not silently reopen a
 dismissed candidate. A removed category assignment or missing source does not
 delete prior reviews. Several articles may discuss one skill; preserve their
 provenance until repository plus skill subpath identifies a real match. A matching
@@ -120,8 +123,9 @@ notes/texts remain outside model inputs.
 ## Source evidence inspected
 
 - Cabinet: `_experiments/skill-catalog/schema.sql`, `catalog.ts`, `activation.ts`,
-  and `static/index.html`. Its state and activation behavior live in Bun; remote
-  candidates currently have no table or route.
+  and `static/index.html`. Its state and activation behavior live in Bun. The
+  implementation adds `later-connector.ts`, `consideration.ts`, and a dedicated
+  `/consideration` page, with separate candidate storage and API routes.
 - Later: `~/__projects/later/web/connector.py` checks same-user socket ownership,
   private permissions, a 15-second timeout, and an 8 MiB newline-delimited reply.
 - Later: `shared/Runtime/ReadingService.swift` handles `identity` and
@@ -134,8 +138,9 @@ notes/texts remain outside model inputs.
   private URL. Any future Later navigation edit must go through its normal update
   workflow to reach the installed web service.
 
-Evidence here is current source inspection, not a live import or migration test.
-No personal Later items were fetched for this assessment.
+Source inspection and synthetic collector/database tests establish the integration
+contract. No personal Later items were fetched during implementation. Exact-item
+links use a category view so read and dismissed items remain addressable.
 
 ## Phone access
 
@@ -151,7 +156,7 @@ Mobile styles reserve safe areas, use dynamic viewport heights, keep focused
 fields at least 16px, restrict hover to appropriate pointers, and match browser
 chrome to the selected header theme. Zoom remains available.
 
-## Validation required for the proposed import
+## Validation and remaining owner checks
 
 - Synthetic socket replies: exact-category filtering, local-text/private-field
   exclusion, malformed/bounded responses, unavailable socket, and wrong account.
@@ -162,3 +167,9 @@ chrome to the selected header theme. Zoom remains available.
   unverified/multiple-skill source states; phone review and Later return link.
 - Compare Later reading/category state and host agent settings before/after a
   fixture import: neither changes. Real-library import is a separate owner action.
+
+Synthetic coverage is in `_experiments/skill-catalog/later.test.ts`; the existing
+Apply/Undo suite runs alongside it. A disposable browser fixture is available with
+`bun _experiments/skill-catalog/fixtures/serve.ts`. See the
+[implementation verification](../../_experiments/skill-catalog/.context/later-inbox-2026-10-03.md)
+for results and device/live-data limits.

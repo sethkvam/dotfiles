@@ -75,4 +75,37 @@ CREATE TABLE IF NOT EXISTS activation_runs (
   journal TEXT NOT NULL,
   error TEXT
 );
-PRAGMA user_version = 2;
+CREATE TABLE IF NOT EXISTS later_sources (
+  id TEXT PRIMARY KEY,
+  root TEXT NOT NULL,
+  account_id TEXT NOT NULL,
+  base_url TEXT NOT NULL,
+  category_id TEXT NOT NULL,
+  category_name TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL,
+  UNIQUE(root, account_id)
+);
+CREATE TABLE IF NOT EXISTS skill_candidates (
+  id TEXT PRIMARY KEY,
+  source_id TEXT NOT NULL REFERENCES later_sources(id),
+  account_id TEXT NOT NULL,
+  url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  occurrence_id TEXT NOT NULL,
+  saved_at TEXT NOT NULL,
+  reading_state TEXT NOT NULL CHECK(reading_state IN ('unread','read','dismissed')),
+  category_id TEXT NOT NULL,
+  category_name TEXT NOT NULL,
+  review_state TEXT NOT NULL DEFAULT 'new' CHECK(review_state IN ('new','reviewing','dismissed','adopted')),
+  notes TEXT NOT NULL DEFAULT '',
+  local_skill_id TEXT REFERENCES skills(id),
+  verified_hash TEXT,
+  first_imported_at TEXT NOT NULL,
+  last_seen_at TEXT NOT NULL,
+  revision INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(source_id, account_id, url),
+  CHECK((review_state = 'adopted' AND local_skill_id IS NOT NULL AND verified_hash IS NOT NULL)
+     OR (review_state <> 'adopted' AND local_skill_id IS NULL AND verified_hash IS NULL))
+);
+PRAGMA user_version = 3;

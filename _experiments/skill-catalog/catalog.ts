@@ -19,6 +19,7 @@ import {
 } from "./activation";
 import { dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { homedir } from "node:os";
+import { createConsideration, ConsiderationConflict } from "./consideration";
 
 const HERE = import.meta.dir;
 export const DEFAULT_REPO = resolve(HERE, "../..");
@@ -43,7 +44,7 @@ export function openCatalog(path: string) {
     "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;",
   );
   const version = (db.query("PRAGMA user_version").get() as Row).user_version;
-  if (version > 2) throw new Error("This catalog uses a newer schema.");
+  if (version > 3) throw new Error("This catalog uses a newer schema.");
   db.run(readFileSync(join(HERE, "schema.sql"), "utf8"));
   // Activation backups can include private host settings.
   if (path !== ":memory:")
@@ -858,6 +859,7 @@ export function createHandler(
   if (allowedOrigin && !/^https?:\/\//.test(allowedOrigin))
     throw new Error("--allow-origin must use HTTP or HTTPS");
   const proxyOrigin = allowedOrigin ? new URL(allowedOrigin) : null;
+  const consideration = createConsideration(db, home, allowedOrigin);
   const reviews = new Map<
     string,
     { review: PreparedActivation; expires: number }
@@ -887,6 +889,8 @@ export function createHandler(
     )
       return json({ error: "Same-origin access required" }, 403);
     try {
+      if (request.method === "GET" && url.pathname === "/api/consideration")
+        return json(consideration.state(url.searchParams.get("source")));
       if (request.method === "GET" && url.pathname === "/api/catalog")
         return json(catalogState(db));
       if (request.method === "GET" && url.pathname === "/api/skill") {
@@ -923,6 +927,18 @@ export function createHandler(
         )
           return json({ error: "JSON catalog request required" }, 403);
         const input = (await request.json()) as Row;
+        if (!input || typeof input !== "object" || Array.isArray(input))
+          throw new Error("Provide a JSON object.");
+        if (url.pathname === "/api/later/inspect")
+          return json(await consideration.inspect(input));
+        if (url.pathname === "/api/later/source")
+          return json(await consideration.saveSource(input));
+        if (url.pathname === "/api/later/preview")
+          return json(await consideration.preview(input));
+        if (url.pathname === "/api/later/import")
+          return json(await consideration.importPreview(input));
+        if (url.pathname === "/api/consideration/review")
+          return json(consideration.review(input));
         if (url.pathname === "/api/apply") {
           const entry = reviews.get(input.review_id);
           if (!entry || entry.expires < Date.now())
@@ -979,6 +995,9 @@ export function createHandler(
         "/app.js": "app.js",
         "/theme.js": "theme.js",
         "/style.css": "style.css",
+        "/consideration": "consideration.html",
+        "/consideration.js": "consideration.js",
+        "/consideration.css": "consideration.css",
       };
       if (request.method === "GET" && staticFiles[url.pathname])
         return new Response(
@@ -994,7 +1013,10 @@ export function createHandler(
         );
       return json({ error: "Not found" }, 404);
     } catch (error: any) {
-      return json({ error: error.message }, 400);
+      return json(
+        { error: error.message },
+        error instanceof ConsiderationConflict ? 409 : 400,
+      );
     }
   };
 }

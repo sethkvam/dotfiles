@@ -574,7 +574,7 @@ test("schema migration retains saved profiles and groups and protects private ba
     expect(after.group_skills).toEqual(before.group_skills);
     expect(
       (reopened.query("PRAGMA user_version").get() as any).user_version,
-    ).toBe(2);
+    ).toBe(3);
     for (const file of [path, path + "-wal", path + "-shm"])
       if (existsSync(file)) expect(statSync(file).mode & 0o777).toBe(0o600);
   } finally {
