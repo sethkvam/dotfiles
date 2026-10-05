@@ -17,7 +17,15 @@ import {
   undoActivation,
   type PreparedActivation,
 } from "./activation";
-import { dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
+import {
+  basename,
+  dirname,
+  join,
+  relative,
+  resolve,
+  isAbsolute,
+  sep,
+} from "node:path";
 import { homedir } from "node:os";
 import { createConsideration, ConsiderationConflict } from "./consideration";
 
@@ -53,10 +61,12 @@ export function openCatalog(path: string) {
   return db;
 }
 
-export function parseSkill(raw: string) {
+// Claude Code defaults a missing frontmatter name to the skill's folder name.
+export function parseSkill(raw: string, folderName?: string) {
   const match = raw.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
   if (!match) throw new Error("Missing YAML frontmatter");
   const meta = Bun.YAML.parse(match[1]) as Row;
+  if (meta && meta.name === undefined && folderName) meta.name = folderName;
   if (
     !meta ||
     typeof meta.name !== "string" ||
@@ -186,7 +196,7 @@ export function scanCatalog(
         const path = realpathSync(file),
           id = digest(path).slice(0, 24);
         const raw = readFileSync(path, "utf8"),
-          { meta, body } = parseSkill(raw);
+          { meta, body } = parseSkill(raw, basename(dirname(file)));
         const managedSync = file.includes(
           `${sep}.claude${sep}skills${sep}synced${sep}`,
         );
@@ -713,6 +723,10 @@ export function activationPlan(db: Database, profileId: string) {
       ? (readObject(settingsFile, warnings, true).skills?.config ?? [])
       : [];
   const configs = Array.isArray(configured) ? configured : [];
+  const overrides =
+    profile.agent === "claude"
+      ? (readObject(settingsFile, warnings).skillOverrides ?? {})
+      : {};
   if (!Array.isArray(configured))
     blockers.push("Codex skills.config must be an array of tables.");
   if (profile.agent === "claude") {
@@ -759,7 +773,15 @@ export function activationPlan(db: Database, profileId: string) {
         }
       for (const path of new Set(paths))
         settings.push({ path, enabled: wanted });
-    } else settings.push({ name: s.name, state: wanted ? "on" : "off" });
+    } else {
+      // A selected skill keeps a reduced listing mode; deselection always turns it off.
+      const current = overrides[s.name];
+      const listed = ["name-only", "user-invocable-only"].includes(current);
+      settings.push({
+        name: s.name,
+        state: !wanted ? "off" : listed ? current : "on",
+      });
+    }
   }
   for (const r of db
     .query("SELECT * FROM relationships WHERE kind='requires'")

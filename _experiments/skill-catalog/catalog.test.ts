@@ -122,12 +122,19 @@ function fixture() {
   return { base, repo, home, shared, write, add, db, id };
 }
 
-test("YAML parsing supports multiline metadata and rejects missing name/description", () => {
+test("YAML parsing supports multiline metadata, defaults the name to the folder, and rejects a missing description", () => {
   expect(
     parseSkill(
       "---\nname: example\ndescription: |\n  First line.\n  Second line.\nmetadata:\n  version: 1.0.0\n---\n# Body",
     ).meta.description,
   ).toContain("Second line.");
+  expect(
+    parseSkill("---\ndescription: Folder named.\n---\nBody", "folder-skill")
+      .meta.name,
+  ).toBe("folder-skill");
+  expect(() => parseSkill("---\ndescription: Unnamed.\n---\nBody")).toThrow(
+    "name",
+  );
   expect(() => parseSkill("---\nname: example\n---\nBody")).toThrow(
     "description",
   );
@@ -423,7 +430,10 @@ test("Claude Apply sets a complete working set, preserves hooks and provider ove
   const before = JSON.stringify({
     hooks: { keep: true },
     permissions: { ask: ["Bash(gh:*)"] },
-    skillOverrides: { "synced-example": "name-only" },
+    skillOverrides: {
+      "synced-example": "name-only",
+      "useful-tests": "user-invocable-only",
+    },
   });
   f.write(file, before);
   const synced = join(
@@ -443,6 +453,7 @@ test("Claude Apply sets a complete working set, preserves hooks and provider ove
   expect(settings.skillOverrides["synced-example"]).toBe("name-only");
   expect(settings.skillOverrides["local-extra"]).toBe("off");
   expect(settings.skillOverrides["pr-writing"]).toBe("on");
+  expect(settings.skillOverrides["useful-tests"]).toBe("user-invocable-only");
   undoActivation(f.db, run.id!);
   expect(readFileSync(file, "utf8")).toBe(before);
   expect(readFileSync(synced, "utf8")).toBe(syncedBefore);

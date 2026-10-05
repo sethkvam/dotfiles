@@ -154,6 +154,15 @@ database private: backups can include private host settings. The initial schema
 upgrades in place; existing skills, groups, and profiles are retained.
 Claude setup issue 03's actual host adoption and fresh agent-session verification remain pending.
 
+The repository is the record for Claude's kept skills: the tracked links in
+`STOWED/agents/.claude/skills/` are restored by `_scripts/stowfile.sh`. Use Apply
+to try a skill on this Mac; to keep it, add its link there and restow. A link
+created by Apply and a tracked link to the same shared folder resolve to one
+skill, and restowing leaves cabinet-created links in place. Turning skills off
+through `skillOverrides` stays a host choice. Apply keeps a selected skill's
+`name-only` or `user-invocable-only` mode and writes `off` for deselected skills.
+A `SKILL.md` without `name` is cataloged under its folder name, as Claude does.
+
 Profiles select **local skills**. Bundled/system, admin, plugin-cache, and
 Claude-synced definitions are inspectable, but their activation stays with the
 provider. A cached plugin is not proof of installation or session availability.
