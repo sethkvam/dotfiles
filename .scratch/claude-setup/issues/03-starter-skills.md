@@ -27,3 +27,5 @@ Original status: In progress — catalog experiment; live links pending
 - [Original snapshot](../../../_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/03-starter-skills.md).
 
 ## Comments
+
+2026-10-05: Repository side done: `STOWED/agents/.claude/skills/` holds relative links to the five starter skills, and `link-agent-skills.py` now exposes `.claude/skills` (Stow ignores it). A temporary-home run linked all five, and Claude Code discovered them from the package folder. Remaining: restow on this Mac and confirm the skills appear in a fresh session.

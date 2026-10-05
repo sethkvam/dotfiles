@@ -9,7 +9,14 @@
     "ask": [
       "Bash(git push *)",
       "Bash(git * push *)",
-      "Bash(gh *)"
+      "Bash(gh *)",
+      "Bash(docker run *)",
+      "Bash(docker exec *)",
+      "Bash(podman run *)",
+      "Bash(podman exec *)",
+      "Bash(terraform apply *)",
+      "Bash(tofu apply *)",
+      "Bash(pulumi up *)"
     ],
     "deny": [
       "Bash(rm *)",

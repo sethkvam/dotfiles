@@ -7,5 +7,7 @@
 # The Stow runner exposes whole skill folders through link-agent-skills.py.
 # File-level SKILL.md symlinks are skipped by Codex discovery.
 ^/\.agents/skills(/|$)
+# Claude's curated entries are relative links to shared skill folders.
+^/\.claude/skills(/|$)
 ^/\.codex/skills(/|$)
 ^/\.config/opencode/skills(/|$)

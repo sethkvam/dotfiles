@@ -170,6 +170,10 @@ alias zs='sz'
 
 #alias opencode='opencode2'
 
+# Claude Code session presets matching the Codex quick and deep profiles.
+alias claude-quick='claude --model sonnet --effort low'
+alias claude-deep='claude --model opus --effort xhigh'
+
 # open ls after cd
 cd() {
   builtin cd "$@" && ls

@@ -182,7 +182,8 @@ flowchart TD
         %% source[home_local_config]: _scripts/local-config.py, _templates/**
         home_local_config["Local Codex and Claude settings and overrides"]
         homeLinks["Home-directory symlinks"]
-        agentConfig["Codex, OpenCode, skills, hooks, and Bash guard"]
+        %% source[agentConfig]: STOWED/agents/**, _scripts/link-agent-skills.py
+        agentConfig["Codex, Claude Code, OpenCode, skills, hooks, and Bash guard"]
         shellConfig["Shell, Git, SSH, tmux, editor, and runtime config"]
         localTools["Local applications and CLI tools"]
         worktreeChecks["Read-only prerequisites and Dotfiles validation"]

@@ -10,7 +10,9 @@ Original status: Ongoing decision
 
 - **Group:** Keep these decisions
 
-- Use Claude for second opinions and explicitly selected experiments.
+- ~~Use Claude for second opinions and explicitly selected experiments.~~
+- Revised 2026-10-05: Claude Code is the main agent. Codex provides second
+  opinions and explicitly selected experiments.
 
 ## Standing decision 22
 
