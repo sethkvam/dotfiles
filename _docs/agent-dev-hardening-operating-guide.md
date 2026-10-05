@@ -61,7 +61,7 @@ The portable seed and the deliberate local setup on this Mac use these choices:
 | --- | --- |
 | `permissions.defaultMode` | `default`: start in manual permission mode. |
 | `permissions.disableBypassPermissionsMode` | `disable`: prevent bypass mode. |
-| `permissions.ask` | `Bash(git push *)`, `Bash(git * push *)`, and `Bash(gh *)`: prompt for pushes, including Git options before `push`, and every GitHub CLI command. Read-only `gh` inspection also prompts. Container `run`/`exec` (`docker`, `podman`), `terraform`/`tofu apply`, and `pulumi up` mirror the prompts in Codex's `hardening.rules`; a trailing ` *` also matches the bare command. |
+| `permissions.ask` | `Bash(git push *)`, `Bash(git * push *)`, and `Bash(gh *)`: prompt for pushes, including Git options before `push`, and every GitHub CLI command. Read-only `gh` inspection also prompts. `Bash(*git-ship.zsh *--push*)` prompts for the `git-ship` skill's push, which runs `git push` inside its script where the Git rules cannot see it. Container `run`/`exec` (`docker`, `podman`), `terraform`/`tofu apply`, and `pulumi up` mirror the prompts in Codex's `hardening.rules`; a trailing ` *` also matches the bare command. |
 | `permissions.deny` | `Bash(rm *)`, `Bash(sudo *)`, and `Bash(doas *)`: independent native denials for common deletion and privileged command forms. |
 | `sandbox` | Enable isolation, keep `autoAllowBashIfSandboxed: true`, and set `allowUnsandboxedCommands: false`. Routine sandboxed Bash work runs without prompts; the content-scoped ask and deny rules still apply. |
 | `hooks.PreToolUse` | Match `^Bash$`, run `"$HOME/.local/share/bash-guard/bash-guard.sh" || exit 2` synchronously, and display `Checking command safety`. |

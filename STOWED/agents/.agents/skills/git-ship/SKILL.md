@@ -5,11 +5,11 @@ description: Deterministically stage, commit, and optionally push Git changes on
 
 # Git Ship
 
-Use the bundled Zsh script as the transaction engine. Hooks remain independent guardrails. Every commit must pass `$pr-writing` before the script stages changes.
+Use the bundled Zsh script as the transaction engine. Hooks remain independent guardrails. Every commit message must pass the `pr-writing` skill before the script stages changes.
 
 ## Translate the request
 
-For every commit, use `$pr-writing` after inspecting the exact requested scope. Pass an explicit commit message verbatim to its gate; if it fails, stop and return the failures instead of silently rewriting the user's text. When a commit is requested without a message, follow [message inference](references/message-inference.md), then revise the inferred draft until `$pr-writing` accepts it. Push-only requests skip this step because they create no commit.
+For every commit, apply the `pr-writing` skill after inspecting the exact requested scope. Pass an explicit commit message verbatim to its gate; if it fails, stop and return the failures instead of silently rewriting the user's text. When a commit is requested without a message, follow [message inference](references/message-inference.md), then revise the inferred draft until `pr-writing` accepts it. Push-only requests skip this step because they create no commit.
 
 Choose one staging mode:
 
@@ -24,27 +24,27 @@ When the user explicitly requests a direct push to `master`, add `--allow-master
 
 ## Run
 
-Keep the shell working directory in the target repository. Invoke:
+`<skill-directory>` is the folder containing this `SKILL.md`. In Claude Code it is `${CLAUDE_SKILL_DIR}`. Keep the shell working directory in the target repository. Invoke:
 
 ```zsh
 zsh <skill-directory>/scripts/git-ship.zsh \
   --repo <repository> \
   --all \
-  --message 'fix: supplied or inferred message' \
+  --message 'Fix supplied or inferred message' \
   --push
 ```
 
 Other forms:
 
 ```zsh
-zsh <skill-directory>/scripts/git-ship.zsh --repo <repository> --tracked --message 'docs: exact message'
-zsh <skill-directory>/scripts/git-ship.zsh --repo <repository> --path README.md --message 'docs: exact message'
+zsh <skill-directory>/scripts/git-ship.zsh --repo <repository> --tracked --message 'Document exact message'
+zsh <skill-directory>/scripts/git-ship.zsh --repo <repository> --path README.md --message 'Document exact message'
 zsh <skill-directory>/scripts/git-ship.zsh --repo <repository> --push
 zsh <skill-directory>/scripts/git-ship.zsh --repo <repository> --push --allow-master
 ```
 
-Use `--remote <name>` only when the user identifies a non-`origin` destination. Let Codex surface its normal approval boundary when `--push` needs network access; never bypass or weaken that boundary.
+Use `--remote <name>` only when the user identifies a non-`origin` destination. Let the agent's approval boundary surface for `--push`: Codex requests sandbox network approval, and Claude Code prompts through its `git-ship.zsh --push` permission ask rule. Run the command as written so that boundary applies; never bypass or weaken it.
 
-The script resolves the sibling `$pr-writing` linter and gates the exact commit message before staging. It also refuses detached HEAD, `main`, `master` without the explicit push exception, in-progress Git operations, conflicts, a pre-populated index before new staging, sensitive filenames, mismatched upstream remotes, force pushes, and remote parity failures. Do not replace a refusal with equivalent raw Git commands. Report the refusal and the preserved repository state.
+The script resolves the sibling `pr-writing` linter and gates the exact commit message before staging. It also refuses detached HEAD, `main`, `master` without the explicit push exception, in-progress Git operations, conflicts, a pre-populated index before new staging, sensitive filenames, mismatched upstream remotes, force pushes, and remote parity failures. Do not replace a refusal with equivalent raw Git commands. Report the refusal and the preserved repository state.
 
 On success, report the branch, commit SHA or skipped commit, remote name when pushed, and verified remote parity. Do not create a pull request unless separately requested.

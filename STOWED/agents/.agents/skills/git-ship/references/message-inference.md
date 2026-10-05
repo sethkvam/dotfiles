@@ -29,7 +29,7 @@ state. Return exactly one line:
 
 MESSAGE: <imperative subject>
 
-Follow the `$pr-writing` subject rules: start with a capitalized imperative
+Follow the `pr-writing` subject rules: start with a capitalized imperative
 verb, use no prefix or trailing period, and keep the complete subject at 50
 characters or fewer. Describe the dominant user-visible or engineering outcome
 without speculation. Return NO_CHANGES if the requested scope has no changes.
@@ -37,7 +37,7 @@ without speculation. Return NO_CHANGES if the requested scope has no changes.
 
 ## Accept the result
 
-- `MESSAGE: ...`: strip the prefix, apply `$pr-writing`, and pass the accepted message to `--message`.
+- `MESSAGE: ...`: strip the prefix, apply the `pr-writing` skill, and pass the accepted message to `--message`.
 - `NO_CHANGES`: report that there is nothing in the requested scope and leave Git state unchanged.
 - `BLOCKED_SENSITIVE_PATH`: stop before staging and report the safety refusal.
 - Any other output: ask the same worker once for the required one-line format. If it still fails or the requested model is unavailable, ask the user for the exact message.

@@ -9,6 +9,7 @@
     "ask": [
       "Bash(git push *)",
       "Bash(git * push *)",
+      "Bash(*git-ship.zsh *--push*)",
       "Bash(gh *)",
       "Bash(docker run *)",
       "Bash(docker exec *)",
