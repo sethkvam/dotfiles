@@ -279,6 +279,21 @@ class LifecycleTest(unittest.TestCase):
         self.assertEqual(self.macos.call_count, 1)
         self.assertEqual(self.read()['windows']['codex.weekly']['resets_at'], reset + 45)
 
+    def test_unused_window_sliding_reset_waits_for_first_usage(self):
+        now = 1_791_040_000
+        week = 10080 * 60
+        for minute in range(5):  # After a banked reset, the deadline tracks now + 7 days.
+            with mock.patch.object(w.time, 'time', return_value=now + minute * 60):
+                self.codex.return_value = codex(used=0, reset=now + minute * 60 + week + 31)
+                self.assertEqual(w.check_once(), 0)
+        self.publish.assert_not_called()
+        with mock.patch.object(w.time, 'time', return_value=now + 600):
+            self.codex.return_value = codex(used=1, reset=now + 540 + week)
+            self.assertEqual(w.check_once(), 0)
+            self.assertEqual(w.check_once(), 0)
+        self.assertEqual(self.publish.call_count, 1)
+        self.assertIn('99% remaining', self.publish.call_args.kwargs['message'])
+
     def test_reset_timing_survives_missing_timestamp_and_schedule_revisit(self):
         reset = 1_791_580_500
         with mock.patch.object(w.time, 'time', return_value=1_791_040_000):

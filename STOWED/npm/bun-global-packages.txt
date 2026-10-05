@@ -1,7 +1,7 @@
 # Exact packages installed globally by Bun. Add the optional `trust` marker only
 # after reviewing and approving that package's postinstall script.
 @mermaid-js/mermaid-cli@12.0.0
-@oh-my-pi/pi-coding-agent@18.5.0
+@oh-my-pi/pi-coding-agent@18.6.1
 @opencode-ai/cli@0.0.0-beta-18684 trust
 prettier@3.9.9
 sfw@2.0.6

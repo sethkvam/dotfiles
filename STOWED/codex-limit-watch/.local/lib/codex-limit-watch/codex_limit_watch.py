@@ -48,6 +48,7 @@ RESET_FORECAST_URL = "https://resetbeacon.com/api/forecast"
 FORECAST_CHECK_SECONDS = 15 * 60
 FORECAST_ALERT_INTERVAL = 48 * 3600
 FORECAST_ALERT_PERCENT = 80
+UNANCHORED_WINDOW_SLACK = 5 * 60
 WINDOW_LABELS = {
     "codex.weekly": "Codex weekly",
     "codex.five_hour": "Codex five-hour",
@@ -703,6 +704,11 @@ def check_reset_timing(state: dict[str, Any], current: dict[str, LimitWindow], r
         history[key] = [minute for minute in minutes if (minute + 1) * 60 > now]
     for key, window in current.items():
         if window.resets_at is None or window.resets_at <= now:
+            continue
+        # An unused window has no anchor, so its reset slides with each poll.
+        # Wait for first usage to fix the deadline before announcing it.
+        if (window.used_percent == 0
+                and window.resets_at >= now + window.window_duration_mins * 60 - UNANCHORED_WINDOW_SLACK):
             continue
         # Match the minute shown by reset_time(), retaining precise meter data.
         minute = window.resets_at // 60
