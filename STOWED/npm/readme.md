@@ -20,65 +20,73 @@ blocked script cannot leave a placeholder executable behind. Bun's global
 cache, global `package.json`, and global lockfile remain disposable host state
 and are not committed.
 
-The `bupd` shell command changes to `~/.dotfiles`, scans release metadata, and
-asks **Yes / No** for each Homebrew formula or cask, Oh My Zsh update, mise
-runtime, and newer Bun-global package. Each question shows the current and
-available versions. Press **y** to select or **n** to skip; Enter and Esc skip
-the current item, and Ctrl+C cancels the run. All choices are collected before
-the selected updates are listed together and **Apply selected** starts them.
-Answering No to every item exits with **No updates applied**. Packages held for
-manual postinstall review are listed separately with copyable metadata and
-installed-file inspection commands; their registry tags are in the run log and
-`--check` output. See the manual review workflow below before applying one.
+The `bupd` shell command changes to `~/.dotfiles` and walks through five
+stages:
+
+1. **Scan.** Homebrew, mise + Bun pins, and Oh My Zsh are checked in parallel,
+   each with a live line that settles to ✓ or ✗ with its elapsed time.
+2. **Review.** One table lists every available update with installed and
+   available versions, the size of the change (major, minor, patch), and notes
+   such as `keeps lts`, `saves pin`, or `cask · may need password`. It stays in
+   scrollback. Packages held for manual postinstall review get their own box,
+   followed by copyable read-only check commands.
+3. **Choose.** One checklist: arrows move, space toggles, `a` toggles all,
+   Enter continues, Esc or Ctrl+C cancels. Everything starts ticked except
+   casks, which can close apps and ask for a password.
+4. **Confirm.** The ticked items are listed, then one prompt such as
+   **Apply 5 updates (3 brew, 2 bun)?** starts them.
+5. **Apply.** Each step gets one live line with its position, spinner, elapsed
+   time, and an overall progress bar, then a ✓ or ✗ completion line. Warning
+   and caveat excerpts appear beneath it, trimmed; complete output stays in
+   the log. A summary card closes the run.
+
 Gum is declared in `homebrew/Brewfile`; install it with `brew install gum`.
 
 ```bash
-bupd             # Scan, answer y/n per package, confirm, apply, and summarize
-bupd --check     # Scan and print details; apply no upgrades and do not reload
-bupd --verbose   # Stream package-manager output
+bupd             # Scan, review, tick, confirm, apply, and summarize
+bupd --check     # Scan and print the review table and held-package details; apply nothing
+bupd --verbose   # Stream package-manager output while applying
+bupd --demo      # Walk the whole flow with sample data and simulated steps; changes nothing
 bupd --help
 NO_COLOR=1 bupd   # Plain text and prompts
 ```
 
-Gum styles the banner, headings, y/n prompts, and progress: plum headings,
-teal active steps, green successes, amber review notes, and rose failures.
-Redirected output, `TERM=dumb`, and `NO_COLOR` use plain text. The scan-only
-path also works when Gum is unavailable.
+Gum draws the header, review table, boxes, checklist, and confirmations; the
+live lines use direct truecolor escapes so they can redraw ten times a second.
+The palette uses plum headings, teal active steps, green successes, amber
+review notes, and rose failures. Redirected output, `TERM=dumb`, and
+`NO_COLOR` use plain text, and `--check` works without Gum or an interactive
+terminal.
 
 Scanning refreshes Homebrew's catalogue and fetches Oh My Zsh's current branch
 to identify available updates. It also queries mise and `npm view` using mise's
-Node runtime. It does not apply the selected upgrades. Package-manager caches
-and remote-tracking refs can change, and mise can perform removals scheduled by
+Node runtime. It does not apply upgrades. Package-manager caches and
+remote-tracking refs can change, and mise can perform removals scheduled by
 earlier upgrades on later invocations. Automatic mise installs and self-updates
-are disabled for this command. `--check` works without Gum or an interactive
-terminal, and includes the full version and manual-review details.
+are disabled for this command. A failed scan stops before review, shows the
+last output, and exits with the manager's status.
 
-Homebrew upgrades run once per selected package, with its formula/cask type and
+Homebrew upgrades run once per ticked package, with its formula/cask type and
 `--no-ask`, so there is no second update confirmation. Homebrew may also update
-required dependencies and outdated dependents.
-Cask updates may close applications and request an administrator password; they
-use the native terminal with the status ticker paused. Formula-only updates and
-other quiet steps save output to private logs and redraw one status line each
-second below the full operation name. Quiet output shows bounded warning and
-caveat excerpts, with complete output retained in the log. `--verbose` streams
-the full output with the ticker paused.
+required dependencies and outdated dependents. Casks run in the foreground
+with the live line paused so application and password prompts work normally.
+`--verbose` streams every step the same way.
 
-The 20-cell bar counts completed approved operations and shows the active step
-and its elapsed time; narrow terminals use a compact step counter. Each selected
-Homebrew package counts as one operation. The summary separates apply time from
-total time, which includes scanning and reviewing choices, and omits zero-valued
-counters. Each operation produces one completion line. A failure stops the
-queue, reports successful, failed, pending, and skipped choices, and preserves
-earlier successful pin writes. Logs remain in private run directories under
-`${XDG_STATE_HOME:-~/.local/state}/bupd`, and the summary prints their location.
+The progress bar counts completed steps; terminals narrower than 80 columns
+omit it so the live line never wraps. If a step fails with steps remaining,
+bupd asks whether to continue; the default stops. The summary card reports
+applied and failed counts, skipped, not-run, held, and noted items when
+non-zero, scan/apply/total time, and updated pins, with the log path below it.
+Successful pin writes are kept after a later failure. Logs remain in private
+run directories under `${XDG_STATE_HOME:-~/.local/state}/bupd`.
 
 Mise aliases such as `lts` keep their release channel. Bun performs approved
 global installations and updates the tracked exact pin only after success.
 Packages marked `trust` require manual postinstall review and are never included
 in automatic updates. The zsh wrapper forwards flags, changes to the required
 `.dotfiles` working directory with `builtin cd`, and calls a reload function
-after successfully applying updates; check, help, all-No choices, and failures
-leave the current shell.
+after successfully applying updates; check, help, demo, empty choices, and
+failures leave the current shell.
 
 Verify with `python3 -B _scripts/test-bupd-updates.py`. To also exercise the
 actual Gum terminal UI against fake package managers, run

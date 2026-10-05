@@ -116,28 +116,34 @@ exec)
 *) exit 98 ;;
 esac
 ''',
-            "gum": '''printf 'gum %s\\n' "$*" >> "$TEST_AUDIT"
+            "gum": """printf 'gum %s\\n' "$1" >> "$TEST_AUDIT"
 case "$1" in
 style)
   while [[ "$1" != -- ]]; do shift; done
   shift
   printf '%s\\n' "$@" ;;
+table) column -t -s $'\\t' ;;
+choose)
+  while (( $# )); do [[ "$1" != --selected ]] || printf 'DEFAULT %s\\n' "$2" >> "$TEST_AUDIT"; shift; done
+  options=$(cat)
+  printf 'CHOOSE> ' > /dev/tty
+  IFS= read -r answer < /dev/tty
+  printf 'PICKED %s\\n' "$answer" >> "$TEST_AUDIT"
+  case "$answer" in cancel) exit 130 ;; esc) exit 1 ;; error) exit 43 ;; esac
+  while IFS=$'\\t' read -r label value; do
+    [[ " $answer " != *" $value "* ]] || printf '%s\\n' "$value"
+  done <<< "$options" ;;
 confirm)
   prompt=${!#}
-  if [[ "$prompt" == Apply* ]]; then
-    printf 'APPLY> ' > /dev/tty
-  else
-    printf 'QUESTION> ' > /dev/tty
-  fi
+  if [[ "$prompt" == Apply* ]]; then printf 'APPLY> ' > /dev/tty; else printf 'QUESTION> ' > /dev/tty; fi
   IFS= read -r answer < /dev/tty
   printf 'ANSWER %s %s\\n' "$prompt" "$answer" >> "$TEST_AUDIT"
   [[ "$answer" != cancel ]] || exit 130
-  [[ "$answer" != error ]] || exit 43
   [[ "$answer" == y ]] || exit 1
   [[ "$prompt" != Apply* ]] || echo CONFIRMED >> "$TEST_AUDIT" ;;
 *) exit 98 ;;
 esac
-''',
+""",
         }
         for name, content in mocks.items():
             path = self.bin / name
@@ -210,41 +216,34 @@ esac
                 os.killpg(pid, signal.SIGKILL)
                 os.waitpid(pid, 0)
 
-    def questions(self, choices=ALL, cask=False, omz=True):
-        order = ALL.split()
-        if cask:
-            order.insert(2, "brew:cask:editor-app")
-        if not omz:
-            order.remove("omz")
-        selected = set(choices.split())
-        return [("QUESTION>", b"y\n" if choice in selected else b"n\n") for choice in order]
-
-    def apply(self, choices=ALL, **kwargs):
-        extra = kwargs.get("extra", {})
-        actions = self.questions(choices, cask=extra.get("TEST_CASK") == "yes",
-                                 omz=extra.get("TEST_OMZ_CURRENT") != "yes")
+    def apply(self, choices=ALL, confirm=b"y\n", **kwargs):
+        actions = [("CHOOSE>", choices.encode() + b"\n")]
         if choices:
-            actions.append(("APPLY>", b"y\n"))
+            actions.append(("APPLY>", confirm))
         return self.run_terminal(actions, **kwargs)
+
+    def logs(self):
+        return list((self.root / "state/bupd").glob("*/run.log"))
 
     def test_approval_order_ownership_pins_and_private_logs(self):
         code, output = self.apply()
         self.assertEqual(code, 0, output)
         audit = self.audit.read_text()
+        self.assertLess(audit.index("PICKED"), audit.index("CONFIRMED"))
         self.assertLess(audit.index("CONFIRMED"), audit.index("INSTALL"))
+        self.assertEqual(audit.count("gum choose"), 1)
         self.assertIn("brew upgrade --no-ask --quiet --formula mise\n", audit)
         self.assertIn("brew upgrade --no-ask --quiet --formula git\n", audit)
-        questions = [line for line in audit.splitlines() if line.startswith("ANSWER [")]
-        self.assertEqual(len(questions), 7)
-        self.assertLess(audit.rindex("ANSWER ["), audit.index("CONFIRMED"))
         self.assertIn("INSTALL mise upgrade --yes --bump bun", audit)
         self.assertIn("INSTALL mise upgrade --yes node", audit)
         self.assertNotIn("trusted@2.0.0", audit)
-        self.assertNotIn("node · 24.0.0 → 26.0.0", output)
+        self.assertIn("24.0.0 → 24.1.0", output)
+        self.assertNotIn("24.0.0 → 26.0.0", output)
         self.assertEqual(self.manifest.read_text(), self.original.replace("@1.0.0\n", "@2.0.0\n"))
         self.assertEqual(self.manifest.stat().st_mode & 0o777, 0o640)
         self.assertEqual(self.result.read_text(), "updated\n")
-        self.assertIn("100%", output)
+        self.assertIn("bupd · 7 of 7 applied", output)
+        self.assertIn("Apply 7 updates (2 brew, 1 omz, 2 mise, 2 bun)?", audit)
         self.assertIn("Warning: fixture warning remains visible", output)
         self.assertIn("mise WARN fixture manager warning remains visible", output)
         self.assertIn("brew trust --formula fixture/tap/tool", output)
@@ -252,72 +251,81 @@ esac
         self.assertNotIn("installed brew packages", output)
         self.assertNotIn("Removing: fixture old version", output)
         self.assertNotIn("installed first@2.0.0", output)
-        logs = list((self.root / "state/bupd").glob("*/run.log"))
+        logs = self.logs()
         self.assertEqual(len(logs), 1)
         self.assertIn("installed first@2.0.0", logs[0].read_text())
         self.assertIn("installed brew packages", logs[0].read_text())
         self.assertEqual(logs[0].stat().st_mode & 0o777, 0o600)
-        self.assertRegex(output, r"\d+s apply · \d+s total")
-        self.assertNotIn("Failed: 0", output)
-        self.assertNotIn("Pending: 0", output)
+        self.assertRegex(output, r"Scan \d+s · Apply \d+s · Total \d+s")
+        self.assertNotIn("skipped", output)
+        self.assertNotIn("not run", output)
 
-    def test_individual_brew_selection_excludes_other_packages_and_cask_handoff(self):
+    def test_casks_start_unticked_and_only_picked_items_run(self):
         code, output = self.apply("brew:formula:git", extra={"TEST_CASK": "yes"})
         self.assertEqual(code, 0, output)
         audit = self.audit.read_text()
+        default = next(line for line in audit.splitlines() if line.startswith("DEFAULT "))
+        self.assertIn("mise", default)
+        self.assertNotIn("editor-app", default)
         self.assertIn("brew upgrade --no-ask --quiet --formula git\n", audit)
-        self.assertNotIn("brew upgrade --no-ask --quiet --formula mise\n", audit)
-        self.assertNotIn("brew upgrade --no-ask --quiet --cask editor-app\n", audit)
-        self.assertNotIn("native terminal", output)
+        self.assertNotIn("--formula mise\n", audit)
+        self.assertNotIn("--cask editor-app\n", audit)
         self.assertEqual(audit.count("INSTALL"), 1)
-        self.assertIn("1/1 approved steps completed", output)
+        self.assertIn("Apply 1 update (1 brew)?", audit)
+        self.assertIn("1 of 1 applied", output)
+        self.assertIn("7 skipped", output)
 
     def test_long_notes_are_bounded_and_retained_in_log(self):
         code, output = self.apply("brew:formula:mise", extra={"TEST_LONG_NOTES": "yes"})
         self.assertEqual(code, 0, output)
         self.assertIn("warning detail 1", output)
         self.assertNotIn("warning detail 40", output)
-        self.assertIn("More notes are available in the log", output)
-        log = next((self.root / "state/bupd").glob("*/run.log")).read_text()
-        self.assertIn("warning detail 40", log)
+        self.assertIn("more in the log", output)
+        self.assertIn("warning detail 40", self.logs()[0].read_text())
 
-    def test_subset_and_failure_keep_successful_pins_and_report_pending(self):
-        code, output = self.apply("bun:first bun:second mise:node", extra={"FAIL_PACKAGE": "first@2.0.0"})
+    def test_failure_can_stop_and_keeps_earlier_pins(self):
+        code, output = self.run_terminal([("CHOOSE>", b"bun:first bun:second mise:node\n"), ("APPLY>", b"y\n"),
+                                          ("QUESTION>", b"n\n")], extra={"FAIL_PACKAGE": "first@2.0.0"})
         self.assertEqual(code, 42, output)
         audit = self.audit.read_text()
         self.assertIn("INSTALL mise upgrade --yes node", audit)
         self.assertNotIn("INSTALL brew", audit)
         self.assertNotIn("INSTALL omz", audit)
         self.assertNotIn("INSTALL bun add --global --exact second", audit)
+        self.assertIn("Step failed. Continue with the remaining 1?", audit)
         self.assertEqual(self.manifest.read_text(), self.original)
-        self.assertIn("1/3 approved steps completed", output)
-        self.assertIn("Failed: 1 · Pending: 1", output)
-        self.assertNotIn("100%", output)
+        self.assertIn("1 of 3 applied · 1 failed", output)
+        self.assertIn("1 not run", output)
         self.assertEqual(self.result.read_text(), "")
 
-    def test_successful_pin_survives_later_failure(self):
+    def test_failure_can_continue_with_remaining_steps(self):
+        code, output = self.run_terminal([("CHOOSE>", b"bun:first bun:second\n"), ("APPLY>", b"y\n"),
+                                          ("QUESTION>", b"y\n")], extra={"FAIL_PACKAGE": "first@2.0.0"})
+        self.assertEqual(code, 1, output)
+        self.assertEqual(self.manifest.read_text(), self.original.replace("second@1.0.0", "second@2.0.0"))
+        self.assertIn("1 of 2 applied · 1 failed", output)
+        self.assertIn("Pins updated:", output)
+
+    def test_last_step_failure_stops_without_prompt_and_keeps_pin(self):
         code, output = self.apply("bun:first bun:second", extra={"FAIL_PACKAGE": "second@2.0.0"})
         self.assertEqual(code, 42, output)
+        self.assertNotIn("QUESTION>", output)
         self.assertEqual(self.manifest.read_text(), self.original.replace("first@1.0.0", "first@2.0.0"))
-        self.assertIn("Updated tracked pins:", output)
+        self.assertIn("Pins updated:", output)
 
-    def test_all_no_and_cancel_apply_no_updates(self):
-        for actions, expected in ((self.questions(""), 0),
-                                  ([("QUESTION>", b"y\n"), ("QUESTION>", b"cancel\n")], 130),
-                                  ([("QUESTION>", b"error\n")], 43)):
-            code, output = self.run_terminal(actions)
+    def test_empty_pick_cancel_and_errors_apply_nothing(self):
+        for answer, expected in ((b"\n", 0), (b"cancel\n", 130), (b"esc\n", 130), (b"error\n", 43)):
+            code, output = self.run_terminal([("CHOOSE>", answer)])
             self.assertEqual(code, expected, output)
             self.assertNotIn("INSTALL", self.audit.read_text())
+            self.assertNotIn("APPLY>", output)
             self.assertEqual(self.manifest.read_text(), self.original)
             self.assertEqual(self.result.read_text(), "")
-        code, output = self.apply("")
-        self.assertEqual(code, 0, output)
-        self.assertIn("No updates applied", output)
-        self.assertNotIn("0/0", output)
-        self.assertNotIn("APPLY>", output)
+            if expected != 43:
+                self.assertIn("no updates applied", output)
 
     def test_final_confirmation_cancel(self):
-        code, output = self.run_terminal(self.questions("bun:first") + [("APPLY>", b"n\n")])
+        code, output = self.apply("bun:first", confirm=b"n\n")
         self.assertEqual(code, 130, output)
         self.assertNotIn("INSTALL", self.audit.read_text())
 
@@ -326,13 +334,15 @@ esac
                               env=self.environment(), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("manual postinstall review; registry tags", proc.stdout)
-        self.assertLess(proc.stdout.index("Available updates:"), proc.stdout.index("registry tags:"))
+        self.assertLess(proc.stdout.index("Package"), proc.stdout.index("registry tags:"))
+        self.assertIn("first", proc.stdout)
         self.assertNotIn("gum ", self.audit.read_text())
         self.assertNotIn("INSTALL", self.audit.read_text())
         code, output = self.run_terminal([], extra={"TEST_CURRENT": "yes"})
         self.assertEqual(code, 0, output)
-        self.assertIn("Oh My Zsh: Up to date", output)
-        self.assertIn("Automatic updates are all caught up", output)
+        self.assertIn("✓ omz", output)
+        self.assertIn("Everything is current", output)
+        self.assertNotIn("gum choose", self.audit.read_text())
         self.assertEqual(self.result.read_text(), "")
 
     def test_manual_review_commands_quote_paths_and_never_install(self):
@@ -353,48 +363,43 @@ esac
         self.assertIn("Full review / apply steps:", proc.stdout)
         self.assertNotIn("INSTALL", self.audit.read_text())
         self.assertEqual(self.manifest.read_text(), self.original)
-        log = next((self.root / "state/bupd").glob("*/run.log")).read_text()
+        log = self.logs()[0].read_text()
         self.assertIn("npm view trusted@1.0.0", log)
         self.assertNotRegex(log, r"\x1b\[[0-9;]*m")
 
     def test_scan_failure_stops_before_review(self):
         code, output = self.run_terminal([], extra={"TEST_SCAN_FAIL": "yes"})
         self.assertEqual(code, 41, output)
-        self.assertIn("FAILED: Check Homebrew releases", output)
-        self.assertNotIn("gum confirm", self.audit.read_text())
+        self.assertIn("Scan failed: Homebrew catalogue (exit 41)", output)
+        self.assertNotIn("gum choose", self.audit.read_text())
 
     def test_live_progress_and_cask_password_handoff(self):
         code, output = self.apply("brew:formula:mise", extra={"TEST_INSTALL_DELAY": "2.2"})
         self.assertEqual(code, 0, output)
-        self.assertRegex(output, r"0% · step 1/1 · [12]s elapsed")
-        self.assertIn("▸ Homebrew formula · mise (old → new)\r\n", output)
-        code, output = self.run_terminal(self.questions("brew:cask:editor-app", cask=True) +
-                                        [("APPLY>", b"y\n"), ("Password:", b"fixture-only\n")],
-                                        extra={"TEST_CASK": "yes"})
+        self.assertRegex(output, r"1/1\s+brew · mise  old → new\s+[12]s\s+╌+\s+0%")
+        code, output = self.run_terminal([("CHOOSE>", b"brew:cask:editor-app\n"), ("APPLY>", b"y\n"),
+                                          ("Password:", b"fixture-only\n")], extra={"TEST_CASK": "yes"})
         self.assertEqual(code, 0, output)
-        self.assertIn("native terminal", output)
+        self.assertIn("Casks run in the foreground", output)
         self.assertIn("brew upgrade --no-ask --quiet --cask editor-app", self.audit.read_text())
         self.assertNotIn("fixture-only", output)
-        self.assertNotIn("fixture-only", next((self.root / "state/bupd").glob("*/run.log")).read_text())
-        self.assertNotIn("\x1b[K", output[output.index("bupd · Apply"):])
+        self.assertFalse(any("fixture-only" in log.read_text() for log in self.logs()))
 
-    def test_narrow_terminal_keeps_progress_compact(self):
-        code, output = self.apply("brew:formula:mise", width=45,
-                                  extra={"TEST_INSTALL_DELAY": "1.2"})
+    def test_narrow_terminal_drops_the_bar(self):
+        code, output = self.apply("brew:formula:mise", width=45, extra={"TEST_INSTALL_DELAY": "1.2"})
         self.assertEqual(code, 0, output)
-        self.assertRegex(output, r"Step 1/1 · 1s elapsed")
-        self.assertNotIn("░", output)
+        self.assertRegex(output, r"1/1\s+brew · mise  old → new\s+1s")
+        self.assertNotIn("╌", output)
 
     def test_verbose_streams_and_preserves_scan_state(self):
         code, output = self.apply("bun:first", args=("--verbose",), extra={"TEST_OMZ_CURRENT": "yes"})
         self.assertEqual(code, 0, output)
-        self.assertIn("Oh My Zsh: Up to date", output)
+        self.assertIn("✓ omz", output)
         self.assertIn("installed first@2.0.0", output)
 
     def test_interrupt_stops_pending_updates(self):
-        code, output = self.run_terminal(self.questions("brew:formula:mise bun:first") +
-                                        [("APPLY>", b"y\n"), ("0% · step 1/2", None)],
-                                        extra={"TEST_INSTALL_DELAY": "10"})
+        code, output = self.run_terminal([("CHOOSE>", b"brew:formula:mise bun:first\n"), ("APPLY>", b"y\n"),
+                                          ("1/2", None)], extra={"TEST_INSTALL_DELAY": "10"})
         self.assertEqual(code, 130, output)
         self.assertNotIn("INSTALL bun", self.audit.read_text())
         self.assertEqual(self.result.read_text(), "")
@@ -429,44 +434,37 @@ if [[ "${1:-}" == updated ]]; then printf 'updated\\n' > "$BUPD_RESULT_FILE"; fi
     def test_real_gum_ui_when_requested(self):
         if "BUPD_TEST_GUM" not in os.environ:
             return  # The deterministic suite also runs on hosts before Gum installation.
-        actions = [(f"[{i}/7] Update", b"y" if i == 1 else b"n") for i in range(1, 8)]
-        code, output = self.run_terminal(actions + [("Apply these 1 selected updates?", b"y")], real_gum=True)
+        header = "Tick the updates to apply"
+        # a clears the all-ticked default, space ticks the first row, y accepts.
+        code, output = self.run_terminal([(header, b"a"), ("○", b" "), ("◉", b"\r"),
+                                          ("Apply 1 update", b"y")], real_gum=True)
         self.assertEqual(code, 0, output)
-        self.assertIn("INSTALL brew", self.audit.read_text())
-        self.assertNotIn("INSTALL omz", self.audit.read_text())
-        self.assertNotIn("INSTALL bun", self.audit.read_text())
-        self.assertIn("Homebrew formula · mise · old → new", output)
+        audit = self.audit.read_text()
+        self.assertIn("INSTALL brew", audit)
+        self.assertIn("--formula mise\n", audit)
+        self.assertNotIn("INSTALL omz", audit)
+        self.assertNotIn("INSTALL bun", audit)
         self.assertNotIn("registry tags:", output)
-        self.audit.write_text("")
-        self.result.write_text("")
-        actions = [(f"[{i}/7] Update", b"\r" if i == 1 else b"\x1b" if i == 2 else b"n")
-                   for i in range(1, 8)]
-        code, output = self.run_terminal(actions, real_gum=True)
-        self.assertEqual(code, 0, output)
-        self.assertIn("No updates applied", output)
-        self.assertNotIn("INSTALL", self.audit.read_text())
-        self.assertEqual(self.result.read_text(), "")
-        actions = [(f"[{i}/7] Update", b"y" if i == 1 else b"n") for i in range(1, 8)]
-        code, output = self.run_terminal(actions + [("Apply these 1 selected updates?", b"\r")], real_gum=True)
-        self.assertEqual(code, 130, output)
-        self.assertNotIn("INSTALL", self.audit.read_text())
-        code, output = self.run_terminal([("[1/7] Update", b"y"), ("[2/7] Update", b"\x03")], real_gum=True)
-        self.assertEqual(code, 130, output)
-        self.assertNotIn("INSTALL", self.audit.read_text())
+        for actions in ([(header, b"\x1b")], [(header, b"\x03")],
+                        [(header, b"\r"), ("Apply 7 updates", b"n")]):
+            self.audit.write_text("")
+            self.result.write_text("")
+            code, output = self.run_terminal(actions, real_gum=True)
+            self.assertEqual(code, 130, output)
+            self.assertNotIn("INSTALL", self.audit.read_text())
+            self.assertEqual(self.result.read_text(), "")
 
     def test_real_gum_colors_plain_fallback_and_narrow_banner_when_requested(self):
         if "BUPD_TEST_GUM" not in os.environ:
             return
-        code, output = self.run_terminal([], real_gum=True, width=45,
-                                        extra={"TEST_CURRENT": "yes"})
+        code, output = self.run_terminal([], real_gum=True, width=45, extra={"TEST_CURRENT": "yes"})
         self.assertEqual(code, 0, output)
-        self.assertIn("Fresh tools, fresh start", output)
+        self.assertIn("fresh tools, fresh start", output)
         self.assertRegex(self.raw_output, r"\x1b\[38;")
         for line in output.splitlines():
-            if "─" in line or "Fresh tools, fresh start" in line:
-                self.assertLessEqual(len(line), 45)
-        code, output = self.run_terminal([], real_gum=True,
-                                        extra={"TEST_CURRENT": "yes", "NO_COLOR": "1"})
+            if "─" in line or "fresh tools, fresh start" in line:
+                self.assertLessEqual(len(line.split("\r")[-1]), 45, line)
+        code, output = self.run_terminal([], real_gum=True, extra={"TEST_CURRENT": "yes", "NO_COLOR": "1"})
         self.assertEqual(code, 0, output)
         self.assertNotRegex(self.raw_output, r"\x1b\[[0-9;]*m")
         self.assertNotIn("╭", output)
