@@ -30,8 +30,9 @@ stages:
    such as `keeps lts`, `saves pin`, or `cask · may need password`. It stays in
    scrollback. Packages held for manual postinstall review get their own box,
    followed by copyable read-only check commands.
-3. **Choose.** One checklist: arrows move, space toggles, `a` toggles all,
-   Enter continues, Esc or Ctrl+C cancels. Everything starts ticked except
+3. **Choose.** One checklist: arrows move, `x` or Tab toggles (Gum 2.0.2
+   ignores space), `a` toggles all, Enter continues, Esc or Ctrl+C cancels.
+   Everything starts ticked except
    casks, which can close apps and ask for a password.
 4. **Confirm.** The ticked items are listed, then one prompt such as
    **Apply 5 updates (3 brew, 2 bun)?** starts them.

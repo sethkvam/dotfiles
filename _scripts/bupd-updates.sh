@@ -16,7 +16,7 @@ checklist, confirm once, and watch them run.
   --demo     Use built-in sample data and simulated steps; changes nothing.
   --help     Show this help.
 
-Checklist keys: ↑/↓ move · space toggle · a toggle all · enter apply · esc cancel.
+Checklist keys: ↑/↓ move · x or tab toggle · a toggle all · enter apply · esc cancel.
 Casks start unticked because they can close apps and ask for a password.
 Detailed logs are saved under ${XDG_STATE_HOME:-~/.local/state}/bupd.
 Set NO_COLOR=1 for plain output. Held packages include review commands.
@@ -420,7 +420,7 @@ fi
 if (( choice_count == 0 )); then printf '\n'; say "$success" ' ✓ Everything is current. Nothing to do.'; summary; exit 0; fi
 
 # --- Choose: one checklist, sensible defaults ---------------------------------
-section 'Choose' 'space toggles · a toggles all · enter continues'
+section 'Choose' 'x toggles · a toggles all · enter continues'
 preselected=()
 w_name=7
 while IFS=$'\t' read -r src name current latest note id; do (( ${#name} <= w_name )) || w_name=${#name}; done < "$work_dir/rows"

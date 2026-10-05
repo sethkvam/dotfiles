@@ -20,6 +20,8 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
+# Terminal queries and replies; printing them raw makes the outer terminal answer.
+ESCAPES = re.compile(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\)|[PX^_][^\x1b]*\x1b\\)")
 ALL = "brew:formula:mise brew:formula:git mise:bun mise:node bun:first bun:second omz"
 
 
@@ -204,10 +206,10 @@ esac
                             os.write(fd, keys)
                         answered += 1
             else:
-                self.fail("terminal test timed out:\n" + output)
+                self.fail("terminal test timed out:\n" + ESCAPES.sub("", output))
             _, status = os.waitpid(pid, 0)
             reaped = True
-            self.assertEqual(answered, len(actions), output)
+            self.assertEqual(answered, len(actions), ESCAPES.sub("", output))
             self.raw_output = output
             return os.waitstatus_to_exitcode(status), re.sub(r"\x1b\[[0-9;]*m", "", output)
         finally:
@@ -435,8 +437,9 @@ if [[ "${1:-}" == updated ]]; then printf 'updated\\n' > "$BUPD_RESULT_FILE"; fi
         if "BUPD_TEST_GUM" not in os.environ:
             return  # The deterministic suite also runs on hosts before Gum installation.
         header = "Tick the updates to apply"
-        # a clears the all-ticked default, space ticks the first row, y accepts.
-        code, output = self.run_terminal([(header, b"a"), ("○", b" "), ("◉", b"\r"),
+        # a clears the all-ticked default, x ticks the first row, y accepts.
+        # Gum 2.0.2 binds toggle to " " but Bubble Tea v2 reports "space", so use x.
+        code, output = self.run_terminal([(header, b"a"), ("○", b"x"), ("◉", b"\r"),
                                           ("Apply 1 update", b"y")], real_gum=True)
         self.assertEqual(code, 0, output)
         audit = self.audit.read_text()
