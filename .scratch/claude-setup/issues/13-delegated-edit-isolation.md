@@ -23,3 +23,5 @@ Original status: Todo
 - [Original snapshot](../../../_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/13-delegated-edit-isolation.md).
 
 ## Comments
+
+2026-10-05: Still applies with the roles reversed: when Codex works beside Claude, give it a separate worktree or exclusive files.

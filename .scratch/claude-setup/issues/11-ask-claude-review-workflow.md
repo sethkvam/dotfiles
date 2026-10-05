@@ -23,3 +23,5 @@ Original status: Todo
 - [Original snapshot](../../../_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/11-ask-claude-review-workflow.md).
 
 ## Comments
+
+2026-10-05: Direction reversed: Claude Code is becoming the main agent (see standing decision 21). Reframe as an explicit "ask Codex" second-opinion workflow from Claude, still read-only first.

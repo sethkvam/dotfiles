@@ -222,6 +222,20 @@ existing entry, including a host symlink, and only creates a missing file.
 Changing the seed does not register the guard or update permissions on an
 existing Mac; merge those chosen settings deliberately in its local file.
 
+Claude Code reads the shared `AGENTS.md` through the linked
+`~/.claude/CLAUDE.md`. Its skills are a curated subset: each entry in
+`STOWED/agents/.claude/skills/` is a relative link to a shared skill folder, and
+the skill helper exposes it under `~/.claude/skills/` beside Claude's own
+`synced` directory. Add a skill by adding a link there and restowing.
+
+Claude Code stores user MCP servers in the host-owned `~/.claude.json`. Register
+the ones matching the Codex setup per host:
+
+```bash
+claude mcp add --scope user --transport http openaiDeveloperDocs https://developers.openai.com/mcp
+claude mcp add --scope user 1password -- 1password-mcp  # after installing 1password-mcp
+```
+
 To see where this machine has drifted from the Codex and Claude Code seeds, run
 the read-only check. It compares only each seed's keys, ignoring extra host and
 app-written settings, Codex's often-changed `model_reasoning_effort`, and Claude's

@@ -25,3 +25,5 @@ Marked in progress per the user's update; completion and fresh-session loading s
 - [Original snapshot](../../../_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/04-local-claude-guard.md).
 
 ## Comments
+
+2026-10-05: Seed now also asks before container run/exec, terraform/tofu apply, and pulumi up, mirroring Codex's `hardening.rules`. Merge those `permissions.ask` entries into `~/.claude/settings.json` deliberately; the drift check will report them until then.

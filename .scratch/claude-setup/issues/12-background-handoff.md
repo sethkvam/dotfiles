@@ -23,3 +23,5 @@ Original status: Todo
 - [Original snapshot](../../../_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/12-background-handoff.md).
 
 ## Comments
+
+2026-10-05: With Claude as the main agent, `claude-handoff` (`claude --bg`) is the primary handoff path; the Codex direction becomes the optional one.

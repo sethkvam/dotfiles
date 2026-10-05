@@ -12,7 +12,7 @@ import uuid
 
 REPO = Path(__file__).resolve().parents[1]
 PACKAGE = REPO / "STOWED/agents"
-SKILL_ROOTS = (".agents/skills", ".codex/skills", ".config/opencode/skills")
+SKILL_ROOTS = (".agents/skills", ".claude/skills", ".codex/skills", ".config/opencode/skills")
 
 
 def check_parents(path: Path, target: Path) -> None:

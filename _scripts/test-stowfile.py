@@ -140,6 +140,11 @@ class StowRunnerTest(unittest.TestCase):
             source = self.repo / "STOWED/agents" / root / "fixture-skill"
             source.mkdir(parents=True)
             (source / "SKILL.md").write_text("skill instructions\n")
+        # Claude's curated entries are package links to shared skill folders.
+        curated = self.repo / "STOWED/agents/.claude/skills/fixture-skill"
+        curated.parent.mkdir(parents=True)
+        curated.symlink_to("../../.agents/skills/fixture-skill", target_is_directory=True)
+        roots += (".claude/skills",)
         for args in (("--simulate",), (), ("-R",)):
             result = self.run_stow(*args)
             self.assertEqual(result.returncode, 0, result.stderr)

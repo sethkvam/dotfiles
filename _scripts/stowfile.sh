@@ -48,7 +48,7 @@ done
 # Preflight skill ownership before Stow changes any other configuration.
 python3 -B "$repo_root/_scripts/link-agent-skills.py" "${skill_options[@]}" --check
 # Stow keeps runtime directories real. The agents ignore file delegates skill
-# roots to the helper, which exposes complete skill directories to Codex.
+# roots to the helper, which exposes complete skill directories to Codex and Claude Code.
 stow --dir="$repo_root/STOWED" --target="$target" \
   "${options[@]}" "$action" "${packages[@]}"
 python3 -B "$repo_root/_scripts/link-agent-skills.py" "${skill_options[@]}"

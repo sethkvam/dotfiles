@@ -25,3 +25,5 @@ Consider after the minimum setup (items 1–5) is complete.
 - [Original snapshot](../../../_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/19-claude-codex-harness-experiment.md).
 
 ## Comments
+
+2026-10-05: Lower priority now that Claude Code is the main agent; the inverse (Codex as a second opinion from Claude) is tracked in issue 11.
