@@ -1,4 +1,5 @@
 tap "docker/tap"
+tap "xdevplatform/tap"
 # Static analysis and lint tool, for (ba)sh scripts
 brew "shellcheck"
 # Static checker for GitHub Actions workflow files
@@ -17,24 +18,32 @@ brew "emacs"
 brew "entr"
 # Modern, maintained replacement for ls
 brew "eza"
+# SDL2 compatibility layer that uses SDL3 behind the scenes
+brew "sdl2-compat"
+# Play, record, convert, and stream select audio and video codecs
+brew "ffmpeg"
 # Command-line fuzzy finder written in Go
 brew "fzf"
 # GitHub command-line tool
 brew "gh"
-# Interactive checklists and confirmations for shell workflows
-brew "gum"
 # Syntax-highlighting pager for git and diff output
 brew "git-delta"
 # Quickly rewrite git repository history
 brew "git-filter-repo"
+# Git extension for versioning large files
+brew "git-lfs"
+# Open source programming language to build simple/reliable/efficient software
+brew "go"
+# Tool for glamorous shell scripts
+brew "gum"
 # Agent multiplexer that lives in your terminal
 brew "herdr"
 # Lightweight and flexible command-line JSON processor
 brew "jq"
+# LLM inference in C/C++
+brew "llama.cpp"
 # Polyglot runtime manager (asdf rust clone)
 brew "mise"
-# Command-line interface for SQLite
-brew "sqlite"
 # Search tool like grep and The Silver Searcher
 brew "ripgrep"
 # AI coding agent, built for the terminal
@@ -47,19 +56,21 @@ brew "powershell"
 brew "prek"
 # Rust toolchain installer
 brew "rustup"
-# SDL2 compatibility layer that uses SDL3 behind the scenes
-brew "sdl2-compat"
 # 7-Zip is a file archiver with a high compression ratio
 brew "sevenzip"
+# Command-line interface for SQLite
+brew "sqlite"
 # Organize software neatly under a single directory tree (e.g. /usr/local)
 brew "stow"
+# OCR (Optical Character Recognition) engine
+brew "tesseract"
 # Terminal multiplexer
 brew "tmux"
 # CLI tool that moves files or folder to the trash
 brew "trash"
 # Display directories as trees (with optional color/HTML output)
 brew "tree"
-# Fast Python package and project manager
+# Extremely fast Python package installer and resolver, written in Rust
 brew "uv"
 # Find security issues in GitHub Actions setups
 brew "zizmor"
@@ -69,11 +80,22 @@ brew "zsh-syntax-highlighting"
 cask "1password-cli"
 # OpenAI's coding agent that runs in your terminal
 cask "codex"
-# Official OAuth-aware CLI for the X API
+# GNU Emacs text editor
+cask "emacs-app"
+# Offline voice-to-text dictation app with AI enhancement
+cask "fluidvoice"
+# Free cross-platform office suite, fresh version
+cask "libreoffice"
+# AI coding agent desktop client
+cask "opencode-desktop"
 # Build, run, and govern agents across the software development lifecycle
 cask "docker/tap/sbx"
+# Minimal GUI for AI code agents
+cask "t3-code"
 # Open-source code editor
 cask "visual-studio-code"
+# Auth-enabled curl-like CLI for the X API
+cask "xdevplatform/tap/xurl", trusted: true
 vscode "github.vscode-github-actions"
 vscode "ms-azuretools.vscode-bicep"
 vscode "ms-azuretools.vscode-containers"
@@ -89,6 +111,8 @@ vscode "ms-vscode.cpptools"
 vscode "ms-vscode.cpptools-extension-pack"
 vscode "ms-vscode.cpptools-themes"
 vscode "ms-vscode.makefile-tools"
+go "cmd/go"
+go "cmd/gofmt"
 uv "blender-mcp-server", with: ["mcp==1.29.0"], source: "git+https://github.com/djeada/blender-mcp-server.git@7eed33edf4aca2ab0ca84a6da27321f89f68b504"
 uv "ipython"
 npm "corepack"
