@@ -236,6 +236,15 @@ claude mcp add --scope user --transport http openaiDeveloperDocs https://develop
 claude mcp add --scope user 1password -- 1password-mcp  # after installing 1password-mcp
 ```
 
+Add the community plugin marketplace and the plugins installed from it. Each
+command records its marketplace or plugin in `~/.claude/settings.json`; check
+the result with `claude plugin list`:
+
+```bash
+claude plugin marketplace add anthropics/claude-plugins-community
+claude plugin install html-plan@claude-community
+```
+
 To see where this machine has drifted from the Codex and Claude Code seeds, run
 the read-only check. It compares only each seed's keys, ignoring extra host and
 app-written settings, Codex's often-changed `model_reasoning_effort`, and Claude's
