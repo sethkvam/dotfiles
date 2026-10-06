@@ -28,6 +28,12 @@ import {
 } from "node:path";
 import { homedir } from "node:os";
 import { createConsideration, ConsiderationConflict } from "./consideration";
+import {
+  checkUpstream,
+  folderHash,
+  githubTransport,
+  type GitHubGet,
+} from "./versions";
 
 const HERE = import.meta.dir;
 export const DEFAULT_REPO = resolve(HERE, "../..");
@@ -40,6 +46,8 @@ type Root = {
   agent?: string;
   scope?: string;
   external?: boolean;
+  lock?: Row;
+  plugin?: Row;
 };
 const text = (v: any): string | null =>
   typeof v === "string" || typeof v === "number" ? String(v) : null;
@@ -52,8 +60,20 @@ export function openCatalog(path: string) {
     "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;",
   );
   const version = (db.query("PRAGMA user_version").get() as Row).user_version;
-  if (version > 3) throw new Error("This catalog uses a newer schema.");
+  if (version > 4) throw new Error("This catalog uses a newer schema.");
   db.run(readFileSync(join(HERE, "schema.sql"), "utf8"));
+  // Version 4 adds customization and update-check columns to existing catalogs.
+  const columns = new Set(
+    (db.query("PRAGMA table_info(skills)").all() as Row[]).map((c) => c.name),
+  );
+  for (const [name, type] of [
+    ["customization", "TEXT NOT NULL DEFAULT 'unknown'"],
+    ["customization_basis", "TEXT NOT NULL DEFAULT ''"],
+    ["upstream_path", "TEXT"],
+    ["upstream_key", "TEXT"],
+  ])
+    if (!columns.has(name))
+      db.run(`ALTER TABLE skills ADD COLUMN ${name} ${type}`);
   // Activation backups can include private host settings.
   if (path !== ":memory:")
     for (const file of [path, path + "-wal", path + "-shm"])
@@ -118,6 +138,87 @@ function readObject(path: string, warnings: string[], toml = false): Row {
   }
 }
 
+const inside = (path: string, dir: string) =>
+  path === dir || path.startsWith(dir + sep);
+const SKIP_FOLDERS = new Set([
+  "node_modules",
+  "DerivedData",
+  "Pods",
+  "vendor",
+  "target",
+  "dist",
+  "build",
+  "Library",
+]);
+const SEARCH_LIMIT = 20000;
+
+// Find directories holding project skill folders below one owner-chosen search
+// folder. Hidden, dependency, and symlinked directories are skipped; depth and
+// visits are bounded. Nothing else in a project is read.
+function findProjects(root: string, warnings: string[]) {
+  const found: string[] = [];
+  let visited = 0;
+  const visit = (dir: string, depth: number) => {
+    if (++visited > SEARCH_LIMIT) return;
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    if (hasProjectSkills(dir)) found.push(dir);
+    if (depth < 4)
+      for (const e of entries)
+        if (
+          e.isDirectory() &&
+          !e.name.startsWith(".") &&
+          !SKIP_FOLDERS.has(e.name)
+        )
+          visit(join(dir, e.name), depth + 1);
+  };
+  visit(root, 0);
+  if (visited > SEARCH_LIMIT)
+    warnings.push(
+      `Stopped searching ${root} after ${SEARCH_LIMIT} folders; choose a narrower search folder.`,
+    );
+  return found;
+}
+
+const hasProjectSkills = (dir: string) =>
+  [".agents/skills", ".claude/skills"].some((d) => existsSync(join(dir, d)));
+
+export function projectRoots(db: Database): string[] {
+  const row = db
+    .query("SELECT value FROM meta WHERE key='project_roots'")
+    .get() as Row | null;
+  return JSON.parse(row?.value ?? "[]");
+}
+
+export function saveProjectRoots(
+  db: Database,
+  roots: unknown,
+  home = homedir(),
+) {
+  if (!Array.isArray(roots) || roots.length > 20)
+    throw new Error("Provide up to 20 search folders");
+  const folders = roots.map((value) => {
+    let folder = requiredString(value, "an absolute search folder");
+    if (folder.startsWith("~/")) folder = join(home, folder.slice(2));
+    if (
+      !isAbsolute(folder) ||
+      !existsSync(folder) ||
+      !statSync(folder).isDirectory()
+    )
+      throw new Error(
+        `Search folders must be existing absolute directories: ${folder}`,
+      );
+    return realpathSync(folder);
+  });
+  db.query("INSERT OR REPLACE INTO meta VALUES ('project_roots',?)").run(
+    JSON.stringify([...new Set(folders)]),
+  );
+}
+
 export function scanCatalog(
   db: Database,
   repo = DEFAULT_REPO,
@@ -127,11 +228,36 @@ export function scanCatalog(
   home = realpathSync(home);
   const started = performance.now(),
     warnings: string[] = [];
+  // Apply blocks on global warnings and on its own project's warnings only.
+  // Plugin and discovery notices are informational.
+  const notices: string[] = [],
+    projectWarnings = new Map<string, string[]>();
+  const projectSink = (project: string) => {
+    if (!projectWarnings.has(project)) projectWarnings.set(project, []);
+    return projectWarnings.get(project)!;
+  };
+  const sinkFor = (root: Root) =>
+    root.plugin
+      ? notices
+      : root.scope && root.scope !== "global"
+        ? projectSink(root.scope)
+        : warnings;
   const tracked = join(repo, "STOWED/agents");
   const lock =
     readObject(join(tracked, "skills-lock.json"), warnings).skills ?? {};
   const codex = readObject(join(home, ".codex/config.toml"), warnings, true);
   const claude = readObject(join(home, ".claude/settings.json"), warnings);
+  // Copies of locked installs elsewhere inherit provenance only by identical content.
+  const lockedHashes = new Map<string, { entry: Row; label: string }>();
+  const indexLock = (entries: Row, label: string) => {
+    for (const entry of Object.values(entries))
+      if (
+        typeof entry?.computedHash === "string" &&
+        !lockedHashes.has(entry.computedHash)
+      )
+        lockedHashes.set(entry.computedHash, { entry, label });
+  };
+  indexLock(lock, "skills-lock.json");
   const roots: Root[] = [
     { path: join(tracked, ".agents/skills"), origin: "shared library" },
     { path: join(tracked, ".codex/skills"), origin: "tracked Codex" },
@@ -171,27 +297,126 @@ export function scanCatalog(
       scope: "global",
       external: true,
     });
-  const projects = db
+  // Projects: working-set profiles, projects each agent has recorded, and
+  // owner-chosen search folders. Only directories with skill folders are kept.
+  const projects = new Map<string, Set<string>>();
+  const addProject = (path: unknown, basis: string, needsSkills = true) => {
+    if (typeof path !== "string" || !isAbsolute(path) || !existsSync(path))
+      return;
+    if (needsSkills && !hasProjectSkills(path)) return;
+    const real = realpathSync(path);
+    // Home folders are global scope; the Stow package's folders are tracked sources.
+    if (real === home || inside(real, join(repo, "STOWED"))) return;
+    projects.set(real, (projects.get(real) ?? new Set()).add(basis));
+  };
+  for (const p of db
     .query("SELECT DISTINCT project_path FROM profiles WHERE scope='project'")
-    .all() as Row[];
-  for (const p of projects) {
+    .all() as Row[])
+    addProject(p.project_path, "working-set profile", false);
+  for (const p of Object.keys(codex.projects ?? {}))
+    addProject(p, "Codex trusted project");
+  // Only the project keys are used from Claude Code's state file.
+  for (const p of Object.keys(
+    readObject(join(home, ".claude.json"), notices).projects ?? {},
+  ))
+    addProject(p, "Claude Code project");
+  for (const folder of projectRoots(db))
+    for (const p of findProjects(folder, notices))
+      addProject(p, `search folder ${folder.replace(home, "~")}`);
+  for (const project of projects.keys()) {
+    const projectLock =
+      readObject(join(project, "skills-lock.json"), projectSink(project))
+        .skills ?? {};
+    indexLock(projectLock, `${project.replace(home, "~")}/skills-lock.json`);
     roots.push({
-      path: join(p.project_path, ".agents/skills"),
+      path: join(project, ".agents/skills"),
       origin: "project local",
       agent: "codex",
-      scope: p.project_path,
+      scope: project,
+      lock: projectLock,
     });
     roots.push({
-      path: join(p.project_path, ".claude/skills"),
+      path: join(project, ".claude/skills"),
       origin: "project local",
       agent: "claude",
-      scope: p.project_path,
+      scope: project,
+      lock: projectLock,
     });
   }
+  // Claude Code plugins: only installs recorded by Claude and stored in its plugin directory.
+  const pluginsDir = join(home, ".claude/plugins");
+  const marketplaces = readObject(
+    join(pluginsDir, "known_marketplaces.json"),
+    notices,
+  );
+  for (const [key, installs] of Object.entries(
+    readObject(join(pluginsDir, "installed_plugins.json"), notices).plugins ??
+      {},
+  ))
+    for (const install of Array.isArray(installs) ? installs : []) {
+      const scope =
+        install?.scope === "user" ? "global" : text(install?.projectPath);
+      if (
+        typeof install?.installPath !== "string" ||
+        !inside(resolve(install.installPath), pluginsDir) ||
+        !scope
+      )
+        continue;
+      roots.push({
+        path: join(install.installPath, "skills"),
+        origin: "Claude plugin",
+        agent: "claude",
+        scope,
+        external: true,
+        plugin: { ...install, key },
+      });
+    }
+  const marketplaceVersion = (key: string) => {
+    const market = key.slice(key.lastIndexOf("@") + 1),
+      name = key.slice(0, key.lastIndexOf("@"));
+    const entry = marketplaces[market] ?? {};
+    const dir = resolve(text(entry.installLocation) ?? "/");
+    if (!inside(dir, pluginsDir)) return { market };
+    const listing = (
+      readObject(join(dir, ".claude-plugin/marketplace.json"), notices)
+        .plugins ?? []
+    ).find((p: Row) => p?.name === name);
+    const manifest =
+      typeof listing?.source === "string" &&
+      inside(resolve(dir, listing.source), dir)
+        ? readObject(
+            join(dir, listing.source, ".claude-plugin/plugin.json"),
+            notices,
+          )
+        : {};
+    return {
+      market,
+      version: text(listing?.version) ?? text(manifest.version),
+      refreshed: text(entry.lastUpdated),
+    };
+  };
+  const pluginEnabled = (key: string, scope: string) => {
+    const enabled =
+      scope === "global"
+        ? claude.enabledPlugins
+        : {
+            ...claude.enabledPlugins,
+            ...readObject(join(scope, ".claude/settings.json"), notices)
+              .enabledPlugins,
+            ...readObject(join(scope, ".claude/settings.local.json"), notices)
+              .enabledPlugins,
+          };
+    return enabled?.[key] === true
+      ? "on"
+      : enabled?.[key] === false
+        ? "off"
+        : "installed";
+  };
   const skills = new Map<string, Row>(),
-    exposures: Row[] = [];
+    exposures: Row[] = [],
+    pluginStatus: Row[] = [];
   for (const root of roots)
-    for (const file of skillFiles(root.path, warnings)) {
+    for (const file of skillFiles(root.path, sinkFor(root))) {
       try {
         const path = realpathSync(file),
           id = digest(path).slice(0, 24);
@@ -201,12 +426,19 @@ export function scanCatalog(
           `${sep}.claude${sep}skills${sep}synced${sep}`,
         );
         const system = file.includes(`${sep}.system${sep}`);
+        const cacheParts =
+          root.origin === "plugin cache"
+            ? relative(root.path, file).split(sep)
+            : [];
         if (!skills.has(id)) {
           const inRepo = path.startsWith(tracked + sep);
+          const external = managedSync || system || !!root.external;
           // Lock identity follows the installed folder, not a possibly customized frontmatter name.
-          const locked = inRepo
-            ? (lock[dirname(path).split(sep).at(-1)!] ?? {})
-            : {};
+          let locked: Row =
+            (inRepo ? lock : root.lock)?.[basename(dirname(path))] ?? {};
+          const lockLabel = inRepo
+            ? "skills-lock.json"
+            : `${root.scope?.replace(home, "~")}/skills-lock.json`;
           const upstreamPath = join(dirname(path), "UPSTREAM.md");
           const upstream =
             inRepo && existsSync(upstreamPath)
@@ -215,22 +447,98 @@ export function scanCatalog(
           const provenanceUrl = upstream.match(
             /Repository:\s*(https:\/\/github\.com\/[^\s]+)/,
           )?.[1];
+          let customization = "unknown",
+            customizationBasis = "No lockfile entry or upstream record.";
+          if (external) {
+            customization = "provider";
+            customizationBasis =
+              "The provider owns this skill's contents and updates.";
+          } else if (typeof locked.computedHash === "string") {
+            const same = folderHash(dirname(path)) === locked.computedHash;
+            customization = same ? "upstream" : "modified";
+            customizationBasis = same
+              ? `Matches the install hash in ${lockLabel}.`
+              : `Differs from the install hash in ${lockLabel}: local edits or added files.`;
+          } else if (provenanceUrl || locked.source) {
+            customization = "unverified";
+            customizationBasis = provenanceUrl
+              ? "UPSTREAM.md records the source; there is no install hash to compare."
+              : `${lockLabel} records the source without an install hash.`;
+          } else {
+            const match = lockedHashes.get(folderHash(dirname(path)));
+            if (match) {
+              locked = match.entry;
+              customization = "upstream";
+              customizationBasis = `Identical to the ${match.entry.source} install recorded in ${match.label}.`;
+            } else if (inRepo) {
+              customization = "custom";
+              customizationBasis =
+                "Tracked in this repository with no upstream provenance.";
+            }
+          }
+          const pluginSource = root.plugin
+            ? text(
+                marketplaces[
+                  root.plugin.key.slice(root.plugin.key.lastIndexOf("@") + 1)
+                ]?.source?.repo,
+              )
+            : null;
           const source =
             locked.source ??
             provenanceUrl?.replace("https://github.com/", "") ??
+            pluginSource ??
             (inRepo ? "sethkvam/dotfiles" : null);
-          const cacheParts =
-            root.origin === "plugin cache"
-              ? relative(root.path, file).split(sep)
-              : [];
+          const declaredAuthor = text(meta.author ?? meta.metadata?.author);
+          const pluginAuthor = root.plugin
+            ? text(
+                readObject(
+                  join(root.plugin.installPath, ".claude-plugin/plugin.json"),
+                  notices,
+                ).author?.name,
+              )
+            : null;
           const author =
-            text(meta.author ?? meta.metadata?.author) ??
+            declaredAuthor ??
+            pluginAuthor ??
             source?.split("/")[0] ??
             (system || cacheParts[0]?.startsWith("openai-") ? "OpenAI" : null);
           const revision =
             text(locked.ref) ??
             upstream.match(/Revision:\s*`([^`]+)`/)?.[1] ??
+            text(root.plugin?.gitCommitSha) ??
             null;
+          const packageVersion =
+            cacheParts.length > 3 ? cacheParts[2] : text(root.plugin?.version);
+          const upstreamSkillPath =
+            (locked.sourceType ?? "github") === "github" &&
+            typeof locked.skillPath === "string"
+              ? locked.skillPath
+              : null;
+          const upstreamKey = [
+            source,
+            upstreamSkillPath,
+            revision,
+            locked.computedHash,
+            customization,
+            packageVersion,
+          ].join("|");
+          if (root.plugin) {
+            const latest = marketplaceVersion(root.plugin.key);
+            pluginStatus.push({
+              skill_id: id,
+              upstream_key: upstreamKey,
+              state: !latest.version
+                ? "unknown"
+                : latest.version === packageVersion
+                  ? "current"
+                  : "update",
+              latest_version: latest.version ?? null,
+              basis: latest.version
+                ? `Version listed by the ${latest.market} marketplace${latest.refreshed ? `, refreshed ${latest.refreshed.slice(0, 10)}` : ""}.`
+                : `The ${latest.market} marketplace does not list a version for this plugin.`,
+              checked_at: latest.refreshed ?? now(),
+            });
+          }
           const git = inRepo
             ? Bun.spawnSync([
                 "git",
@@ -252,19 +560,21 @@ export function scanCatalog(
             name: meta.name,
             description: meta.description,
             author,
-            author_basis: text(meta.author ?? meta.metadata?.author)
+            author_basis: declaredAuthor
               ? "declared author"
-              : source
-                ? "repository owner"
-                : author
-                  ? "provider"
-                  : "unknown",
+              : pluginAuthor
+                ? "plugin manifest"
+                : source
+                  ? "repository owner"
+                  : author
+                    ? "provider"
+                    : "unknown",
             source,
             source_url:
               provenanceUrl ?? (source ? `https://github.com/${source}` : null),
             version: text(meta.version ?? meta.metadata?.version),
             revision,
-            package_version: cacheParts.length > 3 ? cacheParts[2] : null,
+            package_version: packageVersion,
             updated_at:
               gitDate || (validModified ? modified.toISOString() : ""),
             updated_basis: gitDate
@@ -280,13 +590,39 @@ export function scanCatalog(
               : system
                 ? "Codex system"
                 : root.origin,
-            external: Number(managedSync || system || !!root.external),
+            external: Number(external),
             available: 1,
             frontmatter: JSON.stringify(meta),
             body,
+            customization,
+            customization_basis: customizationBasis,
+            upstream_path: upstreamSkillPath,
+            upstream_key: upstreamKey,
           });
         }
-        if (root.agent) {
+        // Codex plugins count as installed only when its configuration lists them.
+        const codexPlugin =
+          cacheParts.length > 3
+            ? codex.plugins?.[`${cacheParts[1]}@${cacheParts[0]}`]
+            : undefined;
+        if (codexPlugin && typeof codexPlugin === "object")
+          exposures.push({
+            skill_id: id,
+            agent: "codex",
+            scope: "global",
+            path: file,
+            state: codexPlugin.enabled === false ? "off" : "on",
+          });
+        else if (root.plugin)
+          exposures.push({
+            skill_id: id,
+            agent: "claude",
+            scope: root.scope,
+            path: file,
+            state: pluginEnabled(root.plugin.key, root.scope!),
+            plugin: true,
+          });
+        else if (root.agent) {
           const disabled =
             root.agent === "codex" &&
             (codex.skills?.config ?? []).some((c: Row) => {
@@ -318,25 +654,20 @@ export function scanCatalog(
           });
         }
       } catch (error) {
-        warnings.push(`${file}: ${error}`);
+        sinkFor(root).push(`${file}: ${error}`);
       }
     }
   // Project overrides affect observed exposure only in that project; global rows stay global.
-  for (const p of projects) {
-    const cc = readObject(
-      join(p.project_path, ".codex/config.toml"),
-      warnings,
-      true,
-    );
+  for (const project of projects.keys()) {
+    const sink = projectSink(project);
+    const cc = readObject(join(project, ".codex/config.toml"), sink, true);
     const cs = {
-      ...readObject(join(p.project_path, ".claude/settings.json"), warnings)
+      ...readObject(join(project, ".claude/settings.json"), sink)
         .skillOverrides,
-      ...readObject(
-        join(p.project_path, ".claude/settings.local.json"),
-        warnings,
-      ).skillOverrides,
+      ...readObject(join(project, ".claude/settings.local.json"), sink)
+        .skillOverrides,
     };
-    for (const e of exposures.filter((e) => e.scope === p.project_path)) {
+    for (const e of exposures.filter((e) => e.scope === project && !e.plugin)) {
       if (e.agent === "claude")
         e.state = cs[skills.get(e.skill_id)!.name] ?? e.state;
       else if (
@@ -349,6 +680,11 @@ export function scanCatalog(
         e.state = "off";
     }
   }
+  const allWarnings = [
+    ...warnings,
+    ...[...projectWarnings.values()].flat(),
+    ...notices,
+  ];
   db.transaction(() => {
     db.run(
       "UPDATE skills SET available=0; DELETE FROM exposures; DELETE FROM relationships WHERE kind='mentions';",
@@ -388,17 +724,39 @@ export function scanCatalog(
           );
         }
       }
+    for (const r of pluginStatus)
+      db.query(
+        "INSERT OR REPLACE INTO upstream_status (skill_id,upstream_key,state,latest_version,basis,checked_at) VALUES (?,?,?,?,?,?)",
+      ).run(
+        r.skill_id,
+        r.upstream_key,
+        r.state,
+        r.latest_version,
+        r.basis,
+        r.checked_at,
+      );
     const setMeta = db.query("INSERT OR REPLACE INTO meta VALUES (?,?)");
     setMeta.run("scanned_at", now());
+    setMeta.run(
+      "projects",
+      JSON.stringify(
+        [...projects].map(([path, sources]) => ({
+          path,
+          sources: [...sources],
+        })),
+      ),
+    );
     setMeta.run("repo", repo);
     setMeta.run("home", home);
-    setMeta.run("warnings", JSON.stringify(warnings));
+    setMeta.run("warnings", JSON.stringify(allWarnings));
     seedCatalog(db);
   })();
   return {
     skills: skills.size,
     exposures: exposures.length,
-    warnings,
+    warnings: allWarnings,
+    blocking: warnings,
+    project_warnings: Object.fromEntries(projectWarnings),
     elapsed_seconds: +((performance.now() - started) / 1000).toFixed(2),
   };
 }
@@ -554,10 +912,20 @@ export function catalogState(db: Database) {
   return {
     skills: db
       .query(
-        "SELECT id,name,description,author,author_basis,source,source_url,version,revision,package_version,updated_at,updated_basis,content_hash,path,origin,external,available FROM skills ORDER BY name,origin,path",
+        "SELECT id,name,description,author,author_basis,source,source_url,version,revision,package_version,updated_at,updated_basis,content_hash,path,origin,external,available,customization,customization_basis FROM skills ORDER BY name,origin,path",
       )
       .all(),
     exposures: db.query("SELECT * FROM exposures").all(),
+    // A check result applies only while the skill still has the checked identity.
+    upstream: db
+      .query(
+        "SELECT u.* FROM upstream_status u JOIN skills s ON s.id=u.skill_id AND s.upstream_key=u.upstream_key",
+      )
+      .all(),
+    projects: JSON.parse(meta.projects ?? "[]"),
+    project_roots: JSON.parse(meta.project_roots ?? "[]"),
+    updates_checked_at: meta.updates_checked_at ?? null,
+    update_warnings: JSON.parse(meta.updates_warnings ?? "[]"),
     groups: db
       .query(
         "SELECT * FROM groups ORDER BY CASE WHEN id='starter' THEN 0 ELSE 1 END,name",
@@ -841,7 +1209,10 @@ export function prepareActivation(
   const scan = scanCatalog(db, repo, home);
   const plan = activationPlan(db, profileId);
   // A failed import can hide an exposed skill that would otherwise be disabled.
-  plan.blockers.push(...scan.warnings);
+  plan.blockers.push(
+    ...scan.blocking,
+    ...(scan.project_warnings[plan.profile.project_path] ?? []),
+  );
   const sources = db
     .query(
       "SELECT s.path,s.content_hash FROM skills s JOIN profile_skills p ON p.skill_id=s.id WHERE p.profile_id=? ORDER BY s.path",
@@ -873,6 +1244,7 @@ export function createHandler(
   repo = DEFAULT_REPO,
   home = homedir(),
   allowedOrigin = "",
+  github: GitHubGet = githubTransport(),
 ) {
   if (allowedOrigin && new URL(allowedOrigin).origin !== allowedOrigin)
     throw new Error(
@@ -886,6 +1258,7 @@ export function createHandler(
     string,
     { review: PreparedActivation; expires: number }
   >();
+  let checking = false;
   return async (request: Request) => {
     const url = new URL(request.url);
     // Serve terminates TLS before forwarding over loopback HTTP. Honor its
@@ -984,6 +1357,21 @@ export function createHandler(
         }
         if (url.pathname === "/api/scan")
           return json(scanCatalog(db, repo, home));
+        if (url.pathname === "/api/locations") {
+          saveProjectRoots(db, input.roots, home);
+          return json(scanCatalog(db, repo, home));
+        }
+        if (url.pathname === "/api/updates") {
+          if (checking)
+            return json({ error: "An update check is already running." }, 409);
+          checking = true;
+          try {
+            scanCatalog(db, repo, home);
+            return json(await checkUpstream(db, github));
+          } finally {
+            checking = false;
+          }
+        }
         if (url.pathname === "/api/profile")
           return json(saveProfile(db, input));
         if (url.pathname === "/api/group") return json(saveGroup(db, input));
@@ -1053,7 +1441,13 @@ if (import.meta.main) {
     home = resolve(option("--home", homedir()));
   const dbPath = resolve(option("--db", join(HERE, "data/catalog.sqlite3")));
   const db = openCatalog(dbPath);
-  if (args[0] === "plan") {
+  if (args[0] === "updates") {
+    scanCatalog(db, repo, home);
+    console.log(
+      JSON.stringify(await checkUpstream(db, githubTransport()), null, 2),
+    );
+    db.close();
+  } else if (args[0] === "plan") {
     console.log(
       JSON.stringify(
         activationPlan(db, option("--profile", "starter-claude")),

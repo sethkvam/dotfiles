@@ -24,7 +24,7 @@ flowchart TD
         codexLimitWatchPackage["Codex and Claude limit watcher"]
 
 
-        %% source[_experiments_skill_catalog]: _experiments/skill-catalog/catalog.ts, _experiments/skill-catalog/activation.ts, _experiments/skill-catalog/consideration.ts, _experiments/skill-catalog/later-connector.ts, _experiments/skill-catalog/schema.sql, _experiments/skill-catalog/static/**, _experiments/skill-catalog/README.md
+        %% source[_experiments_skill_catalog]: _experiments/skill-catalog/catalog.ts, _experiments/skill-catalog/activation.ts, _experiments/skill-catalog/versions.ts, _experiments/skill-catalog/consideration.ts, _experiments/skill-catalog/later-connector.ts, _experiments/skill-catalog/schema.sql, _experiments/skill-catalog/static/**, _experiments/skill-catalog/README.md
         _experiments_skill_catalog["Experimental skill catalog and profile UI"]
 
         %% source[_experiments_skill_catalog_tests]: _experiments/skill-catalog/catalog.test.ts, _experiments/skill-catalog/later.test.ts, _experiments/skill-catalog/fixtures/**
@@ -107,7 +107,9 @@ flowchart TD
     subgraph runtimeInputs["Runtime inputs not managed by this repository"]
         direction TB
         %% source[skillCatalogRoots]: _experiments/skill-catalog/catalog.ts, STOWED/agents/skills-lock.json
-        skillCatalogRoots["Selected local skill roots and visibility settings"]
+        skillCatalogRoots["Global and project skill roots, plugin records, lockfiles, and visibility settings"]
+        %% source[_experiments_skill_catalog_github]: _experiments/skill-catalog/versions.ts, _experiments/skill-catalog/README.md
+        _experiments_skill_catalog_github["GitHub repository trees, commits, and releases"]
         %% source[_experiments_skill_catalog_later_collector]: _experiments/skill-catalog/later-connector.ts, _experiments/skill-catalog/consideration.ts, _experiments/skill-catalog/README.md
         _experiments_skill_catalog_later_collector["Owner-selected Later collector and category - live import unverified"]
         nativeUsageMetadata["Codex and OpenCode local metadata"]
@@ -211,6 +213,7 @@ flowchart TD
     nativeUsageMetadata -->|read only| aiCreditsRuntime
     skillCatalogRoots -->|read only| skillCatalogRuntime
     _experiments_skill_catalog_later_collector -->|read only, explicit candidate import| skillCatalogRuntime
+    _experiments_skill_catalog_github -->|read only, explicit update check| skillCatalogRuntime
     homeLinks -->|command and rates| aiCreditsRuntime
     aiCreditsRuntime -->|writes locally| usageLedger
     aiCreditsRuntime -->|renders estimate| creditStatus
@@ -264,7 +267,7 @@ active provisioning and validation as of 2026-10-03.
 | Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute, official RSS hourly, and ResetBeacon's public forecast every 15 minutes for third-party advisories. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
-| Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated skill roots into private ignored SQLite state. The loopback UI edits profiles, previews changes, and explicitly applies local links and visibility settings with durable backups and Undo. A separate consideration page imports selected links from one Later category over a read-only collector adapter, preserving review notes and keeping candidates outside activation. Synthetic socket, temporary-home apply/undo, and browser checks cover the implementation; real-library import, host adoption, and fresh agent-session loading remain pending. |
+| Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated global and project skill roots and plugin install records into private ignored SQLite state, classifying local customization from lockfile hashes. An explicit update check reads GitHub metadata to compare installed and upstream skill folders. The loopback UI edits profiles, previews changes, and explicitly applies local links and visibility settings with durable backups and Undo. A separate consideration page imports selected links from one Later category over a read-only collector adapter, preserving review notes and keeping candidates outside activation. Synthetic socket, temporary-home apply/undo, and browser checks cover the implementation; real-library import, host adoption, and fresh agent-session loading remain pending. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | VPS field guide | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_scripts/render-hetzner-vps.ts`, `_docs/hetzner-vps.html` | Manual Bun Markdown rendering embeds both guides into one offline HTML file. `--check` verifies source freshness; browser checkmarks are personal local state. |
 | VPS browser feedback | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_docs/hetzner-vps-agent-coding-research.md` | Manual development guidance runs Codex, headless Chromium via Playwright CLI, and a loopback app as `coder`. The actual agent must inspect, interact, diagnose, fix, and verify the app. Installation, browser access, and live acceptance remain unverified; hardening scripts do not configure this workflow. |

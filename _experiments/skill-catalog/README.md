@@ -43,8 +43,8 @@ Serve's `--bg` persists the proxy route; it does not start or keep the Bun
 server running after a reboot.
 
 For Mac-only use, run `bun _experiments/skill-catalog/catalog.ts serve` and open
-**http://127.0.0.1:4317**. No package install, build, account, model API, or
-network fetch is needed. The implementation uses Bun's SQLite driver,
+**http://127.0.0.1:4317**. No package install, build, account, or model API is
+needed. **Check for updates** is the only network action. The implementation uses Bun's SQLite driver,
 YAML/TOML parsers, HTTP server, and browser JavaScript. It was verified with
 **Bun 1.4.2**.
 
@@ -77,6 +77,58 @@ is running, or stop the server before copying the directory.
    Changes after the preview require a new preview; previews expire after ten minutes.
 8. Restart Codex, or check `/skills` in a fresh Claude session. **Apply history and
    undo** restores a prior apply when its files still match what the cabinet wrote.
+
+## Versions, customization, and where skills are installed
+
+Each row shows its source, how it differs from upstream, which agents can see it,
+and whether a newer upstream version exists. The skill details repeat this with
+the evidence behind each label.
+
+| Label | Meaning and evidence |
+| --- | --- |
+| Custom | Tracked in this repository with no lockfile entry or `UPSTREAM.md` |
+| Modified | The folder differs from the `computedHash` the skills CLI recorded at install |
+| Upstream copy | The folder matches that install hash, or is byte-identical to another locked install |
+| Upstream · unverified | `UPSTREAM.md` names the source, but there is no install hash to compare |
+| Provider | Bundled, synced, admin, or plugin skill; the provider owns its updates |
+| Provenance unknown | No lockfile entry or upstream record, such as an untracked `~/.codex/skills` folder |
+
+The install hash uses the skills CLI's own algorithm (sorted relative paths and
+file bytes), so the comparison works offline. A project's own
+`skills-lock.json` is used for skills in that project.
+
+**Installed for** separates Claude Code from Codex. **Locations** separates the
+global scope (`~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, and
+installed plugins) from each project. Projects come from Codex trusted projects
+in `~/.codex/config.toml`, the project keys in `~/.claude.json`, project working
+sets, and search folders. Choose **+** beside Locations to add search folders
+such as `~/__projects`. The search looks up to four folders deep for
+`.claude/skills` and `.agents/skills`, skips hidden and dependency folders, and
+stops after 20,000 folders per search folder. Only directories that contain skill folders are listed.
+
+Claude Code plugins come from `~/.claude/plugins/installed_plugins.json`, with
+their enabled state from `enabledPlugins`. Their latest version is read offline
+from the marketplace clone Claude keeps under `~/.claude/plugins/marketplaces`,
+so it is as current as Claude's last marketplace refresh. Codex plugin skills
+count as installed when `~/.codex/config.toml` lists the plugin; other cached
+plugin files stay uninstalled.
+
+**Check for updates** compares each locked or `UPSTREAM.md` skill folder at its
+installed revision with the same folder at the upstream default branch, using
+GitHub tree SHAs as `npx skills check` does. Without a recorded revision, an
+unchanged local copy is compared directly by its Git tree hash. For changed
+folders it also fetches the latest commit touching the folder and any version
+declared in the upstream `SKILL.md` frontmatter (`metadata.version`). Each
+repository's latest GitHub release is shown separately because a release can
+include changes outside one skill. Custom and provider skills are not looked up.
+
+The check reads public GitHub metadata only and never changes skill files. It
+uses `GITHUB_TOKEN` or `GH_TOKEN` when set. Otherwise it starts anonymously and
+switches to `gh api` when GitHub's anonymous limit of 60 requests per hour runs
+out. A full check of this repository's sources takes roughly 60–100 requests,
+so an authenticated `gh` session or token is needed for a complete result.
+Results stay with the checked revision and install hash: after a local edit or
+reinstall, the earlier result is hidden until the next check.
 
 ## Bring skill discoveries from Later
 
@@ -122,8 +174,9 @@ intact. Concurrent review changes require reloading the saved review; unsaved
 notes remain in the dialog until you explicitly replace them.
 
 Schema version 3 adds `later_sources` and `skill_candidates` while retaining
-existing profiles, groups, and apply history. Back up the database with the
-server stopped before switching versions; older cabinet code rejects version 3.
+existing profiles, groups, and apply history. Version 4 adds customization
+columns and `upstream_status`. Back up the database with the server stopped
+before switching versions; older cabinet code rejects a newer schema.
 
 ## Activation and recovery
 
@@ -227,6 +280,7 @@ See [schema.sql](schema.sql) for the complete relational model.
 | `relationships`              | Directed typed relationships with evidence                            |
 | `profiles`, `profile_skills` | Agent + global/project target and selected definitions                |
 | `activation_runs`            | Durable apply/undo history and private file backups                   |
+| `upstream_status`            | Latest upstream state per skill from the last update check            |
 | `later_sources`              | Explicit library/account/category connections for candidate imports   |
 | `skill_candidates`           | Imported link provenance, review notes/status, and verified local links |
 | `meta`                       | Import time, roots, warnings, and initial-seed marker                 |
@@ -244,7 +298,8 @@ Metadata is evidence-based:
   recorded; repository ownership is not a verified individual authorship claim.
 - **Version** is the declared version only, or SQL `NULL`. Upstream revision,
   plugin package identifier, installer hash, and current `SKILL.md` SHA256 are
-  separate fields. The installer hash is provenance, not a freshness check.
+  separate fields. The installer hash shows local modification; freshness
+  comes from the explicit update check.
 - **Last update** is the last local Git commit touching the tracked skill
   directory, falling back to the file's modification time. Epoch archive times
   are stored as an empty timestamp with an explicit unknown basis. These are
@@ -254,18 +309,22 @@ Metadata is evidence-based:
   seeded groups are suggestions, saved once and then editable.
 
 Imports read only designated skill roots: tracked shared/Codex/OpenCode skills,
-home shared/Codex/Claude skill folders, Codex plugin caches, `/etc/codex/skills`
-if available, and the skill folders of explicitly registered project profiles.
-Hidden staging/trash directories are skipped; the Codex `.system` folder is
-included. Only the selected agent settings files and the tracked skill lockfile
-are parsed. Credentials, session history, and arbitrary project contents are
-outside the import.
+home shared/Codex/Claude skill folders, Codex plugin caches, installed Claude
+Code plugins, `/etc/codex/skills` if available, and the skill folders of
+discovered projects. Hidden staging/trash directories are skipped; the Codex
+`.system` folder is included. Only the selected agent settings files, skill
+lockfiles, plugin install records and marketplace manifests, and the project
+keys of `~/.claude.json` are parsed. Credentials, session history, and other
+project contents are outside the import.
 
 ## CLI and validation
 
 ```sh
 # Refresh SQLite without starting the UI.
 bun _experiments/skill-catalog/catalog.ts scan
+
+# Rescan, then compare installed skills with upstream on GitHub.
+bun _experiments/skill-catalog/catalog.ts updates
 
 # Print a saved profile's plan without writing agent configuration.
 bun _experiments/skill-catalog/catalog.ts plan --profile starter-claude
