@@ -1,2 +1,5 @@
 ^/\.gitconfig\.(?:local|personal|work)(?:\..*)?$
 \.DS_Store
+# Editor backup and autosave files (Stow's built-in defaults).
+.+~
+\#.*\#

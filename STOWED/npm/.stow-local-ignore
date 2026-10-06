@@ -5,3 +5,6 @@ global-packages.txt
 bun-global-packages.txt
 bunx-packages.txt
 .node-version
+# Editor backup and autosave files (Stow's built-in defaults).
+.+~
+\#.*\#

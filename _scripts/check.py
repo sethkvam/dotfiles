@@ -35,7 +35,7 @@ def run(*args: str) -> None:
 
 def main() -> int:
     started = time.monotonic()
-    missing = [tool for tool in ("git", "bash", "jq", "shellcheck", "stow")
+    missing = [tool for tool in ("git", "bash", "jq", "shellcheck", "stow", "go")
                if shutil.which(tool) is None]
     if missing:
         print("Missing validation tools: " + ", ".join(missing), file=sys.stderr)
@@ -59,6 +59,10 @@ def main() -> int:
             run("bash", "-n", str(path))
         run("shellcheck", *SHELLCHECK_SOURCES)
         run("bash", "_scripts/test-bash-guard.sh")
+
+        print("Checking the tracker server...", flush=True)
+        run("go", "vet", "-C", "_scripts/tracker", "./...")
+        run("go", "test", "-C", "_scripts/tracker", "./...")
 
         suite = unittest.TestSuite()
         for path in sorted((ROOT / "_scripts").glob("test-*.py")):

@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tracker</title>
+<style>
+:root{color-scheme:light dark;
+ --background:#fff;--foreground:#1b1b1f;--card:#f6f6f8;--muted:#e6e6ea;--muted-foreground:#66666f;--border:#dcdce2;--input:#cfcfd6;
+ --primary:#1b1b1f;--primary-foreground:#fff;--info:#2563eb;--accent:#9333ea;--success:#15803d;--warning:#b45309;--danger:#b91c1c}
+@media (prefers-color-scheme:dark){:root{
+ --background:#141416;--foreground:#ececf1;--card:#1d1d21;--muted:#2c2c32;--muted-foreground:#9b9ba6;--border:#2f2f36;--input:#3a3a42;
+ --primary:#ececf1;--primary-foreground:#141416;--info:#60a5fa;--accent:#c084fc;--success:#4ade80;--warning:#fbbf24;--danger:#f87171}}
+body{margin:0 auto;max-width:960px;padding:20px;background:var(--background);color:var(--foreground);font:13px/1.45 -apple-system,system-ui,sans-serif}
+h1{font-size:18px;margin:0 0 10px}
+.stats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.stat{border:1px solid var(--border);border-radius:8px;padding:6px 10px;background:var(--card)}
+.stat b{font-size:16px;display:block}
+.stat span{color:var(--muted-foreground);font-size:11px}
+.top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+input,select{padding:5px 8px;border-radius:7px;border:1px solid var(--input);background:var(--background);color:var(--foreground);font:inherit;font-size:12px}
+#q{flex:1;min-width:180px;font-size:13px}
+button{padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--foreground);font:inherit;font-size:12px;cursor:pointer}
+button.on,button.go{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+button:disabled{opacity:.5;cursor:default}
+details{border-top:1px solid var(--border)}
+summary{cursor:pointer;padding:8px 2px;font-weight:600}
+summary .n{color:var(--muted-foreground);font-weight:400;font-size:12px;margin-left:6px}
+.row{display:grid;grid-template-columns:30px 1fr;gap:4px 10px;padding:8px 2px 9px;border-top:1px dashed var(--border)}
+.row.queued{background:color-mix(in srgb,var(--info) 8%,transparent)}
+.num{color:var(--muted-foreground);font-variant-numeric:tabular-nums}
+.t{font-weight:600;background:none;border:0;padding:0;border-radius:0;font-size:13px;text-align:left;color:inherit}
+.t:hover{text-decoration:underline}
+.meta{display:flex;flex-wrap:wrap;gap:5px;margin:3px 0}
+.pill{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--border);color:var(--muted-foreground)}
+.s-ready-for-agent{color:var(--info);border-color:var(--info)}
+.s-ready-for-human{color:var(--accent);border-color:var(--accent)}
+.s-needs-info,.blocked{color:var(--warning);border-color:var(--warning)}
+.s-wontfix,.closed{color:var(--muted-foreground);border-style:dashed}
+.bar{display:inline-block;width:46px;height:5px;border-radius:3px;background:var(--muted);vertical-align:middle;margin-right:4px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--success)}
+.d{color:var(--muted-foreground)}
+.act{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.note{flex:1;min-width:160px}
+pre.raw{white-space:pre-wrap;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;margin:8px 0 0;font:12px/1.45 ui-monospace,Menlo,monospace;max-height:420px;overflow:auto}
+.empty{padding:16px;color:var(--muted-foreground)}
+#queue{position:sticky;bottom:0;margin-top:16px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);box-shadow:0 -4px 16px rgb(0 0 0 / .12)}
+#queue .qh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#queue .qh b{flex:1}
+#queue textarea{width:100%;box-sizing:border-box;margin-top:8px;height:130px;padding:8px;border-radius:7px;border:1px solid var(--input);background:var(--background);color:var(--foreground);font:12px/1.4 ui-monospace,Menlo,monospace}
+#queue.empty-q textarea,#queue.empty-q .qbtn{display:none}
+#toast{position:fixed;top:14px;right:14px;max-width:360px;padding:8px 12px;border-radius:8px;background:var(--primary);color:var(--primary-foreground);font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none}
+#toast.show{opacity:1}
+#toast.err{background:var(--danger);color:#fff}
+</style>
+</head>
+<body>
+<h1>Tracker</h1>
+<div class="stats" id="stats"></div>
+<div class="top"><input id="q" placeholder="Filter by title, summary, feature, status…" autofocus><div id="f"></div><button id="reload" title="Reload from disk">↻</button></div>
+<div id="list"><div class="empty">Loading…</div></div>
+<div id="queue" class="empty-q"><div class="qh"><b id="qc"></b><button class="qbtn" id="copy">Copy prompt</button><button class="qbtn" id="clear">Clear</button></div>
+<textarea id="out" readonly></textarea></div>
+<div id="toast"></div>
+<script>
+// Direct actions edit the issue files through the server; agent actions are
+// queued into one prompt because they need an agent to do the work.
+const AGENT={
+ work:["Work on it","Work on this issue. Read it fully first and follow its acceptance criteria."],
+ clarify:["Clarify with me","Ask me the questions needed to fill in its Why and Next step, then update the file."],
+ verify:["Verify and close","Verify its acceptance criteria against the current repo and host; if met, close it with an evidence comment, otherwise report what is missing."]};
+const FILTERS=[["open","Open"],["ready","Ready"],["triage","Needs triage"],["closed","Closed"],["queued","Queued"],["all","All"]];
+const QKEY="tracker-agent-queue";
+let ISSUES=[],ROLES=[],cur="open",Q={};
+try{Q=JSON.parse(localStorage.getItem(QKEY)||"{}")}catch{}
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const isOpen=i=>i.state!=="closed";
+
+function toast(msg,err){const t=$("toast");t.textContent=msg;t.className="show"+(err?" err":"");clearTimeout(t._h);t._h=setTimeout(()=>t.className=err?"err":"",err?6000:2500)}
+
+async function load(){
+ try{
+  const r=await fetch("/api/issues");if(!r.ok)throw new Error(await r.text());
+  const d=await r.json();ISSUES=d.issues;ROLES=d.roles;
+  for(const p of Object.keys(Q))if(!ISSUES.some(i=>i.path===p))delete Q[p];
+  draw();renderQueue();
+ }catch(e){$("list").innerHTML=`<div class="empty">Could not load issues: ${esc(e.message)}</div>`}
+}
+
+function stats(){
+ const open=ISSUES.filter(isOpen),c=f=>open.filter(f).length;
+ $("stats").innerHTML=[[open.length,"open"],[c(i=>i.status==="ready-for-agent"),"ready for agent"],[c(i=>i.status==="ready-for-human"),"ready for human"],[c(i=>i.status==="needs-triage"),"needs triage"],[c(i=>i.status==="needs-info"),"needs info"],[ISSUES.length-open.length,"closed"]]
+  .map(([n,l])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+}
+
+function match(i){
+ if(cur==="open"&&!isOpen(i))return false;
+ if(cur==="ready"&&!(isOpen(i)&&i.status.startsWith("ready")))return false;
+ if(cur==="triage"&&!(isOpen(i)&&i.status==="needs-triage"))return false;
+ if(cur==="closed"&&isOpen(i))return false;
+ if(cur==="queued"&&!Q[i.path])return false;
+ const q=$("q").value.toLowerCase();
+ return !q||[i.path,i.title,i.summary,i.status,i.state,i.owner,i.feature].join(" ").toLowerCase().includes(q);
+}
+
+function prog(i){if(!i.total)return"";return`<span class="pill"><span class="bar"><i style="width:${i.done/i.total*100}%"></i></span>${i.done}/${i.total}</span>`}
+const realBlock=b=>b&&!/^none\b/i.test(b);
+
+function options(i){
+ const roles=ROLES.filter(r=>r!=="wontfix"&&r!==i.status).map(r=>`<option value="status:${r}">Set ${r}</option>`).join("");
+ const direct=isOpen(i)?`${roles}<option value="close">Close</option><option value="wontfix">Close as wontfix</option>`:`<option value="reopen">Reopen</option>`;
+ const agent=Object.entries(AGENT).filter(([k])=>isOpen(i)||k!=="verify").map(([k,[l]])=>`<option value="q:${k}"${Q[i.path]?.a===k?" selected":""}>${l}</option>`).join("");
+ return`<option value="">Choose an action…</option><optgroup label="Apply now">${direct}<option value="comment">Add comment</option></optgroup><optgroup label="Queue for agent">${agent}</optgroup>`;
+}
+
+function row(i){
+ const st=isOpen(i)?"":`<span class="pill closed">closed</span>`;
+ const extra=[i.priority,i.estimate].filter(Boolean).map(v=>`<span class="pill">${esc(v)}</span>`).join("");
+ const owner=i.owner&&i.owner!=="sethkvam/dotfiles"?`<span class="pill">${esc(i.owner)}</span>`:"";
+ const blk=realBlock(i.blockedBy)?`<span class="pill blocked" title="${esc(i.blockedBy)}">blocked</span>`:"";
+ const last=i.lastComment?`<span class="pill" title="${esc(i.lastComment)}">💬 ${esc(i.lastComment.slice(0,10))}</span>`:"";
+ return`<div class="row${Q[i.path]?" queued":""}" data-p="${esc(i.path)}"><div class="num">${esc(i.num)}</div><div>
+  <button class="t" data-raw>${esc(i.title||i.path)}</button>
+  <div class="meta"><span class="pill s-${esc(i.status)}">${esc(i.status||"no status")}</span>${st}${prog(i)}${extra}${blk}${owner}${last}</div>
+  <div class="d">${esc(i.summary)}</div>
+  <div class="act"><select data-act>${options(i)}</select><input class="note" data-note placeholder="Note (optional; required for a comment)" value="${esc(Q[i.path]?.n||"")}"><button class="go" data-apply>Apply</button></div>
+ </div></div>`;
+}
+
+function draw(){
+ stats();
+ [...$("f").children].forEach(b=>b.classList.toggle("on",b.dataset.k===cur));
+ const g={};ISSUES.filter(match).forEach(i=>(g[i.feature]??=[]).push(i));
+ const keys=Object.keys(g);
+ $("list").innerHTML=keys.length?keys.map(k=>`<details open><summary>${esc(k)}<span class="n">${g[k].length}</span></summary>${g[k].map(row).join("")}</details>`).join(""):`<div class="empty">No issues match.</div>`;
+}
+
+function renderQueue(){
+ const items=ISSUES.filter(i=>Q[i.path]);
+ $("queue").classList.toggle("empty-q",!items.length);
+ $("qc").textContent=items.length?`${items.length} agent action${items.length>1?"s":""} queued`:"No agent actions queued. Direct actions save immediately.";
+ const line=i=>`- .scratch/${i.path} (${i.title}): ${AGENT[Q[i.path].a][1]}${Q[i.path].n?` Note: ${Q[i.path].n}`:""}`;
+ const rest=items.filter(i=>Q[i.path].a!=="work"),work=items.filter(i=>Q[i.path].a==="work");
+ let t="Apply these tracker actions in the dotfiles repo, following docs/agents/issue-tracker.md. Add a dated comment under ## Comments for every change.\n";
+ if(rest.length)t+="\nTriage:\n"+rest.map(line).join("\n")+"\n";
+ if(work.length)t+="\nThen work on these, one at a time, checking in before each:\n"+work.map(line).join("\n")+"\n";
+ $("out").value=items.length?t:"";
+}
+const saveQ=()=>{try{localStorage.setItem(QKEY,JSON.stringify(Q))}catch{}renderQueue()};
+
+async function apply(rowEl){
+ const path=rowEl.dataset.p,i=ISSUES.find(x=>x.path===path);
+ const v=rowEl.querySelector("[data-act]").value,note=rowEl.querySelector("[data-note]").value.trim();
+ if(!v)return toast("Choose an action first.",true);
+ if(v.startsWith("q:")){Q[path]={a:v.slice(2),n:note};saveQ();rowEl.classList.add("queued");return toast("Queued for an agent.")}
+ const [kind,value=""]=v.split(":");
+ if(kind==="comment"&&!note)return toast("Write the comment in the note field.",true);
+ const btn=rowEl.querySelector("[data-apply]");btn.disabled=true;
+ try{
+  const r=await fetch("/api/action",{method:"POST",headers:{"Content-Type":"application/json","X-Tracker-Request":"1"},body:JSON.stringify({path,version:i.version,kind,value,note})});
+  if(!r.ok)throw new Error(await r.text());
+  const updated=await r.json();updated.modified=new Date().toISOString().slice(0,10);
+  ISSUES[ISSUES.indexOf(i)]=updated;
+  if(Q[path]&&kind!=="comment"){delete Q[path];saveQ()}
+  draw();toast(`Saved ${path}: ${updated.lastComment.replace(/^\S+: /,"")}`);
+ }catch(e){btn.disabled=false;toast(e.message,true)}
+}
+
+async function toggleRaw(rowEl){
+ const box=rowEl.lastElementChild,old=box.querySelector("pre.raw");
+ if(old)return old.remove();
+ const r=await fetch("/api/issue?path="+encodeURIComponent(rowEl.dataset.p));
+ const pre=document.createElement("pre");pre.className="raw";pre.textContent=r.ok?await r.text():"Could not load file.";
+ box.appendChild(pre);
+}
+
+$("f").innerHTML=FILTERS.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join(" ");
+$("f").onclick=e=>{if(e.target.dataset.k){cur=e.target.dataset.k;draw()}};
+$("q").oninput=draw;
+$("reload").onclick=()=>load().then(()=>toast("Reloaded from disk."));
+$("list").addEventListener("click",e=>{
+ const rowEl=e.target.closest(".row");if(!rowEl)return;
+ if(e.target.closest("[data-apply]"))apply(rowEl);
+ else if(e.target.closest("[data-raw]"))toggleRaw(rowEl);
+});
+$("list").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches("[data-note]"))apply(e.target.closest(".row"))});
+$("copy").onclick=async e=>{
+ try{await navigator.clipboard.writeText($("out").value)}catch{$("out").select();document.execCommand("copy")}
+ e.target.textContent="Copied";setTimeout(()=>e.target.textContent="Copy prompt",1200);
+};
+$("clear").onclick=()=>{if(confirm("Clear all queued agent actions?")){Q={};saveQ();draw()}};
+// Pick up edits agents made on disk, unless that would discard a typed note.
+addEventListener("focus",()=>{if(![...document.querySelectorAll("[data-note]")].some(n=>n.value&&!Q[n.closest(".row").dataset.p]))load()});
+load();
+</script>
+</body>
+</html>
