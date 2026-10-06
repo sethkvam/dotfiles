@@ -2,7 +2,7 @@
 
 Category: enhancement
 Status: needs-triage
-State: open
+State: closed
 Owner: sethkvam/dotfiles
 Blocked by: None recorded; confirm during triage.
 Legacy ID: TODO 03
@@ -15,7 +15,7 @@ Original status: In progress — catalog experiment; live links pending
 - **Group:** Do first — revised minimum setup
 - **Estimate:** 10–15 minutes
 
-- [ ] Create individual links for `i-have-adhd`, `diagnosing-bugs`, `pr-writing`, `progress-check`, and `useful-tests`. Preserve Claude’s managed `synced` directory.
+- [x] Create individual links for `i-have-adhd`, `diagnosing-bugs`, `pr-writing`, `progress-check`, and `useful-tests`. Preserve Claude’s managed `synced` directory.
 
 - [x] Experiment with a [local SQLite skill catalog and profile UI](../../../_experiments/skill-catalog/README.md). Both agent starter profiles contain the five skills. Saving selections and previewing changes write only the catalog; live exposure remains pending.
 
@@ -29,3 +29,5 @@ Original status: In progress — catalog experiment; live links pending
 ## Comments
 
 2026-10-05: Repository side done: `STOWED/agents/.claude/skills/` holds relative links to the five starter skills, and `link-agent-skills.py` now exposes `.claude/skills` (Stow ignores it). A temporary-home run linked all five, and Claude Code discovered them from the package folder. Remaining: restow on this Mac and confirm the skills appear in a fresh session.
+
+2026-10-06: Closed. Verified on this Mac: `~/.claude/skills` links all five starter skills to `STOWED/agents/.claude/skills/`, the managed `synced` directory is preserved, and all five load in a fresh Claude Code session.

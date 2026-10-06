@@ -2,7 +2,7 @@
 
 Category: enhancement
 Status: needs-triage
-State: open
+State: closed
 Owner: sethkvam/dotfiles
 Blocked by: None recorded; confirm during triage.
 Legacy ID: TODO 17
@@ -15,7 +15,7 @@ Original status: Optional
 - **Group:** Optional experiments — after the minimum setup
 - **Estimate:** 10–20 minutes
 
-- [ ] Follow the new repository ownership rule: its installed binary, authentication, and host-specific registration stay local.
+- [x] Follow the new repository ownership rule: its installed binary, authentication, and host-specific registration stay local.
 
 Consider after the minimum setup (items 1–5) is complete.
 
@@ -27,3 +27,5 @@ Consider after the minimum setup (items 1–5) is complete.
 ## Comments
 
 2026-10-05: Claude registration command recorded in `_docs/setup.md`; the binary and registration stay host-local.
+
+2026-10-06: Closed. The registration command is in `_docs/setup.md`; the binary and registration stay host-local, and the `1password` MCP tools are available in a fresh Claude Code session on this Mac.

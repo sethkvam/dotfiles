@@ -2,7 +2,7 @@
 
 Category: enhancement
 Status: needs-triage
-State: open
+State: closed
 Owner: sethkvam/dotfiles
 Blocked by: None recorded; confirm during triage.
 Legacy ID: GH#31
@@ -33,3 +33,5 @@ Add the smallest appropriate Stow ignore rule and verify it against a representa
 - Original metadata and body preserved in the migration source snapshot.
 
 ## Comments
+
+2026-10-06: Closed. A package's `.stow-local-ignore` replaces the global list, and the global list replaces Stow's built-in defaults, so `\.DS_Store` alone left `~` backups unignored. Added `.+~` and `\#.*\#` to `STOWED/stow/.stow-global-ignore` and every package's `.stow-local-ignore`. A Stow 2.4.1 dry run skipped `todo.txt~`, `#notes#`, and `.zshrc~` and still linked ordinary files. Takes effect on the host after this change reaches `~/.dotfiles` and the `stow` package is restowed.

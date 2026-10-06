@@ -10,6 +10,12 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 
+## Browsing and triage
+
+`make tracker` serves a local view at http://127.0.0.1:8765/, opens it in a new
+browser window, lists every issue, and applies triage edits to these files. See
+[`_scripts/tracker/README.md`](../../_scripts/tracker/README.md).
+
 ## When a skill says "publish to the issue tracker"
 
 Create a new file under `.scratch/<feature-slug>/` (creating the directory if needed).

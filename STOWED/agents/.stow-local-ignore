@@ -11,3 +11,6 @@
 ^/\.claude/skills(/|$)
 ^/\.codex/skills(/|$)
 ^/\.config/opencode/skills(/|$)
+# Editor backup and autosave files (Stow's built-in defaults).
+.+~
+\#.*\#

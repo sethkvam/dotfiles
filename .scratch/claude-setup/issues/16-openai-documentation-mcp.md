@@ -2,7 +2,7 @@
 
 Category: enhancement
 Status: needs-triage
-State: open
+State: closed
 Owner: sethkvam/dotfiles
 Blocked by: None recorded; confirm during triage.
 Legacy ID: TODO 16
@@ -15,7 +15,7 @@ Original status: Optional
 - **Group:** Optional experiments — after the minimum setup
 - **Estimate:** 5–10 minutes
 
-- [ ] Record portable setup instructions using the public endpoint. Preserve installed MCP registrations according to Claude’s own configuration layout.
+- [x] Record portable setup instructions using the public endpoint. Preserve installed MCP registrations according to Claude’s own configuration layout.
 
 Consider after the minimum setup (items 1–5) is complete.
 
@@ -27,3 +27,5 @@ Consider after the minimum setup (items 1–5) is complete.
 ## Comments
 
 2026-10-05: Portable `claude mcp add` commands recorded in `_docs/setup.md`; run them per host.
+
+2026-10-06: Closed. The portable commands are in `_docs/setup.md`, and the `openaiDeveloperDocs` MCP tools are available in a fresh Claude Code session on this Mac.
