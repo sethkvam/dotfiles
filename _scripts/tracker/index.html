@@ -6,76 +6,137 @@
 <title>Tracker</title>
 <style>
 :root{color-scheme:light dark;
- --background:#fff;--foreground:#1b1b1f;--card:#f6f6f8;--muted:#e6e6ea;--muted-foreground:#66666f;--border:#dcdce2;--input:#cfcfd6;
- --primary:#1b1b1f;--primary-foreground:#fff;--info:#2563eb;--accent:#9333ea;--success:#15803d;--warning:#b45309;--danger:#b91c1c}
+ --background:#fff;--foreground:#18181b;--card:#f7f7f8;--hover:#f1f1f3;--muted:#e7e7ea;--muted-foreground:#63636d;--border:#e2e2e6;--input:#d0d0d6;
+ --primary:#18181b;--primary-foreground:#fff;--info:#1d4ed8;--accent:#7e22ce;--success:#15803d;--warning:#a16207;--orange:#c2410c;--danger:#b91c1c;--ring:#2563eb}
 @media (prefers-color-scheme:dark){:root{
- --background:#141416;--foreground:#ececf1;--card:#1d1d21;--muted:#2c2c32;--muted-foreground:#9b9ba6;--border:#2f2f36;--input:#3a3a42;
- --primary:#ececf1;--primary-foreground:#141416;--info:#60a5fa;--accent:#c084fc;--success:#4ade80;--warning:#fbbf24;--danger:#f87171}}
-body{margin:0 auto;max-width:960px;padding:20px;background:var(--background);color:var(--foreground);font:13px/1.45 -apple-system,system-ui,sans-serif}
-h1{font-size:18px;margin:0 0 10px}
-.stats{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
-.stat{border:1px solid var(--border);border-radius:8px;padding:6px 10px;background:var(--card)}
-.stat b{font-size:16px;display:block}
-.stat span{color:var(--muted-foreground);font-size:11px}
-.top{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
-input,select{padding:5px 8px;border-radius:7px;border:1px solid var(--input);background:var(--background);color:var(--foreground);font:inherit;font-size:12px}
-#q{flex:1;min-width:180px;font-size:13px}
-button{padding:5px 10px;border-radius:999px;border:1px solid var(--border);background:var(--card);color:var(--foreground);font:inherit;font-size:12px;cursor:pointer}
-button.on,button.go{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
-button:disabled{opacity:.5;cursor:default}
-details{border-top:1px solid var(--border)}
-summary{cursor:pointer;padding:8px 2px;font-weight:600}
-summary .n{color:var(--muted-foreground);font-weight:400;font-size:12px;margin-left:6px}
-.row{display:grid;grid-template-columns:30px 1fr;gap:4px 10px;padding:8px 2px 9px;border-top:1px dashed var(--border)}
-.row.queued{background:color-mix(in srgb,var(--info) 8%,transparent)}
-.num{color:var(--muted-foreground);font-variant-numeric:tabular-nums}
-.t{font-weight:600;background:none;border:0;padding:0;border-radius:0;font-size:13px;text-align:left;color:inherit}
-.t:hover{text-decoration:underline}
-.meta{display:flex;flex-wrap:wrap;gap:5px;margin:3px 0}
-.pill{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--border);color:var(--muted-foreground)}
-.s-ready-for-agent{color:var(--info);border-color:var(--info)}
-.s-ready-for-human{color:var(--accent);border-color:var(--accent)}
-.s-needs-info,.blocked{color:var(--warning);border-color:var(--warning)}
-.s-wontfix,.closed{color:var(--muted-foreground);border-style:dashed}
-.bar{display:inline-block;width:46px;height:5px;border-radius:3px;background:var(--muted);vertical-align:middle;margin-right:4px;overflow:hidden}
+ --background:#121214;--foreground:#ececf1;--card:#1b1b1f;--hover:#202025;--muted:#2c2c32;--muted-foreground:#a0a0ab;--border:#2a2a30;--input:#3a3a42;
+ --primary:#ececf1;--primary-foreground:#121214;--info:#7aa7ff;--accent:#c9a0ff;--success:#4ade80;--warning:#facc15;--orange:#fb923c;--danger:#f87171;--ring:#7aa7ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--background);color:var(--foreground);font:14px/1.5 -apple-system,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:880px;margin:0 auto;padding:24px 20px 120px}
+:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.5}
+
+header{display:flex;align-items:baseline;gap:12px;margin-bottom:16px}
+h1{font-size:20px;margin:0;letter-spacing:-.01em}
+header .sub{color:var(--muted-foreground);font-size:13px;flex:1}
+.icon-btn{border:1px solid var(--border);background:var(--background);border-radius:8px;padding:4px 10px;font-size:13px;color:var(--muted-foreground)}
+.icon-btn:hover{background:var(--hover);color:var(--foreground)}
+
+.controls{position:sticky;top:0;z-index:2;background:var(--background);padding:8px 0 10px;margin:0 0 4px;border-bottom:1px solid var(--border)}
+.tabs{display:flex;flex-wrap:wrap;gap:2px;margin-bottom:10px}
+.tab{border:0;background:none;border-radius:8px;padding:5px 10px;font-size:13px;color:var(--muted-foreground)}
+.tab:hover{background:var(--hover);color:var(--foreground)}
+.tab[aria-pressed=true]{background:var(--muted);color:var(--foreground);font-weight:600}
+.tab .c{margin-left:6px;font-variant-numeric:tabular-nums;opacity:.75;font-weight:400}
+.search{position:relative}
+#q{width:100%;padding:8px 12px 8px 32px;border-radius:9px;border:1px solid var(--input);background:var(--background)}
+.search svg{position:absolute;left:11px;top:50%;width:14px;height:14px;transform:translateY(-50%);color:var(--muted-foreground);pointer-events:none}
+.search kbd{position:absolute;right:10px;top:50%;transform:translateY(-50%)}
+kbd{font:11px ui-monospace,Menlo,monospace;border:1px solid var(--border);border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--muted-foreground);background:var(--card)}
+
+section{margin-top:18px}
+section>h2{display:flex;align-items:center;gap:8px;margin:0;padding:4px 0;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground)}
+section>h2 button{border:0;background:none;padding:0;display:flex;align-items:center;gap:6px;text-transform:inherit;letter-spacing:inherit;font-weight:inherit;color:inherit}
+section>h2 button::before{content:"▾";font-size:10px;transition:transform .15s}
+section.folded>h2 button::before{transform:rotate(-90deg)}
+section.folded .items{display:none}
+section>h2 .c{font-weight:400}
+.items{border:1px solid var(--border);border-radius:10px;overflow:hidden;margin-top:4px}
+
+.issue+.issue{border-top:1px solid var(--border)}
+.issue.queued{box-shadow:inset 3px 0 0 var(--info)}
+.head{display:grid;grid-template-columns:2.2em 1fr auto;gap:2px 10px;width:100%;text-align:left;border:0;background:none;padding:10px 14px}
+.head:hover{background:var(--hover)}
+.issue.open-detail>.head{background:var(--card)}
+.num{color:var(--muted-foreground);font-variant-numeric:tabular-nums;font-size:13px;padding-top:1px}
+.title{font-weight:600;line-height:1.35}
+.closed-issue .title{color:var(--muted-foreground);text-decoration:line-through;text-decoration-color:color-mix(in srgb,currentColor 40%,transparent)}
+.when{color:var(--muted-foreground);font-size:12px;white-space:nowrap;padding-top:2px}
+.sum{grid-column:2/4;color:var(--muted-foreground);font-size:13px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.meta{grid-column:2/4;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}
+
+.badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:18px;padding:0 8px;border-radius:999px;color:var(--muted-foreground);background:var(--muted);white-space:nowrap}
+.badge.status{--c:var(--muted-foreground);color:var(--c);background:color-mix(in srgb,var(--c) 13%,transparent);font-weight:500}
+.badge.status::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.st-needs-triage{--c:var(--warning)!important}
+.st-needs-info{--c:var(--orange)!important}
+.st-ready-for-agent{--c:var(--info)!important}
+.st-ready-for-human{--c:var(--accent)!important}
+.badge.blocked{color:var(--danger);background:color-mix(in srgb,var(--danger) 12%,transparent)}
+.badge.q{color:var(--info);background:color-mix(in srgb,var(--info) 12%,transparent)}
+.bar{display:inline-block;width:40px;height:4px;border-radius:2px;background:color-mix(in srgb,var(--muted-foreground) 25%,transparent);overflow:hidden}
 .bar i{display:block;height:100%;background:var(--success)}
-.d{color:var(--muted-foreground)}
-.act{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
-.note{flex:1;min-width:160px}
-pre.raw{white-space:pre-wrap;background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;margin:8px 0 0;font:12px/1.45 ui-monospace,Menlo,monospace;max-height:420px;overflow:auto}
-.empty{padding:16px;color:var(--muted-foreground)}
-#queue{position:sticky;bottom:0;margin-top:16px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--card);box-shadow:0 -4px 16px rgb(0 0 0 / .12)}
+
+.detail{padding:4px 14px 16px calc(2.2em + 24px);background:var(--card);display:grid;gap:14px}
+.group{display:grid;gap:6px}
+.label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--muted-foreground)}
+.btns{display:flex;flex-wrap:wrap;gap:6px}
+.btn{border:1px solid var(--input);background:var(--background);border-radius:8px;padding:4px 11px;font-size:13px}
+.btn:hover:not(:disabled){border-color:var(--muted-foreground)}
+.btn[aria-pressed=true]{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary);opacity:1}
+.btn.warn:hover:not(:disabled){border-color:var(--danger);color:var(--danger)}
+.btn.agent[aria-pressed=true]{background:var(--info);border-color:var(--info);color:var(--background)}
+textarea.note{width:100%;min-height:58px;resize:vertical;padding:8px 10px;border-radius:8px;border:1px solid var(--input);background:var(--background);font-size:13px}
+.hint{font-size:12px;color:var(--muted-foreground)}
+.file{border-top:1px solid var(--border);padding-top:12px}
+.file summary{cursor:pointer;font-size:13px;color:var(--muted-foreground)}
+pre.raw{white-space:pre-wrap;word-break:break-word;background:var(--background);border:1px solid var(--border);border-radius:8px;padding:12px 14px;margin:8px 0 0;font:12.5px/1.55 ui-monospace,Menlo,monospace;max-height:480px;overflow:auto}
+
+.empty{padding:40px 16px;text-align:center;color:var(--muted-foreground)}
+
+#queue{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);width:min(840px,calc(100% - 32px));padding:10px 12px;border:1px solid var(--border);border-radius:12px;background:var(--card);box-shadow:0 8px 30px rgb(0 0 0 / .18);z-index:3}
+#queue[hidden]{display:none}
 #queue .qh{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
-#queue .qh b{flex:1}
-#queue textarea{width:100%;box-sizing:border-box;margin-top:8px;height:130px;padding:8px;border-radius:7px;border:1px solid var(--input);background:var(--background);color:var(--foreground);font:12px/1.4 ui-monospace,Menlo,monospace}
-#queue.empty-q textarea,#queue.empty-q .qbtn{display:none}
-#toast{position:fixed;top:14px;right:14px;max-width:360px;padding:8px 12px;border-radius:8px;background:var(--primary);color:var(--primary-foreground);font-size:12px;opacity:0;transition:opacity .2s;pointer-events:none}
-#toast.show{opacity:1}
+#queue .qh b{flex:1;font-size:13px}
+#queue .btn.go{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+#queue textarea{width:100%;margin-top:8px;height:150px;padding:8px 10px;border-radius:8px;border:1px solid var(--input);background:var(--background);font:12px/1.45 ui-monospace,Menlo,monospace}
+
+#toast{position:fixed;top:14px;right:14px;max-width:380px;padding:9px 13px;border-radius:9px;background:var(--primary);color:var(--primary-foreground);font-size:13px;opacity:0;transform:translateY(-4px);transition:opacity .2s,transform .2s;pointer-events:none;z-index:4}
+#toast.show{opacity:1;transform:none}
 #toast.err{background:var(--danger);color:#fff}
+@media (max-width:600px){.detail{padding-left:14px}.when{display:none}.sum{grid-column:2/3}}
 </style>
 </head>
 <body>
-<h1>Tracker</h1>
-<div class="stats" id="stats"></div>
-<div class="top"><input id="q" placeholder="Filter by title, summary, feature, status…" autofocus><div id="f"></div><button id="reload" title="Reload from disk">↻</button></div>
+<main>
+<header><h1>Tracker</h1><span class="sub">Local issues in <code>.scratch/</code></span><button class="icon-btn" id="reload" title="Reload from disk">↻ Reload</button></header>
+<div class="controls">
+ <div class="tabs" id="f" role="toolbar" aria-label="Filter issues"></div>
+ <div class="search"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="5"/><path d="m11 11 3.5 3.5"/></svg><input id="q" type="search" placeholder="Search title, summary, feature, status…" aria-label="Search issues"><kbd>/</kbd></div>
+</div>
 <div id="list"><div class="empty">Loading…</div></div>
-<div id="queue" class="empty-q"><div class="qh"><b id="qc"></b><button class="qbtn" id="copy">Copy prompt</button><button class="qbtn" id="clear">Clear</button></div>
-<textarea id="out" readonly></textarea></div>
-<div id="toast"></div>
+</main>
+<div id="queue" hidden>
+ <div class="qh"><b id="qc"></b><button class="btn" id="show">Show prompt</button><button class="btn" id="clear">Clear</button><button class="btn go" id="copy">Copy prompt</button></div>
+ <textarea id="out" readonly hidden aria-label="Agent prompt"></textarea>
+</div>
+<div id="toast" role="status" aria-live="polite"></div>
 <script>
-// Direct actions edit the issue files through the server; agent actions are
-// queued into one prompt because they need an agent to do the work.
+// Status and close buttons edit the issue files through the server; agent
+// actions are queued into one prompt because they need an agent to do the work.
 const AGENT={
  work:["Work on it","Work on this issue. Read it fully first and follow its acceptance criteria."],
  clarify:["Clarify with me","Ask me the questions needed to fill in its Why and Next step, then update the file."],
  verify:["Verify and close","Verify its acceptance criteria against the current repo and host; if met, close it with an evidence comment, otherwise report what is missing."]};
-const FILTERS=[["open","Open"],["ready","Ready"],["triage","Needs triage"],["closed","Closed"],["queued","Queued"],["all","All"]];
+const isOpen=i=>i.state!=="closed";
+const FILTERS=[
+ ["open","Open",isOpen],
+ ["ready","Ready",i=>isOpen(i)&&i.status.startsWith("ready")],
+ ["triage","Needs triage",i=>isOpen(i)&&i.status==="needs-triage"],
+ ["info","Needs info",i=>isOpen(i)&&i.status==="needs-info"],
+ ["queued","Queued",i=>!!Q[i.path]],
+ ["closed","Closed",i=>!isOpen(i)],
+ ["all","All",()=>true]];
 const QKEY="tracker-agent-queue";
 let ISSUES=[],ROLES=[],cur="open",Q={};
+const expanded=new Set(),folded=new Set(),RAW={},NOTES={};
 try{Q=JSON.parse(localStorage.getItem(QKEY)||"{}")}catch{}
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-const isOpen=i=>i.state!=="closed";
+const realBlock=b=>b&&!/^none\b/i.test(b);
 
 function toast(msg,err){const t=$("toast");t.textContent=msg;t.className="show"+(err?" err":"");clearTimeout(t._h);t._h=setTimeout(()=>t.className=err?"err":"",err?6000:2500)}
 
@@ -88,58 +149,74 @@ async function load(){
  }catch(e){$("list").innerHTML=`<div class="empty">Could not load issues: ${esc(e.message)}</div>`}
 }
 
-function stats(){
- const open=ISSUES.filter(isOpen),c=f=>open.filter(f).length;
- $("stats").innerHTML=[[open.length,"open"],[c(i=>i.status==="ready-for-agent"),"ready for agent"],[c(i=>i.status==="ready-for-human"),"ready for human"],[c(i=>i.status==="needs-triage"),"needs triage"],[c(i=>i.status==="needs-info"),"needs info"],[ISSUES.length-open.length,"closed"]]
-  .map(([n,l])=>`<div class="stat"><b>${n}</b><span>${l}</span></div>`).join("");
+function tabs(){
+ $("f").innerHTML=FILTERS.map(([k,l,f])=>`<button class="tab" data-k="${k}" aria-pressed="${k===cur}">${l}<span class="c">${ISSUES.filter(f).length}</span></button>`).join("");
 }
 
 function match(i){
- if(cur==="open"&&!isOpen(i))return false;
- if(cur==="ready"&&!(isOpen(i)&&i.status.startsWith("ready")))return false;
- if(cur==="triage"&&!(isOpen(i)&&i.status==="needs-triage"))return false;
- if(cur==="closed"&&isOpen(i))return false;
- if(cur==="queued"&&!Q[i.path])return false;
- const q=$("q").value.toLowerCase();
+ if(!FILTERS.find(f=>f[0]===cur)[2](i))return false;
+ const q=$("q").value.toLowerCase().trim();
  return !q||[i.path,i.title,i.summary,i.status,i.state,i.owner,i.feature].join(" ").toLowerCase().includes(q);
 }
 
-function prog(i){if(!i.total)return"";return`<span class="pill"><span class="bar"><i style="width:${i.done/i.total*100}%"></i></span>${i.done}/${i.total}</span>`}
-const realBlock=b=>b&&!/^none\b/i.test(b);
-
-function options(i){
- const roles=ROLES.filter(r=>r!=="wontfix"&&r!==i.status).map(r=>`<option value="status:${r}">Set ${r}</option>`).join("");
- const direct=isOpen(i)?`${roles}<option value="close">Close</option><option value="wontfix">Close as wontfix</option>`:`<option value="reopen">Reopen</option>`;
- const agent=Object.entries(AGENT).filter(([k])=>isOpen(i)||k!=="verify").map(([k,[l]])=>`<option value="q:${k}"${Q[i.path]?.a===k?" selected":""}>${l}</option>`).join("");
- return`<option value="">Choose an action…</option><optgroup label="Apply now">${direct}<option value="comment">Add comment</option></optgroup><optgroup label="Queue for agent">${agent}</optgroup>`;
+function badges(i){
+ const b=[`<span class="badge status st-${esc(i.status)}">${esc(i.status||"no status")}</span>`];
+ if(!isOpen(i))b.push(`<span class="badge">closed</span>`);
+ if(Q[i.path])b.push(`<span class="badge q">queued: ${esc(AGENT[Q[i.path].a][0].toLowerCase())}</span>`);
+ if(realBlock(i.blockedBy))b.push(`<span class="badge blocked" title="${esc(i.blockedBy)}">blocked</span>`);
+ if(i.total)b.push(`<span class="badge" title="Acceptance criteria done"><span class="bar"><i style="width:${i.done/i.total*100}%"></i></span>${i.done}/${i.total}</span>`);
+ [i.priority,i.estimate].filter(Boolean).forEach(v=>b.push(`<span class="badge">${esc(v)}</span>`));
+ if(i.owner&&i.owner!=="sethkvam/dotfiles")b.push(`<span class="badge">${esc(i.owner)}</span>`);
+ return b.join("");
 }
 
-function row(i){
- const st=isOpen(i)?"":`<span class="pill closed">closed</span>`;
- const extra=[i.priority,i.estimate].filter(Boolean).map(v=>`<span class="pill">${esc(v)}</span>`).join("");
- const owner=i.owner&&i.owner!=="sethkvam/dotfiles"?`<span class="pill">${esc(i.owner)}</span>`:"";
- const blk=realBlock(i.blockedBy)?`<span class="pill blocked" title="${esc(i.blockedBy)}">blocked</span>`:"";
- const last=i.lastComment?`<span class="pill" title="${esc(i.lastComment)}">💬 ${esc(i.lastComment.slice(0,10))}</span>`:"";
- return`<div class="row${Q[i.path]?" queued":""}" data-p="${esc(i.path)}"><div class="num">${esc(i.num)}</div><div>
-  <button class="t" data-raw>${esc(i.title||i.path)}</button>
-  <div class="meta"><span class="pill s-${esc(i.status)}">${esc(i.status||"no status")}</span>${st}${prog(i)}${extra}${blk}${owner}${last}</div>
-  <div class="d">${esc(i.summary)}</div>
-  <div class="act"><select data-act>${options(i)}</select><input class="note" data-note placeholder="Note (optional; required for a comment)" value="${esc(Q[i.path]?.n||"")}"><button class="go" data-apply>Apply</button></div>
- </div></div>`;
+function detail(i){
+ const open=isOpen(i),q=Q[i.path];
+ const roles=ROLES.filter(r=>r!=="wontfix").map(r=>`<button class="btn" data-do="status:${r}" aria-pressed="${r===i.status}"${r===i.status?" disabled":""}>${r}</button>`).join("");
+ const life=open?`<button class="btn" data-do="close">Close</button><button class="btn warn" data-do="wontfix">Close as wontfix</button>`:`<button class="btn" data-do="reopen">Reopen</button>`;
+ const agent=Object.entries(AGENT).filter(([k])=>open||k!=="verify").map(([k,[l]])=>`<button class="btn agent" data-q="${k}" aria-pressed="${q?.a===k}">${l}</button>`).join("");
+ const raw=RAW[i.path+i.version];
+ return`<div class="detail">
+  <div class="group"><span class="label">Note</span><textarea class="note" data-note placeholder="Optional for status changes; required for a comment. ⌘↩ adds it as a comment.">${esc(NOTES[i.path]??q?.n??"")}</textarea></div>
+  ${open?`<div class="group"><span class="label">Status</span><div class="btns">${roles}</div></div>`:""}
+  <div class="group"><span class="label">Apply now</span><div class="btns">${life}<button class="btn" data-do="comment">Add comment</button></div></div>
+  <div class="group"><span class="label">Queue for agent</span><div class="btns">${agent}</div><span class="hint">Builds a prompt to paste into Claude Code or Codex.${q?" Click the selected action again to unqueue.":""}</span></div>
+  <details class="file"${raw?" open":""} data-file><summary>.scratch/${esc(i.path)}</summary><pre class="raw">${raw?esc(raw):"Loading…"}</pre></details>
+ </div>`;
+}
+
+function item(i){
+ const ex=expanded.has(i.path),id="d-"+i.path.replace(/\W/g,"_");
+ return`<div class="issue${Q[i.path]?" queued":""}${ex?" open-detail":""}${isOpen(i)?"":" closed-issue"}" data-p="${esc(i.path)}">
+  <button class="head" aria-expanded="${ex}" aria-controls="${id}">
+   <span class="num">${esc(i.num)}</span><span class="title">${esc(i.title||i.path)}</span><span class="when" title="File last modified">${esc(i.modified)}</span>
+   ${i.summary?`<span class="sum">${esc(i.summary)}</span>`:""}
+   <span class="meta">${badges(i)}</span>
+  </button>
+  <div id="${id}">${ex?detail(i):""}</div>
+ </div>`;
 }
 
 function draw(){
- stats();
- [...$("f").children].forEach(b=>b.classList.toggle("on",b.dataset.k===cur));
+ tabs();
  const g={};ISSUES.filter(match).forEach(i=>(g[i.feature]??=[]).push(i));
  const keys=Object.keys(g);
- $("list").innerHTML=keys.length?keys.map(k=>`<details open><summary>${esc(k)}<span class="n">${g[k].length}</span></summary>${g[k].map(row).join("")}</details>`).join(""):`<div class="empty">No issues match.</div>`;
+ $("list").innerHTML=keys.length?keys.map(k=>`<section${folded.has(k)?' class="folded"':""} data-feature="${esc(k)}"><h2><button aria-expanded="${!folded.has(k)}">${esc(k)}</button><span class="c">${g[k].length}</span></h2><div class="items">${g[k].map(item).join("")}</div></section>`).join(""):`<div class="empty">No issues match.</div>`;
+ document.querySelectorAll(".open-detail [data-file]").forEach(loadRaw);
+}
+
+async function loadRaw(det){
+ const path=det.closest(".issue").dataset.p,i=ISSUES.find(x=>x.path===path),key=path+i.version;
+ if(RAW[key])return;
+ const r=await fetch("/api/issue?path="+encodeURIComponent(path));
+ RAW[key]=r.ok?await r.text():"Could not load file.";
+ det.open=true;det.querySelector("pre").textContent=RAW[key];
 }
 
 function renderQueue(){
  const items=ISSUES.filter(i=>Q[i.path]);
- $("queue").classList.toggle("empty-q",!items.length);
- $("qc").textContent=items.length?`${items.length} agent action${items.length>1?"s":""} queued`:"No agent actions queued. Direct actions save immediately.";
+ $("queue").hidden=!items.length;
+ $("qc").textContent=`${items.length} agent action${items.length>1?"s":""} queued`;
  const line=i=>`- .scratch/${i.path} (${i.title}): ${AGENT[Q[i.path].a][1]}${Q[i.path].n?` Note: ${Q[i.path].n}`:""}`;
  const rest=items.filter(i=>Q[i.path].a!=="work"),work=items.filter(i=>Q[i.path].a==="work");
  let t="Apply these tracker actions in the dotfiles repo, following docs/agents/issue-tracker.md. Add a dated comment under ## Comments for every change.\n";
@@ -149,49 +226,56 @@ function renderQueue(){
 }
 const saveQ=()=>{try{localStorage.setItem(QKEY,JSON.stringify(Q))}catch{}renderQueue()};
 
-async function apply(rowEl){
- const path=rowEl.dataset.p,i=ISSUES.find(x=>x.path===path);
- const v=rowEl.querySelector("[data-act]").value,note=rowEl.querySelector("[data-note]").value.trim();
- if(!v)return toast("Choose an action first.",true);
- if(v.startsWith("q:")){Q[path]={a:v.slice(2),n:note};saveQ();rowEl.classList.add("queued");return toast("Queued for an agent.")}
+function toggleQueue(el,a){
+ const path=el.dataset.p,note=el.querySelector("[data-note]").value.trim();
+ if(Q[path]?.a===a){delete Q[path];toast("Removed from the agent queue.")}
+ else{Q[path]={a,n:note};toast(`Queued: ${AGENT[a][0]}.`)}
+ saveQ();draw();
+}
+
+async function apply(el,v){
+ const path=el.dataset.p,i=ISSUES.find(x=>x.path===path);
+ const note=el.querySelector("[data-note]").value.trim();
  const [kind,value=""]=v.split(":");
- if(kind==="comment"&&!note)return toast("Write the comment in the note field.",true);
- const btn=rowEl.querySelector("[data-apply]");btn.disabled=true;
+ if(kind==="comment"&&!note){el.querySelector("[data-note]").focus();return toast("Write the comment in the note field first.",true)}
+ const btns=el.querySelectorAll(".detail button");btns.forEach(b=>b.disabled=true);
  try{
   const r=await fetch("/api/action",{method:"POST",headers:{"Content-Type":"application/json","X-Tracker-Request":"1"},body:JSON.stringify({path,version:i.version,kind,value,note})});
   if(!r.ok)throw new Error(await r.text());
-  const updated=await r.json();updated.modified=new Date().toISOString().slice(0,10);
+  const updated=await r.json();updated.modified=new Date().toISOString().slice(0,10);delete NOTES[path];
   ISSUES[ISSUES.indexOf(i)]=updated;
   if(Q[path]&&kind!=="comment"){delete Q[path];saveQ()}
-  draw();toast(`Saved ${path}: ${updated.lastComment.replace(/^\S+: /,"")}`);
- }catch(e){btn.disabled=false;toast(e.message,true)}
+  draw();toast(`Saved: ${updated.lastComment.replace(/^\S+: /,"")}`);
+ }catch(e){btns.forEach(b=>b.disabled=false);toast(e.message,true)}
 }
 
-async function toggleRaw(rowEl){
- const box=rowEl.lastElementChild,old=box.querySelector("pre.raw");
- if(old)return old.remove();
- const r=await fetch("/api/issue?path="+encodeURIComponent(rowEl.dataset.p));
- const pre=document.createElement("pre");pre.className="raw";pre.textContent=r.ok?await r.text():"Could not load file.";
- box.appendChild(pre);
-}
-
-$("f").innerHTML=FILTERS.map(([k,l])=>`<button data-k="${k}">${l}</button>`).join(" ");
-$("f").onclick=e=>{if(e.target.dataset.k){cur=e.target.dataset.k;draw()}};
+$("f").onclick=e=>{const b=e.target.closest("[data-k]");if(b){cur=b.dataset.k;draw()}};
 $("q").oninput=draw;
 $("reload").onclick=()=>load().then(()=>toast("Reloaded from disk."));
 $("list").addEventListener("click",e=>{
- const rowEl=e.target.closest(".row");if(!rowEl)return;
- if(e.target.closest("[data-apply]"))apply(rowEl);
- else if(e.target.closest("[data-raw]"))toggleRaw(rowEl);
+ const sec=e.target.closest("section>h2 button");
+ if(sec){const k=sec.closest("section").dataset.feature;folded.has(k)?folded.delete(k):folded.add(k);return draw()}
+ const el=e.target.closest(".issue");if(!el)return;
+ if(e.target.closest(".head")){expanded.has(el.dataset.p)?expanded.delete(el.dataset.p):expanded.add(el.dataset.p);return draw()}
+ const d=e.target.closest("[data-do]"),q=e.target.closest("[data-q]");
+ if(d)apply(el,d.dataset.do);else if(q)toggleQueue(el,q.dataset.q);
 });
-$("list").addEventListener("keydown",e=>{if(e.key==="Enter"&&e.target.matches("[data-note]"))apply(e.target.closest(".row"))});
+$("list").addEventListener("toggle",e=>{if(e.target.matches("[data-file]")&&e.target.open)loadRaw(e.target)},true);
+$("list").addEventListener("keydown",e=>{if(e.key==="Enter"&&(e.metaKey||e.ctrlKey)&&e.target.matches("[data-note]"))apply(e.target.closest(".issue"),"comment")});
+// Keep typed notes across redraws, and a queued item's note in sync.
+$("list").addEventListener("input",e=>{if(!e.target.matches("[data-note]"))return;const p=e.target.closest(".issue").dataset.p;NOTES[p]=e.target.value;if(Q[p]){Q[p].n=e.target.value.trim();saveQ()}});
+document.addEventListener("keydown",e=>{
+ if(e.key==="/"&&!e.target.matches("input,textarea")){e.preventDefault();$("q").focus()}
+ else if(e.key==="Escape"&&e.target===$("q")){$("q").value="";draw();$("q").blur()}
+});
+$("show").onclick=e=>{const o=$("out");o.hidden=!o.hidden;e.target.textContent=o.hidden?"Show prompt":"Hide prompt"};
 $("copy").onclick=async e=>{
- try{await navigator.clipboard.writeText($("out").value)}catch{$("out").select();document.execCommand("copy")}
+ try{await navigator.clipboard.writeText($("out").value)}catch{$("out").hidden=false;$("out").select();document.execCommand("copy")}
  e.target.textContent="Copied";setTimeout(()=>e.target.textContent="Copy prompt",1200);
 };
 $("clear").onclick=()=>{if(confirm("Clear all queued agent actions?")){Q={};saveQ();draw()}};
 // Pick up edits agents made on disk, unless that would discard a typed note.
-addEventListener("focus",()=>{if(![...document.querySelectorAll("[data-note]")].some(n=>n.value&&!Q[n.closest(".row").dataset.p]))load()});
+addEventListener("focus",()=>{if(!document.activeElement?.matches("textarea,input"))load()});
 load();
 </script>
 </body>
