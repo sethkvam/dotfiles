@@ -16,9 +16,27 @@ let state,
   dirty = false,
   plan,
   groupEditing,
-  toastTimer;
+  toastTimer,
+  installs = new Map(),
+  upstream = new Map();
+const AGENTS = { claude: "Claude Code", codex: "Codex" };
+const CUSTOMIZATION = {
+  custom: "Custom",
+  modified: "Modified",
+  upstream: "Upstream copy",
+  unverified: "Upstream · unverified",
+  provider: "Provider",
+  unknown: "Provenance unknown",
+};
 const profile = () => state.profiles.find((p) => p.id === profileId);
 const skill = (id) => state.skills.find((s) => s.id === id);
+const tilde = (path) =>
+  state.home && path.startsWith(state.home + "/")
+    ? "~" + path.slice(state.home.length)
+    : path;
+const place = (scope) =>
+  scope === "global" ? "Global" : scope.split("/").pop() || scope;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 async function api(path, data) {
   let response;
   try {
@@ -133,6 +151,10 @@ function guard(fn) {
 }
 async function load(keepSelection = false) {
   state = await api("/api/catalog");
+  installs = new Map();
+  for (const e of state.exposures)
+    installs.set(e.skill_id, [...(installs.get(e.skill_id) || []), e]);
+  upstream = new Map(state.upstream.map((u) => [u.skill_id, u]));
   profileId =
     profileId && state.profiles.some((p) => p.id === profileId)
       ? profileId
@@ -152,7 +174,10 @@ async function load(keepSelection = false) {
 function visibleSkills() {
   const query = $("#search").value.toLowerCase().trim(),
     author = $("#author").value,
-    origin = $("#origin").value;
+    origin = $("#origin").value,
+    agent = $("#agent").value,
+    location = $("#location").value,
+    status = $("#status-filter").value;
   const members = new Set(
     state.group_skills
       .filter((s) => s.group_id === groupId)
@@ -171,8 +196,86 @@ function visibleSkills() {
           .toLowerCase()
           .includes(query)) &&
       (!author || (s.author || "Unknown") === author) &&
-      (!origin || s.origin === origin),
+      (!origin || s.origin === origin) &&
+      (!agent ||
+        (agent === "none"
+          ? !installs.has(s.id)
+          : (installs.get(s.id) || []).some((e) => e.agent === agent))) &&
+      (!location ||
+        (installs.get(s.id) || []).some((e) => e.scope === location)) &&
+      (!status ||
+        (status === "update"
+          ? upstream.get(s.id)?.state === "update"
+          : s.customization === status)),
   );
+}
+function showInstalled(agent, location) {
+  filter = "all";
+  groupId = null;
+  $("#agent").value = agent;
+  $("#location").value = location;
+  renderList();
+  renderNav();
+}
+function agentBadges(id) {
+  const rows = installs.get(id) || [];
+  return Object.entries(AGENTS)
+    .map(([agent, label]) => {
+      const mine = rows.filter((e) => e.agent === agent);
+      if (!mine.length) return "";
+      const global = mine.some((e) => e.scope === "global");
+      const projects = new Set(
+        mine.filter((e) => e.scope !== "global").map((e) => e.scope),
+      ).size;
+      const off = mine.every((e) => e.state === "off");
+      const where = projects
+        ? ` · ${global ? "global + " : ""}${plural(projects, "project")}`
+        : "";
+      return `<span class="origin-badge agent-badge${off ? " off" : ""}">${esc(label + where + (off ? " · off" : ""))}</span>`;
+    })
+    .join("");
+}
+function latestNote(s) {
+  const u = upstream.get(s.id);
+  if (!u) return "";
+  if (u.state === "update") {
+    const latest = u.latest_version
+      ? "v" + u.latest_version
+      : u.latest_revision
+        ? u.latest_revision.slice(0, 7)
+        : "upstream";
+    return `<br><small class="update-note">Latest ${esc(latest)}${u.latest_date ? " · " + esc(u.latest_date.slice(0, 10)) : ""}</small>`;
+  }
+  return `<br><small>${u.state === "current" ? "Up to date" : u.state === "error" ? "Update check failed" : "Latest unknown"}</small>`;
+}
+function latestDetail(s) {
+  const u = upstream.get(s.id);
+  if (!u)
+    return s.customization === "custom"
+      ? "Custom skill; there is no upstream to check."
+      : s.external
+        ? "The provider manages updates."
+        : !["upstream", "modified", "unverified"].includes(s.customization)
+          ? "No upstream source is recorded."
+          : state.updates_checked_at
+            ? "Not checked since this skill last changed. Use Check for updates."
+            : "Not checked yet. Use Check for updates.";
+  const label = {
+    current: "Up to date",
+    update: "Update available",
+    unknown: "Unknown",
+    error: "Check failed",
+  }[u.state];
+  const revision =
+    u.latest_revision && /^[\w.-]+\/[\w.-]+$/.test(s.source || "")
+      ? `<a href="https://github.com/${esc(s.source)}/commit/${esc(u.latest_revision)}" target="_blank" rel="noreferrer">revision ${esc(u.latest_revision.slice(0, 12))}</a>`
+      : "";
+  const latest = [
+    u.latest_version && esc("v" + u.latest_version),
+    revision,
+    u.latest_date && esc(new Date(u.latest_date).toLocaleDateString()),
+  ].filter(Boolean);
+  return `<strong>${label}</strong>${latest.length ? " · " + latest.join(" · ") : ""}<br><span class="muted">${esc(u.basis)} Checked ${esc(new Date(u.checked_at).toLocaleString())}.</span>${u.state === "update" && s.customization === "modified" ? '<br><span class="muted">This copy has local edits; merge upstream changes by hand.</span>' : ""}`;
 }
 function render() {
   const available = state.skills.filter((s) => s.available);
@@ -192,8 +295,45 @@ function render() {
       renderList();
       renderNav();
     };
+  const installedCount = (match) =>
+    available.filter((s) => (installs.get(s.id) || []).some(match)).length;
+  $("#agents-nav").innerHTML = Object.entries(AGENTS)
+    .map(
+      ([agent, label]) =>
+        `<button class="nav" aria-pressed="false" data-agent="${agent}">${label}<span>${installedCount((e) => e.agent === agent)}</span></button>`,
+    )
+    .join("");
+  const scopes = [
+    "global",
+    ...[...new Set(state.exposures.map((e) => e.scope))]
+      .filter((scope) => scope !== "global")
+      .sort((a, b) => place(a).localeCompare(place(b))),
+  ];
+  $("#locations").innerHTML = scopes
+    .map(
+      (scope) =>
+        `<button class="nav" aria-pressed="false" data-location="${esc(scope)}" title="${esc(scope === "global" ? "User-wide skill folders and plugins" : tilde(scope))}">${esc(place(scope))}<span>${installedCount((e) => e.scope === scope)}</span></button>`,
+    )
+    .join("");
+  for (const button of $("#agents-nav").querySelectorAll("button"))
+    button.onclick = () => showInstalled(button.dataset.agent, "");
+  for (const button of $("#locations").querySelectorAll("button"))
+    button.onclick = () => showInstalled("", button.dataset.location);
+  const locationValue = $("#location").value;
+  $("#location").innerHTML =
+    '<option value="">All locations</option>' +
+    scopes
+      .map(
+        (scope) =>
+          `<option value="${esc(scope)}">${esc(scope === "global" ? "Global" : tilde(scope))}</option>`,
+      )
+      .join("");
+  $("#location").value = scopes.includes(locationValue) ? locationValue : "";
   $("#scan-time").textContent =
     `Scanned ${new Date(state.scanned_at).toLocaleString()}`;
+  $("#updates-time").textContent = state.updates_checked_at
+    ? `Updates checked ${new Date(state.updates_checked_at).toLocaleString()}`
+    : "Updates not checked yet";
   $("#profile").innerHTML = state.profiles
     .map(
       (p) =>
@@ -223,10 +363,18 @@ function render() {
     showDetail(detailId).catch((error) => toast(error.message, true));
 }
 function renderNav() {
+  const agent = $("#agent").value,
+    location = $("#location").value;
   for (const button of document.querySelectorAll(".sidebar .nav")) {
-    const active = button.dataset.group
-      ? filter === "group" && groupId === button.dataset.group
-      : filter === button.id;
+    const data = button.dataset;
+    const active = data.group
+      ? filter === "group" && groupId === data.group
+      : data.agent
+        ? filter === "all" && agent === data.agent && !location
+        : data.location
+          ? filter === "all" && location === data.location && !agent
+          : filter === button.id &&
+            (button.id !== "all" || (!agent && !location));
     button.classList.toggle("active", active);
     button.setAttribute("aria-pressed", String(active));
   }
@@ -261,7 +409,10 @@ function renderList() {
       ? `input[data-id="${CSS.escape(focused.dataset.id)}"]`
       : null;
   const group = state.groups.find((g) => g.id === groupId),
-    rows = visibleSkills();
+    rows = visibleSkills(),
+    agent = AGENTS[$("#agent").value],
+    location = $("#location").value;
+  const installed = filter === "all" && !!(agent || location);
   $("#collection-title").textContent =
     filter === "group"
       ? group?.name
@@ -269,20 +420,36 @@ function renderList() {
         ? "Shareable local skills"
         : filter === "external"
           ? "Managed by providers"
-          : "All skills";
+          : installed
+            ? [
+                agent && `Installed for ${agent}`,
+                location &&
+                  (location === "global"
+                    ? "Global"
+                    : `Project · ${place(location)}`),
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : "All skills";
   $("#collection-description").textContent =
     filter === "group"
       ? `${group.description} (${group.basis})`
       : filter === "external"
         ? "Provider-managed skills are inspectable here. Their provider controls activation."
-        : "Browse the collection and choose what belongs in your working set.";
+        : installed
+          ? location && location !== "global"
+            ? `Skills in ${tilde(location)}, with each agent's visibility state.`
+            : location === "global"
+              ? "User-wide skill folders and installed plugins, available in every project."
+              : "Skills this agent can discover globally or in a project, with their visibility state."
+          : "Browse the collection and choose what belongs in your working set.";
   $("#result-count").textContent = `${rows.length} skills`;
   $("#edit-group").hidden = filter !== "group";
   $("#skills").innerHTML =
     rows
       .map(
         (s) =>
-          `<div data-skill="${s.id}" class="skill-row ${selected.has(s.id) ? "chosen" : ""} ${detailId === s.id ? "open" : ""}">${s.external ? '<div class="skill-check"><span class="managed" title="Provider managed">↗</span></div>' : `<label class="skill-check"><input type="checkbox" data-id="${s.id}" aria-label="Include ${esc(s.name)} from ${esc(s.source || s.origin)}" ${selected.has(s.id) ? "checked" : ""}></label>`}<button class="skill-link" data-detail="${s.id}" aria-controls="detail" aria-expanded="${detailId === s.id}"><span class="skill-name">${esc(s.name)}</span><span class="skill-description">${esc(s.description)}</span><span class="origin-badge">${esc(s.origin)}</span></button><div class="provenance">${esc(s.author || "Unknown author")}<br><small>${esc(s.version ? "v" + s.version : s.revision ? "rev " + s.revision.slice(0, 8) : s.package_version ? "package " + s.package_version : "Version undeclared")}</small><br><small>${esc(s.updated_at ? s.updated_at.slice(0, 10) : "Update unknown")}</small></div></div>`,
+          `<div data-skill="${s.id}" class="skill-row ${selected.has(s.id) ? "chosen" : ""} ${detailId === s.id ? "open" : ""}">${s.external ? '<div class="skill-check"><span class="managed" title="Provider managed">↗</span></div>' : `<label class="skill-check"><input type="checkbox" data-id="${s.id}" aria-label="Include ${esc(s.name)} from ${esc(s.source || s.origin)}" ${selected.has(s.id) ? "checked" : ""}></label>`}<button class="skill-link" data-detail="${s.id}" aria-controls="detail" aria-expanded="${detailId === s.id}"><span class="skill-name">${esc(s.name)}</span><span class="skill-description">${esc(s.description)}</span><span class="badges"><span class="origin-badge">${esc(s.origin)}</span>${s.customization === "provider" ? "" : `<span class="origin-badge custom-${esc(s.customization)}" title="${esc(s.customization_basis)}">${esc(CUSTOMIZATION[s.customization] || s.customization)}</span>`}${agentBadges(s.id)}${upstream.get(s.id)?.state === "update" ? '<span class="origin-badge update-badge">Update available</span>' : ""}</span></button><div class="provenance">${esc(s.author || "Unknown author")}<br><small>${esc(s.version ? "v" + s.version : s.package_version ? "package " + s.package_version : s.revision ? "rev " + s.revision.slice(0, 8) : "Version undeclared")}</small>${latestNote(s)}<br><small>${esc(s.updated_at ? s.updated_at.slice(0, 10) : "Update unknown")}</small></div></div>`,
       )
       .join("") ||
     '<div class="empty"><p>No skills match this collection and its filters.</p><button id="reset-filters">Browse all skills</button></div>';
@@ -343,7 +510,16 @@ async function showDetail(id) {
     (r) => r.from_id === id || r.to_id === id,
   );
   $("#detail").innerHTML =
-    `<button id="back-to-collection" class="back-to-collection">Back to collection ↑</button><div class="section-label">${esc(s.external ? "PROVIDER MANAGED" : "SKILL DETAILS")}</div><h2 class="detail-title" tabindex="-1">${esc(s.name)}</h2><p class="detail-desc">${esc(s.description)}</p><section class="detail-section"><h3>Provenance</h3><dl><dt>Author / owner</dt><dd>${esc(s.author || "Unknown")} <span class="muted">· ${esc(s.author_basis)}</span></dd><dt>Source</dt><dd>${s.source_url ? `<a href="${esc(s.source_url)}" target="_blank" rel="noreferrer">${esc(s.source)}</a>` : esc(s.origin)}</dd><dt>Declared version</dt><dd>${esc(s.version || "Not declared")}${s.package_version ? ` · package ${esc(s.package_version)}` : ""}</dd><dt>Installed upstream revision</dt><dd>${esc(s.revision || "Not recorded")}</dd><dt>Last local update</dt><dd>${esc(s.updated_at ? new Date(s.updated_at).toLocaleString() : "Unknown")}<br><span class="muted">${esc(s.updated_basis)}</span></dd><dt>SKILL.md SHA256</dt><dd><code>${esc(s.content_hash)}</code></dd><dt>Canonical path</dt><dd><code>${esc(s.path)}</code></dd></dl></section><section class="detail-section"><h3>Observed exposure</h3>${exposures.length ? exposures.map((e) => `<p><span class="pill">${esc(e.agent)} · ${esc(e.state)}</span> ${esc(e.scope)}<br><code>${esc(e.path)}</code></p>`).join("") : `<p>${s.origin === "plugin cache" ? "Cached plugin files; installation and session loading are unverified." : "No observed Codex or Claude exposure."}</p>`}<p class="muted">Filesystem and settings evidence; session loading is unverified.</p></section><section class="detail-section"><h3>Groups</h3>${groups.map((g) => `<span class="pill">${esc(g.name)}</span>`).join("") || "<p>No group assigned.</p>"}</section><section class="detail-section"><h3>Connected skills</h3>${
+    `<button id="back-to-collection" class="back-to-collection">Back to collection ↑</button><div class="section-label">${esc(s.external ? "PROVIDER MANAGED" : "SKILL DETAILS")}</div><h2 class="detail-title" tabindex="-1">${esc(s.name)}</h2><p class="detail-desc">${esc(s.description)}</p><section class="detail-section"><h3>Provenance</h3><dl><dt>Author / owner</dt><dd>${esc(s.author || "Unknown")} <span class="muted">· ${esc(s.author_basis)}</span></dd><dt>Source</dt><dd>${s.source_url ? `<a href="${esc(s.source_url)}" target="_blank" rel="noreferrer">${esc(s.source)}</a>` : esc(s.origin)}</dd><dt>Last local update</dt><dd>${esc(s.updated_at ? new Date(s.updated_at).toLocaleString() : "Unknown")}<br><span class="muted">${esc(s.updated_basis)}</span></dd><dt>SKILL.md SHA256</dt><dd><code>${esc(s.content_hash)}</code></dd><dt>Canonical path</dt><dd><code>${esc(s.path)}</code></dd></dl></section><section class="detail-section"><h3>Version and updates</h3><dl><dt>Installed</dt><dd>${esc([s.version && "v" + s.version, s.package_version && "package " + s.package_version, s.revision && "revision " + s.revision.slice(0, 12)].filter(Boolean).join(" · ") || "No version or revision recorded")}</dd><dt>Local changes</dt><dd><span class="origin-badge custom-${esc(s.customization)}">${esc(CUSTOMIZATION[s.customization] || s.customization)}</span><br><span class="muted">${esc(s.customization_basis)}</span></dd><dt>Latest upstream</dt><dd>${latestDetail(s)}</dd>${upstream.get(id)?.latest_release ? `<dt>Latest repository release</dt><dd>${esc(upstream.get(id).latest_release)} <span class="muted">· a release can include changes outside this skill</span></dd>` : ""}</dl></section><section class="detail-section"><h3>Installed for</h3>${Object.entries(
+      AGENTS,
+    )
+      .map(([agent, label]) => {
+        const mine = exposures.filter((e) => e.agent === agent);
+        return `<p><strong>${label}</strong>${mine.length ? mine.map((e) => `<br><span class="pill">${esc(place(e.scope))} · ${esc(e.state)}</span> <code>${esc(tilde(e.path))}</code>`).join("") : " · not installed"}</p>`;
+      })
+      .join(
+        "",
+      )}${s.origin === "plugin cache" && !exposures.length ? "<p>Cached plugin files; Codex's configuration does not list this plugin.</p>" : ""}<p class="muted">Filesystem and settings evidence; session loading is unverified.</p></section><section class="detail-section"><h3>Groups</h3>${groups.map((g) => `<span class="pill">${esc(g.name)}</span>`).join("") || "<p>No group assigned.</p>"}</section><section class="detail-section"><h3>Connected skills</h3>${
       relations
         .map((r, i) => {
           const other = skill(r.from_id === id ? r.to_id : r.from_id);
@@ -433,6 +609,7 @@ for (const id of ["all", "local", "external"])
   $("#" + id).onclick = () => {
     filter = id;
     groupId = null;
+    if (id === "all") $("#agent").value = $("#location").value = "";
     renderList();
     renderNav();
   };
@@ -441,6 +618,54 @@ for (const id of ["search", "author", "origin"])
     id === "search" ? "input" : "change",
     renderList,
   );
+for (const id of ["agent", "location", "status-filter"])
+  $("#" + id).addEventListener("change", () => {
+    renderList();
+    renderNav();
+  });
+$("#check-updates").onclick = guard(async () => {
+  const button = $("#check-updates");
+  button.disabled = true;
+  button.textContent = "Checking…";
+  try {
+    const result = await api("/api/updates", {});
+    await load(true);
+    toast(
+      `Checked ${plural(result.checked, "skill")} in ${result.elapsed_seconds}s: ${plural(result.updates, "update")} available${result.errors ? `; ${result.errors} could not be checked (details in the browser console)` : ""}.`,
+      result.errors > 0,
+    );
+    if (result.warnings.length) console.warn(result.warnings);
+  } finally {
+    button.disabled = false;
+    button.textContent = "Check for updates";
+  }
+});
+$("#edit-locations").onclick = () => {
+  clearFormError($("#locations-form"));
+  $("#locations-form [name=roots]").value = state.project_roots
+    .map(tilde)
+    .join("\n");
+  $("#locations-found").innerHTML =
+    state.projects
+      .map(
+        (p) =>
+          `<li><code>${esc(tilde(p.path))}</code> <span class="muted">${esc(p.sources.join(", "))}</span></li>`,
+      )
+      .join("") || '<li class="muted">No project skill folders found yet.</li>';
+  $("#locations-dialog").showModal();
+};
+$("#locations-form").onsubmit = guard(async () => {
+  const roots = $("#locations-form [name=roots]")
+    .value.split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const result = await api("/api/locations", { roots });
+  await load(true);
+  $("#locations-dialog").close();
+  toast(
+    `Scanned ${plural(result.skills, "skill")} in ${result.elapsed_seconds}s and found ${plural(state.projects.length, "project")} with skills.`,
+  );
+});
 $("#select-visible").onclick = () => {
   for (const s of visibleSkills()) if (!s.external) selected.add(s.id);
   dirty = true;

@@ -413,12 +413,26 @@
       "skillPath": "apps/skills/core/plannotator/SKILL.md",
       "computedHash": "025bbc022b9d7898af26e80deed19568ceddaf31c294ffca233e7d7807d2ad4e"
     },
+    "plannotator-annotate": {
+      "source": "backnotprop/plannotator",
+      "sourceType": "github",
+      "ref": "7bc60214f690d4db39dcaa5dcfd64abc8948330e",
+      "skillPath": "apps/skills/core/plannotator-annotate/SKILL.md",
+      "computedHash": "97efe679b4d7d8b59ee8b3808905cd76be7421e18fc6fc14d77d54d4f25f77a0"
+    },
     "plannotator-compound": {
       "source": "backnotprop/plannotator",
       "ref": "7bc60214f690d4db39dcaa5dcfd64abc8948330e",
       "skillPath": "apps/skills/extra/plannotator-compound/SKILL.md",
       "computedHash": "b565361cad06ac5db31940f9f0a6c18f6d3a9521b979350ae6948494d1ba0883",
       "sourceType": "github"
+    },
+    "plannotator-last": {
+      "source": "backnotprop/plannotator",
+      "sourceType": "github",
+      "ref": "7bc60214f690d4db39dcaa5dcfd64abc8948330e",
+      "skillPath": "apps/skills/core/plannotator-last/SKILL.md",
+      "computedHash": "b4555aae427c95867fcf32820e4e3dd6ec249f9b6540eede747dd7772ffdc18e"
     },
     "plannotator-review": {
       "source": "backnotprop/plannotator",

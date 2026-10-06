@@ -27,7 +27,9 @@ import {
   prepareActivation,
   applyActivation,
   undoActivation,
+  saveProjectRoots,
 } from "./catalog";
+import { folderHash, gitTreeHash } from "./versions";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -162,6 +164,291 @@ test("import deduplicates symlink exposure, preserves provenance, and labels pro
   expect(
     (state.relationships as any[]).find((r) => r.from_id === diagnosis.id).kind,
   ).toBe("mentions");
+});
+
+function lockSkills(
+  f: ReturnType<typeof fixture>,
+  skills: Record<string, any>,
+) {
+  f.write(
+    join(f.repo, "STOWED/agents/skills-lock.json"),
+    JSON.stringify({ version: 2, skills }),
+  );
+}
+
+test("inventory separates agents and locations, records plugin installs, and classifies customization", () => {
+  const f = fixture(),
+    plugins = join(f.home, ".claude/plugins");
+  lockSkills(f, {
+    "diagnosing-bugs": {
+      source: "vendor/tools",
+      ref: "commit123",
+      computedHash: "installer456",
+    },
+    "pr-writing": {
+      source: "vendor/tools",
+      sourceType: "github",
+      ref: "commit123",
+      skillPath: "skills/pr-writing/SKILL.md",
+      computedHash: folderHash(join(f.shared, "pr-writing")),
+    },
+  });
+  // A Codex-trusted project shares one skill with both agents; a searched repo holds an identical copy.
+  const app = join(f.base, "work/app"),
+    site = join(f.base, "repos/site");
+  f.add("app-skill", "", "# App", join(app, ".agents/skills"));
+  mkdirSync(join(app, ".claude/skills"), { recursive: true });
+  symlinkSync(
+    "../../.agents/skills/app-skill",
+    join(app, ".claude/skills/app-skill"),
+  );
+  f.add("pr-writing", "", "# Instructions", join(site, ".claude/skills"));
+  f.write(
+    join(f.home, ".codex/config.toml"),
+    `[projects.${JSON.stringify(app)}]\ntrust_level = "trusted"\n[plugins."tools@openai-curated"]\nenabled = true\n`,
+  );
+  const codexCache = join(f.home, ".codex/plugins/cache/openai-curated");
+  f.add("tool-skill", "", "", join(codexCache, "tools/abc123/skills"));
+  f.add("other-skill", "", "", join(codexCache, "other/abc123/skills"));
+  const install = join(plugins, "cache/market/demo/1.0.0"),
+    market = join(plugins, "marketplaces/market");
+  f.add("demo-skill", "", "", join(install, "skills"));
+  f.write(
+    join(install, ".claude-plugin/plugin.json"),
+    JSON.stringify({ author: { name: "Plugin Author" } }),
+  );
+  f.write(
+    join(plugins, "installed_plugins.json"),
+    JSON.stringify({
+      version: 2,
+      plugins: {
+        "demo@market": [
+          {
+            scope: "user",
+            installPath: install,
+            version: "1.0.0",
+            gitCommitSha: "abc",
+          },
+        ],
+      },
+    }),
+  );
+  f.write(
+    join(plugins, "known_marketplaces.json"),
+    JSON.stringify({
+      market: {
+        source: { source: "github", repo: "vendor/market" },
+        installLocation: market,
+        lastUpdated: "2026-10-01T00:00:00.000Z",
+      },
+    }),
+  );
+  f.write(
+    join(market, ".claude-plugin/marketplace.json"),
+    JSON.stringify({ plugins: [{ name: "demo", source: "./demo" }] }),
+  );
+  f.write(
+    join(market, "demo/.claude-plugin/plugin.json"),
+    JSON.stringify({ version: "1.1.0" }),
+  );
+  f.write(
+    join(f.home, ".claude/settings.json"),
+    JSON.stringify({
+      skillOverrides: { "diagnosing-bugs": "off" },
+      enabledPlugins: { "demo@market": true },
+    }),
+  );
+  saveProjectRoots(f.db, [join(f.base, "repos")], f.home);
+  scanCatalog(f.db, f.repo, f.home);
+  const state = catalogState(f.db),
+    rows = state.skills as any[];
+  const find = (name: string, path = "") =>
+    rows.find((s) => s.name === name && s.path.includes(path));
+  const installs = (row: any) =>
+    (state.exposures as any[])
+      .filter((e) => e.skill_id === row.id)
+      .map((e) => `${e.agent}:${e.scope}:${e.state}`)
+      .sort();
+
+  expect(find("diagnosing-bugs").customization).toBe("modified");
+  expect(find("pr-writing", f.shared).customization).toBe("upstream");
+  expect(find("useful-tests").customization).toBe("custom");
+  expect(find("i-have-adhd").customization).toBe("unverified");
+  expect(find("synced-example").customization).toBe("provider");
+  const copy = find("pr-writing", site);
+  expect([copy.customization, copy.source, copy.revision]).toEqual([
+    "upstream",
+    "vendor/tools",
+    "commit123",
+  ]);
+  expect(copy.customization_basis).toContain("Identical");
+  expect(installs(copy)).toEqual([`claude:${site}:on`]);
+  expect(installs(find("app-skill"))).toEqual([
+    `claude:${app}:on`,
+    `codex:${app}:on`,
+  ]);
+  expect(find("app-skill").customization).toBe("unknown");
+  expect(state.projects).toEqual(
+    expect.arrayContaining([
+      { path: app, sources: ["Codex trusted project"] },
+      { path: site, sources: [`search folder ${join(f.base, "repos")}`] },
+    ]),
+  );
+
+  const demo = find("demo-skill");
+  expect([
+    demo.origin,
+    demo.external,
+    demo.package_version,
+    demo.author,
+    demo.source,
+  ]).toEqual(["Claude plugin", 1, "1.0.0", "Plugin Author", "vendor/market"]);
+  expect(installs(demo)).toEqual(["claude:global:on"]);
+  const status = (state.upstream as any[]).find((u) => u.skill_id === demo.id);
+  expect([status.state, status.latest_version]).toEqual(["update", "1.1.0"]);
+  expect(installs(find("tool-skill"))).toEqual(["codex:global:on"]);
+  expect(installs(find("other-skill"))).toEqual([]);
+
+  // Plugins and other projects' skills stay out of a global working-set plan.
+  const planned = activationPlan(f.db, "starter-claude").settings.map(
+    (s: any) => s.name,
+  );
+  expect(planned).not.toContain("demo-skill");
+  expect(planned).not.toContain("app-skill");
+
+  // A broken skill in another project is reported without blocking a global Apply.
+  f.write(join(app, ".agents/skills/broken/SKILL.md"), "No frontmatter\n");
+  const scan = scanCatalog(f.db, f.repo, f.home);
+  expect(scan.warnings.some((w) => w.includes("broken"))).toBe(true);
+  expect(
+    prepareActivation(f.db, "starter-claude", f.repo, f.home).plan.blockers,
+  ).toEqual([]);
+});
+
+test("update check compares installed and upstream skill folders and ignores stale results", async () => {
+  const f = fixture();
+  const locked = (name: string, ref: string | undefined, hash: string) => ({
+    source: "vendor/tools",
+    sourceType: "github",
+    ...(ref ? { ref } : {}),
+    skillPath: `skills/${name}/SKILL.md`,
+    computedHash: hash,
+  });
+  lockSkills(f, {
+    "pr-writing": locked(
+      "pr-writing",
+      "commitA",
+      folderHash(join(f.shared, "pr-writing")),
+    ),
+    "diagnosing-bugs": locked("diagnosing-bugs", "commitA", "edited-locally"),
+    "progress-check": locked(
+      "progress-check",
+      undefined,
+      folderHash(join(f.shared, "progress-check")),
+    ),
+  });
+  const tree = (entries: Record<string, string>, blobs: string[] = []) => ({
+    sha: "root",
+    tree: [
+      ...Object.entries(entries).map(([path, sha]) => ({
+        path,
+        sha,
+        type: "tree",
+      })),
+      ...blobs.map((path) => ({ path, sha: "blob", type: "blob" })),
+    ],
+  });
+  // UPSTREAM.md records no path; the upstream also mirrors the skill in .cursor/.
+  const adhd = tree({ "skills/i-have-adhd": "a1" }, [
+    "skills/i-have-adhd/SKILL.md",
+    ".cursor/skills/i-have-adhd/SKILL.md",
+  ]);
+  const replies: Record<string, any> = {
+    "repos/example/adhd/git/trees/HEAD?recursive=1": adhd,
+    "repos/example/adhd/git/trees/revision123?recursive=1": adhd,
+    "repos/vendor/tools/git/trees/HEAD?recursive=1": tree({
+      "skills/pr-writing": "p1",
+      "skills/diagnosing-bugs": "d2",
+      "skills/progress-check": gitTreeHash(join(f.shared, "progress-check"))!,
+    }),
+    "repos/vendor/tools/git/trees/commitA?recursive=1": tree({
+      "skills/pr-writing": "p1",
+      "skills/diagnosing-bugs": "d1",
+    }),
+    "repos/vendor/tools/releases/latest": { tag_name: "v2.0.0" },
+    "repos/vendor/tools/commits?path=skills%2Fdiagnosing-bugs&per_page=1": [
+      {
+        sha: "newsha",
+        commit: { committer: { date: "2026-10-01T00:00:00Z" } },
+      },
+    ],
+    "repos/vendor/tools/contents/skills/diagnosing-bugs/SKILL.md": {
+      encoding: "base64",
+      content: Buffer.from(
+        "---\nname: diagnosing-bugs\ndescription: x\nmetadata:\n  version: '1.3.0'\n---\n",
+      ).toString("base64"),
+    },
+  };
+  const requested: string[] = [];
+  const handler = createHandler(f.db, f.repo, f.home, "", async (endpoint) => {
+    requested.push(endpoint);
+    return replies[endpoint] ?? null;
+  });
+  const response = await handler(
+    new Request("http://127.0.0.1:4317/api/updates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Skill-Catalog": "1" },
+      body: "{}",
+    }),
+  );
+  const result = await response.json();
+  expect([
+    response.status,
+    result.updates,
+    result.unknown,
+    result.errors,
+  ]).toEqual([200, 1, 0, 0]);
+  // Custom skills are never looked up.
+  expect(requested.some((e) => e.includes("sethkvam/dotfiles"))).toBe(false);
+  const statusOf = (name: string) =>
+    (catalogState(f.db).upstream as any[]).find(
+      (u) => u.skill_id === f.id(name),
+    );
+  expect(statusOf("pr-writing").state).toBe("current");
+  expect(statusOf("progress-check").state).toBe("current");
+  expect(statusOf("i-have-adhd").state).toBe("current");
+  const update = statusOf("diagnosing-bugs");
+  expect([
+    update.state,
+    update.latest_revision,
+    update.latest_version,
+    update.latest_release,
+  ]).toEqual(["update", "newsha", "1.3.0", "v2.0.0"]);
+
+  // A local edit changes what was checked, so the earlier result no longer applies.
+  const edited = join(f.shared, "pr-writing/SKILL.md");
+  writeFileSync(edited, readFileSync(edited, "utf8") + "\nLocal note.\n");
+  scanCatalog(f.db, f.repo, f.home);
+  expect(statusOf("pr-writing")).toBeUndefined();
+  expect(statusOf("diagnosing-bugs").state).toBe("update");
+});
+
+test("local Git tree hash matches git write-tree", () => {
+  const f = fixture(),
+    dir = join(f.base, "tree");
+  f.write(join(dir, "SKILL.md"), "skill\n");
+  f.write(join(dir, "a.b"), "dot\n");
+  f.write(join(dir, "a/nested.md"), "nested\n");
+  f.write(join(dir, "scripts/run.sh"), "#!/bin/sh\n");
+  chmodSync(join(dir, "scripts/run.sh"), 0o755);
+  symlinkSync("SKILL.md", join(dir, "link"));
+  const git = (...args: string[]) =>
+    Bun.spawnSync(["git", "-C", dir, ...args], {
+      env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" },
+    });
+  git("init", "-q");
+  git("add", "-A");
+  expect(gitTreeHash(dir)).toBe(git("write-tree").stdout.toString().trim());
 });
 
 test("rescan preserves editable groups and profiles and retains missing selections", () => {
@@ -576,7 +863,9 @@ test("schema migration retains saved profiles and groups and protects private ba
   const f = fixture(),
     before = catalogState(f.db),
     path = join(f.base, "data/catalog.sqlite3");
-  f.db.run("DROP TABLE activation_runs; PRAGMA user_version=1;");
+  f.db.run(
+    "DROP TABLE activation_runs; DROP TABLE upstream_status; ALTER TABLE skills DROP COLUMN customization; ALTER TABLE skills DROP COLUMN upstream_key; PRAGMA user_version=1;",
+  );
   const reopened = openCatalog(path);
   try {
     const after = catalogState(reopened);
@@ -585,7 +874,8 @@ test("schema migration retains saved profiles and groups and protects private ba
     expect(after.group_skills).toEqual(before.group_skills);
     expect(
       (reopened.query("PRAGMA user_version").get() as any).user_version,
-    ).toBe(3);
+    ).toBe(4);
+    expect((after.skills as any[]).every((s) => s.customization)).toBe(true);
     for (const file of [path, path + "-wal", path + "-shm"])
       if (existsSync(file)) expect(statSync(file).mode & 0o777).toBe(0o600);
   } finally {

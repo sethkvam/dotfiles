@@ -26,6 +26,7 @@
         <span class="experiment">LOCAL EXPERIMENT</span
         ><button id="theme-toggle" type="button" aria-pressed="true">
           Dark mode</button
+        ><button id="check-updates">Check for updates</button
         ><button id="rescan">Rescan skills</button>
       </div>
     </header>
@@ -42,6 +43,19 @@
         <button id="external" class="nav" aria-pressed="false">
           Managed by providers <span id="external-count">—</span>
         </button>
+        <div class="section-label split">INSTALLED FOR</div>
+        <div id="agents-nav"></div>
+        <div class="section-label split">
+          LOCATIONS
+          <button
+            id="edit-locations"
+            class="icon-button"
+            aria-label="Choose project search folders"
+          >
+            +
+          </button>
+        </div>
+        <div id="locations"></div>
         <div class="section-label split">
           GROUPS
           <button
@@ -59,6 +73,7 @@
             Save a working set, review its changes, then apply it to your agent.
           </p>
           <small id="scan-time"></small>
+          <small id="updates-time"></small>
         </div>
       </aside>
       <main>
@@ -129,7 +144,23 @@
             ><select id="author" aria-label="Filter by author">
               <option value="">All authors</option></select
             ><select id="origin" aria-label="Filter by source">
-              <option value="">All sources</option>
+              <option value="">All sources</option></select
+            ><select id="agent" aria-label="Filter by agent">
+              <option value="">All agents</option>
+              <option value="claude">Claude Code</option>
+              <option value="codex">Codex</option>
+              <option value="none">Not installed</option></select
+            ><select id="location" aria-label="Filter by location">
+              <option value="">All locations</option></select
+            ><select id="status-filter" aria-label="Filter by version status">
+              <option value="">Any version status</option>
+              <option value="update">Update available</option>
+              <option value="custom">Custom</option>
+              <option value="modified">Modified from upstream</option>
+              <option value="upstream">Unchanged upstream copy</option>
+              <option value="unverified">Upstream, unverified</option>
+              <option value="unknown">Provenance unknown</option>
+              <option value="provider">Provider managed</option>
             </select>
           </div>
           <div class="batch">
@@ -235,6 +266,45 @@
         <p id="group-form-error" class="form-error" role="alert" hidden></p>
         <div class="dialog-actions">
           <button class="primary" type="submit">Save group</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="locations-dialog" aria-labelledby="locations-dialog-title">
+      <form id="locations-form">
+        <div class="dialog-header">
+          <h2 id="locations-dialog-title">Project locations</h2>
+          <button
+            type="button"
+            class="close"
+            aria-label="Close project locations dialog"
+          >
+            ×
+          </button>
+        </div>
+        <p class="muted">
+          Projects come from Codex trusted projects, Claude Code's project list,
+          and working-set profiles. Add folders that hold your local repos to
+          find the rest.
+        </p>
+        <label
+          >Search folders (one absolute path per line)<textarea
+            name="roots"
+            rows="4"
+            placeholder="~/projects"
+          ></textarea>
+        </label>
+        <p class="muted">
+          The scan looks up to four folders deep for .claude/skills and
+          .agents/skills. Hidden and dependency folders are skipped, and nothing
+          else in a project is read.
+        </p>
+        <h3>Projects with skills</h3>
+        <ul id="locations-found" class="locations-found"></ul>
+        <p id="locations-form-error" class="form-error" role="alert" hidden></p>
+        <div class="dialog-actions">
+          <button class="primary" type="submit" data-busy-label="Scanning…">
+            Save and rescan
+          </button>
         </div>
       </form>
     </dialog>

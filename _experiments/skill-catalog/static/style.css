@@ -439,8 +439,12 @@ main {
 }
 .filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 12px;
+}
+.filters .search {
+  flex: 1 1 100%;
 }
 .search {
   flex: 1;
@@ -578,6 +582,47 @@ label.skill-check {
   padding: 2px 5px;
   display: inline-block;
   margin-top: 7px;
+}
+.badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 7px;
+}
+.badges .origin-badge {
+  margin-top: 0;
+}
+.agent-badge {
+  color: var(--ink);
+  border-color: var(--border-target);
+}
+.agent-badge.off {
+  border-style: dashed;
+  color: var(--muted);
+}
+.custom-custom {
+  color: var(--green);
+  border-color: var(--green);
+}
+.custom-modified {
+  color: var(--orange);
+  border-color: var(--orange);
+}
+.update-badge {
+  color: var(--warning);
+  background: var(--warning-surface);
+  border-color: var(--warning);
+}
+.provenance .update-note {
+  color: var(--warning);
+}
+.locations-found {
+  margin: 8px 0 14px;
+  padding-left: 18px;
+  max-height: 220px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 1.7;
 }
 .managed {
   font-size: 9px;
@@ -1040,13 +1085,17 @@ form textarea {
     font-size: 12px;
     padding: 8px;
   }
-  #groups {
+  #groups,
+  #agents-nav,
+  #locations {
     display: flex;
     gap: 4px;
     overflow: auto;
     padding-top: 9px;
   }
-  #groups .nav {
+  #groups .nav,
+  #agents-nav .nav,
+  #locations .nav {
     flex: 0 0 auto;
     width: auto;
     font-size: 12px;

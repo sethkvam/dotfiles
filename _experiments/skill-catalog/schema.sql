@@ -19,7 +19,11 @@ CREATE TABLE IF NOT EXISTS skills (
   external INTEGER NOT NULL CHECK (external IN (0,1)),
   available INTEGER NOT NULL CHECK (available IN (0,1)),
   frontmatter TEXT NOT NULL,
-  body TEXT NOT NULL
+  body TEXT NOT NULL,
+  customization TEXT NOT NULL DEFAULT 'unknown',
+  customization_basis TEXT NOT NULL DEFAULT '',
+  upstream_path TEXT,
+  upstream_key TEXT
 );
 CREATE TABLE IF NOT EXISTS exposures (
   skill_id TEXT NOT NULL REFERENCES skills(id),
@@ -108,4 +112,16 @@ CREATE TABLE IF NOT EXISTS skill_candidates (
   CHECK((review_state = 'adopted' AND local_skill_id IS NOT NULL AND verified_hash IS NOT NULL)
      OR (review_state <> 'adopted' AND local_skill_id IS NULL AND verified_hash IS NULL))
 );
-PRAGMA user_version = 3;
+-- Network update-check results. A row applies while its key matches the skill's current key.
+CREATE TABLE IF NOT EXISTS upstream_status (
+  skill_id TEXT PRIMARY KEY REFERENCES skills(id),
+  upstream_key TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('current','update','unknown','error')),
+  latest_revision TEXT,
+  latest_date TEXT,
+  latest_version TEXT,
+  latest_release TEXT,
+  basis TEXT NOT NULL,
+  checked_at TEXT NOT NULL
+);
+PRAGMA user_version = 4;
