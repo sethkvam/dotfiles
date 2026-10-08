@@ -22,9 +22,12 @@ rollback seams rather than commands the operator must run separately.
 Headless browser guidance checked: 2026-10-01. The setup and acceptance steps
 below are manual; the VPS browser workflow has not been exercised live.
 
-The target is an **interactive development host**, not a public application
-server and not an unattended general-purpose agent service. No web IDE,
-notebook, database, or development port is exposed to the public internet.
+The target is a **private, always-on host**. Phases 1–9 make it an interactive
+development host. Phase 10 adds supervised services and scheduled agent jobs
+that keep running, and report failures to your phone, while the Mac is off. It
+is not a public application server. No web IDE, notebook, database, or
+development port listens on the public internet; anything that must be public
+leaves through an outbound-only tunnel.
 
 ## Working assumptions
 
@@ -52,7 +55,7 @@ the rest of the plan still stands.
 | Provider | Dedicated Hetzner project, Cloud Firewall, backups | Keep the coding host away from production infrastructure |
 | Access | Tailscale plus public-key SSH | Remove public SSH after private access is proven |
 | Identity | `admin` with sudo; `coder` without sudo | Keep the agent away from host administration |
-| Agent | Workspace-write sandbox with approvals | Limit routine writes and network use |
+| Agent | Workspace-write sandbox with approvals; unattended runs follow Phase 10 | Limit routine writes and network use |
 | Task | One Git worktree per task | Make concurrent work reviewable and disposable |
 | Untrusted code | Rootless container or separate disposable VPS | A worktree is organization, not a security boundary |
 | Credentials | Per-service, least-privilege, revocable credentials | Bound the damage if the coding account is compromised |
@@ -213,8 +216,8 @@ Gate:
 - No TCP service is reachable on the VPS public addresses. Any optional
   Tailscale UDP transport rule is explicit and documented.
 - The reusable snapshot predates Tailscale node state and development secrets.
-- The designated Mac is the only tailnet source granted TCP 22 to the VPS, and
-  the key-expiry decision has a documented recovery path.
+- The designated Mac and phone are the only tailnet sources granted TCP 22 to
+  the VPS, and the key-expiry decision has a documented recovery path.
 - SSH works over Tailscale after a client reconnect and after a VPS reboot.
 - The browser console remains available as the out-of-band recovery path.
 
@@ -599,6 +602,92 @@ Rebuild drill:
 7. Validate, then delete the old host and its snapshots/backups according to
    the retention policy.
 
+## Phase 10 - Run always-on services and scheduled agents
+
+The earlier phases assume a person at the Mac. This phase makes the host useful
+while the Mac is off. Start after the hardening checklist's always-on baseline
+(section 11). That baseline adds swap, a nightly reboot window, lingering
+`coder` services, and a healthchecks.io heartbeat that reaches your phone.
+
+**Supervision.** Run everything long-lived as a systemd unit, never as a tmux
+session or a process started from SSH. `coder`'s services are user units in
+`~/.config/systemd/user/`. Lingering starts them at boot without a login, and
+the nightly reboot window proves that they come back on their own. Keep unit
+files in Git (for example, in the Linux dotfiles packages from Phase 8) so a
+rebuild restores them.
+
+**Scheduling.** Use systemd timers. The host runs in UTC, so name the timezone
+in each calendar (`OnCalendar=*-*-* 07:00 America/Los_Angeles`) and set
+`Persistent=true` so a run missed during a reboot happens at boot. Give every
+job:
+
+- a wall-clock limit (`TimeoutStartSec=` for `Type=oneshot` jobs);
+- resource ceilings (`MemoryMax=`, `CPUQuota=`);
+- its own healthchecks.io check, pinged on success and at `/fail` on error.
+  Silence then becomes an alert, which matters most when nobody is watching.
+
+**Unattended agents.** Nobody can answer an approval prompt at 3 a.m., so an
+unattended run must be safe without one:
+
+- use the agent's non-interactive mode (for Codex, `codex exec`) with its
+  sandbox on, and check the current docs for how that mode handles approvals;
+- give each run a fresh worktree, or a rootless container for unfamiliar code;
+- keep network access off unless the task needs it;
+- use a Git credential that can push branches and open PRs only on named
+  repositories, with branch protection on the default branch;
+- use a provider API key created for this host, with a spend limit;
+- deliver results as a PR, report, or notification for you to review.
+
+An agent that reads untrusted input (web pages, issues, email) can be steered
+by it. Give such a run only credentials whose worst-case misuse you accept.
+
+**Secrets for jobs.** Create per-service keys for this host so you can revoke
+them without touching the Mac. Store each key in a `coder`-owned file with
+mode `0600` and load it with `EnvironmentFile=`. Keep the source of truth in a
+dedicated 1Password vault. If the number of keys grows, switch to a read-only
+1Password service account limited to that vault. Keep secrets out of unit
+files, Git, and command-line arguments.
+
+**Serving.** Keep services private by default:
+
+- Bind each service to `127.0.0.1`, then publish it to your devices with
+  `tailscale serve`, which provides tailnet-only HTTPS.
+- Extend the tailnet grant so your Mac and phone can reach `tag:agent-vps` on
+  `tcp:443`.
+- Test from the phone. If UFW blocks the request, add a matching
+  `tailscale0`-only rule.
+- For anything public, use an outbound-only tunnel (Cloudflare Tunnel or
+  Tailscale Funnel) and keep the Hetzner inbound rule list empty.
+- Rootful Docker publishes ports around UFW, so bind container ports to
+  `127.0.0.1` and rely on the empty Hetzner firewall as the backstop.
+
+**Data.** Hetzner backups are whole-disk, kept for seven days, and live in the
+same account. Give anything that exists only on the VPS, such as a SQLite file
+or service state, an independent backup with a tested restore. For example,
+use restic to a Hetzner Storage Box or other object storage.
+
+**Access with the Mac off.** The phone added in hardening section 8.5 is the
+everyday fallback, and the Hetzner console with `admin`'s password is the last
+resort. Prove both with the Mac shut down.
+
+**First candidates from this repository.** These run on the Mac today; check
+each for Mac-only dependencies (Keychain, desktop notifications, `/Users`
+paths) before moving it:
+
+- Later web (`com.later.web.tailscale` launch agent), which serves the
+  reading-list SQLite database over Tailscale. It moves with its database,
+  which then needs the independent backup above.
+- The Codex limit watcher (`com.kvams.codex-limit-watch`).
+
+Gate, for each service or scheduled job:
+
+- It runs after a reboot without anyone logging in as `coder`.
+- A forced failure produces an alert on the phone.
+- Its secrets appear in no unit file, Git repository, process argument, or
+  shell history.
+- Only your devices can reach it, or it is public only through a tunnel.
+- Any data that lives only on the VPS has a restore you have tested.
+
 ## Tonight's stopping point
 
 A safe first-night milestone is the end of Phase 5, including Phase 5a for web
@@ -607,7 +696,7 @@ development:
 - patched Ubuntu host;
 - tested `admin` and non-sudo `coder` users;
 - key-only SSH over Tailscale;
-- TCP 22 permitted by tailnet policy only from the designated Mac;
+- TCP 22 permitted by tailnet policy only from the designated Mac and phone;
 - an intentional Tailscale key-expiry choice with console recovery recorded;
 - no public listening services;
 - minimal CLI tools;
@@ -617,8 +706,8 @@ development:
 - backups enabled and one reusable pre-Tailscale baseline snapshot taken.
 
 Stop there. Private-repository write credentials, rootless containers, dotfiles
-porting, unattended agents, and automation are separate changes with separate
-failure modes.
+porting, unattended agents (Phase 10), and automation are separate changes with
+separate failure modes.
 
 ## Final acceptance checklist
 
@@ -628,7 +717,10 @@ failure modes.
 - Root/password/keyboard-interactive SSH logins are disabled.
 - Public-address scans show no reachable TCP services.
 - SSH over Tailscale survives reconnect and reboot.
-- Tailnet policy grants TCP 22 to the VPS only from the designated Mac.
+- Tailnet policy grants TCP 22 to the VPS only from the designated Mac and phone.
+- With the Mac off, the phone can reach both users, and the heartbeat alert
+      reaches the phone.
+- Every always-on service and scheduled job passes the Phase 10 gate.
 - Tailscale key expiry and console recovery are intentional and recorded.
 - Host and cloud firewall rules match the recorded policy.
 - Automatic security updates are enabled and observable.

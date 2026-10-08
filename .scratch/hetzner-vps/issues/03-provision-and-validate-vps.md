@@ -64,7 +64,7 @@ These checks were unmarked templates in the source documents. They are acceptanc
 - [ ] Key login as `coder` succeeds.
 - [ ] Root login fails.
 - [ ] Password-only login fails:
-- [ ] `ssh -G hetzner-bootstrap | grep -i forwardagent` reports `no`.
+- [ ] `ssh -G hetzner-admin | grep -i forwardagent` reports `no`.
 #### 10. Run the final host verification
 
 - [ ] Zero verifier failures.
@@ -72,7 +72,7 @@ These checks were unmarked templates in the source documents. They are acceptanc
 - [ ] Hetzner Cloud Firewall has no public TCP 22 rule.
 - [ ] Public-IP SSH fails from the Mac.
 - [ ] SSH over Tailscale works for both users.
-- [ ] The narrow tailnet grant allows TCP 22 only from the designated Mac.
+- [ ] The narrow tailnet grant allows TCP 22 only from the designated Mac and phone.
 - [ ] The Tailscale key-expiry choice and recovery path are recorded.
 - [ ] Deletion protection and backups remain enabled.
 - [ ] Both YubiKeys and recovery paths remain accounted for.
@@ -103,7 +103,7 @@ These checks were unmarked templates in the source documents. They are acceptanc
 - [ ] Root/password/keyboard-interactive SSH logins are disabled.
 - [ ] Public-address scans show no reachable TCP services.
 - [ ] SSH over Tailscale survives reconnect and reboot.
-- [ ] Tailnet policy grants TCP 22 to the VPS only from the designated Mac.
+- [ ] Tailnet policy grants TCP 22 to the VPS only from the designated Mac and phone.
 - [ ] Tailscale key expiry and console recovery are intentional and recorded.
 - [ ] Host and cloud firewall rules match the recorded policy.
 - [ ] Automatic security updates are enabled and observable.
@@ -132,3 +132,18 @@ These checks were unmarked templates in the source documents. They are acceptanc
 - Source: `_docs/hetzner-vps-agent-coding-plan.md` at `fa483fe6d7a7b29bca26f5f63e3dadd80f03d39f`; original snapshot preserved.
 
 ## Comments
+
+### 2026-10-08 — scope: always-on host
+
+The VPS is now meant to run agents, scheduled jobs, and services while the Mac
+is off, not only interactive sessions. The guides changed to match:
+
+- Hardening section 8.5 adds the phone (Termius key plus a tailnet grant) as a
+  second access device.
+- New hardening section 11 adds the always-on baseline: swap, a nightly
+  automatic-reboot window, lingering `coder` services, and a healthchecks.io
+  heartbeat. The DR snapshot and hand-off sections move to 12 and 13.
+- Development Phase 10 covers always-on services and scheduled agents.
+- Acceptance additions: with the Mac off, the phone reaches both users and the
+  heartbeat alert reaches the phone; each service and job passes the Phase 10
+  gate.

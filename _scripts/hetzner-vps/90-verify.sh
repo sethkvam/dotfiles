@@ -168,11 +168,16 @@ for timer in apt-daily.timer apt-daily-upgrade.timer; do
     fail_check "${timer} is not enabled and active"
   fi
 done
-if apt-config dump | grep -q 'Unattended-Upgrade::Automatic-Reboot "false"'; then
-  pass_check "Automatic reboot is disabled"
-else
-  warn_check "Could not confirm automatic reboot is disabled"
-fi
+# Interactive hosts disable automatic reboots; the always-on baseline enables a
+# nightly window. Either explicit choice passes.
+apt_config=$(apt-config dump)
+reboot_setting=$(sed -n 's/^Unattended-Upgrade::Automatic-Reboot "\(.*\)";$/\1/p' <<<"${apt_config}")
+reboot_time=$(sed -n 's/^Unattended-Upgrade::Automatic-Reboot-Time "\(.*\)";$/\1/p' <<<"${apt_config}")
+case ${reboot_setting} in
+  false) pass_check "Automatic reboot is disabled" ;;
+  true) pass_check "Automatic reboot is enabled at ${reboot_time:-now}" ;;
+  *) warn_check "Could not read the automatic-reboot setting" ;;
+esac
 if [[ -e /var/run/reboot-required ]]; then
   warn_check "A reboot is required"
 else
@@ -187,7 +192,7 @@ section "Manual provider checks still required"
 warn_check "Confirm Hetzner Cloud Firewall has no public TCP 22 rule"
 warn_check "Confirm deletion protection and backups are enabled"
 warn_check "Confirm the protected reusable snapshot predates Tailscale and all agent/Git/service credentials"
-warn_check "Confirm Tailscale policy permits TCP 22 only from the designated Mac and no broader additive rule bypasses it"
+warn_check "Confirm Tailscale policy permits TCP 22 only from the designated Mac and phone and no broader additive rule bypasses it"
 warn_check "Confirm the Tailscale key-expiry choice and provider-console recovery path are recorded"
 warn_check "If a post-Tailscale DR snapshot exists, confirm it is labeled non-clonable and includes the node-reset restore rule"
 warn_check "From the Mac, confirm public-IP SSH fails and ordinary SSH over Tailscale succeeds"
