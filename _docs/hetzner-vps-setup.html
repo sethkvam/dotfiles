@@ -1,0 +1,654 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#111315">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hetzner setup">
+<meta name="description" content="Interactive, gated walkthrough of the Hetzner VPS hardening runbook with commands filled in from your own server values.">
+<title>Hetzner VPS · Setup walkthrough</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%23ff7068'/%3E%3Cpath d='M12 10v20m16-20v20M12 20h16' stroke='%23111315' stroke-width='4'/%3E%3C/svg%3E">
+<style>
+:root{color-scheme:dark;--bg:#111315;--surface:#191c1f;--raised:#212529;--line:#303539;--ink:#e9e8e4;--muted:#a2a8ac;--dim:#7c848a;--accent:#ff7971;--ok:#6fd49a;--warn:#f2c46b;--mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--sans:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;--tap:44px;--safe-b:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);-webkit-tap-highlight-color:transparent}
+button,input{font:inherit;color:inherit}button{touch-action:manipulation}a{color:var(--accent);text-underline-offset:3px}
+code{font-family:var(--mono);font-size:.86em;background:var(--raised);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:600}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--tap);border:1px solid var(--line);background:var(--surface);padding:0 14px;border-radius:10px;cursor:pointer;font-size:15px;white-space:nowrap;text-decoration:none;color:var(--ink)}.btn:disabled{opacity:.35}.btn.primary{background:var(--accent);border-color:var(--accent);color:#1a0d0c;font-weight:600}.btn.danger{color:var(--accent)}.btn.ghost{border-color:transparent;background:none}
+
+/* ---------- phone first ---------- */
+.topbar{position:sticky;top:0;z-index:20;background:#111315f2;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-bottom:1px solid var(--line);padding:env(safe-area-inset-top,0px) 0 0}
+.topbar-row{display:flex;align-items:center;gap:8px;padding:6px 10px}
+.stage-picker{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border:0;background:none;padding:4px 6px;min-height:var(--tap);cursor:pointer}
+.stage-picker .eyebrow{font-size:10px}.stage-picker b{display:block;max-width:100%;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stage-picker b:after{content:" ▾";color:var(--dim);font-weight:400}
+.brand,.runbook-link,.overall-text{display:none}
+.bar{height:3px;background:var(--raised)}.bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .3s}
+
+.panel{position:fixed;z-index:40;top:0;bottom:0;right:0;width:min(360px,88vw);background:var(--bg);border-left:1px solid var(--line);overflow:auto;padding:calc(env(safe-area-inset-top,0px) + 14px) 14px calc(var(--safe-b) + 20px);transform:translateX(102%);transition:transform .22s ease;visibility:hidden}
+.panel.open{transform:none;visibility:visible}
+.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.scrim{position:fixed;inset:0;z-index:30;background:#000a;border:0;opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s}.scrim.open{opacity:1;visibility:visible}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--raised);border-radius:10px;padding:3px;margin:8px 0 20px}.seg button{border:0;background:none;min-height:40px;border-radius:8px;cursor:pointer;font-size:14px;color:var(--muted)}.seg button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 0 #0006}
+ol.stages{list-style:none;padding:0;margin:8px 0 0}ol.stages button{display:grid;grid-template-columns:28px 1fr;gap:12px;align-items:start;width:100%;min-height:52px;text-align:left;border:0;background:none;padding:9px 8px;border-radius:10px;cursor:pointer}ol.stages button[aria-current=step]{background:var(--raised)}
+.dot{width:26px;height:26px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}.done .dot{background:var(--ok);border-color:var(--ok);color:#0d2617}.partial .dot{border-color:var(--warn);color:var(--warn)}
+.stage-name{font-size:15px;line-height:1.35}.stage-where{display:block;font-size:12px;color:var(--dim);margin-top:2px}
+.panel .hint{font-size:13px;color:var(--dim);margin:18px 0 10px}
+
+main{padding:16px 14px calc(var(--safe-b) + 96px);min-width:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:14px}
+details.values-card>summary{list-style:none;display:flex;justify-content:space-between;align-items:center;min-height:32px;cursor:pointer}details.values-card>summary::-webkit-details-marker{display:none}details.values-card>summary:after{content:"Edit";font-size:13px;color:var(--accent)}details.values-card[open]>summary:after{content:"Done"}
+.values-count{font-size:13px;color:var(--muted);margin:0 12px 0 auto}
+.values{display:grid;gap:12px;margin-top:12px}
+.values label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--muted)}.values input{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:10px 11px;font-family:var(--mono);font-size:16px;min-height:var(--tap)}.values input:focus{outline:2px solid #ff797155;border-color:var(--accent)}
+.values p{margin:0;font-size:12.5px;color:var(--dim)}
+details.safety{margin:0 0 16px}details.safety summary{cursor:pointer;font-size:14px;color:var(--warn);min-height:var(--tap);display:flex;align-items:center}details.safety ul{margin:4px 0 0;padding-left:20px;font-size:14px;color:#c7cbce}details.safety li{margin:6px 0}
+.stage-head h1{font-size:23px;line-height:1.25;margin:4px 0 0;letter-spacing:-.01em}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 14px}.chip{font-size:12px;padding:3px 9px;border-radius:20px;border:1px solid var(--line);color:var(--muted)}.chip.where{color:var(--ink);border-color:#4a5157}.chip.mut{color:var(--warn);border-color:#6b5730}
+.lede{color:#c7cbce;margin:0 0 14px}
+h2{font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);margin:24px 0 8px}
+ul.tasks,ul.gate{list-style:none;padding:0;margin:0}ul.tasks li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #24282b;font-size:15px;color:#c7cbce}ul.tasks li:last-child{border:0}ul.tasks li:before{content:"";flex:0 0 6px;height:6px;border-radius:50%;background:var(--dim);margin-top:9px}
+ul.gate li{border-bottom:1px solid #24282b}ul.gate li:last-child{border:0}ul.gate label{display:flex;gap:12px;align-items:flex-start;cursor:pointer;padding:11px 0;min-height:var(--tap);font-size:15px;color:#c7cbce}ul.gate input{accent-color:var(--ok);width:22px;height:22px;margin:0;flex:0 0 auto}ul.gate input:checked+span{color:var(--muted);text-decoration:line-through;text-decoration-color:#555}
+.gate-card{border-color:#3d4a42}.gate-card.passed{border-color:var(--ok);background:#18221c}
+.gate-title{display:flex;justify-content:space-between;align-items:center;gap:10px}.gate-title strong{font-size:15px}.gate-status{font-size:13px;color:var(--muted)}.passed .gate-status{color:var(--ok)}
+.cmd{margin:10px 0 14px;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0c0e0f}
+.cmd-head{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:6px 6px 6px 12px;background:var(--raised);font-size:13px;color:var(--muted)}.cmd-head .run{color:var(--ink);line-height:1.35}
+.kind{display:inline-block;font-size:10.5px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;padding:1px 6px;border-radius:5px;margin-right:6px;vertical-align:1px;background:#2b3135;color:var(--muted)}.kind.vps{background:#173324;color:var(--ok)}.kind.mac{background:#2a2333;color:#c9b2f0}.kind.web{background:#33291a;color:var(--warn)}
+.cmd pre{margin:0;padding:12px 14px;overflow-x:auto;-webkit-overflow-scrolling:touch;font:13px/1.6 var(--mono);color:#d7dadc}.cmd .v{color:var(--ok)}.cmd .ph{color:var(--warn)}
+.copy{flex:0 0 auto;min-width:72px;min-height:38px;border:1px solid #3a4146;background:var(--surface);color:var(--ink);cursor:pointer;font-size:14px;border-radius:9px}.copy.copied{border-color:var(--ok);color:var(--ok)}
+.callout{border-left:3px solid var(--warn);background:#221d12;padding:10px 12px;border-radius:0 10px 10px 0;font-size:14.5px;color:#e6d9bd;margin:12px 0}.callout.stop{border-color:var(--accent);background:#261615;color:#f0c9c6}.callout.go{border-color:var(--ok);background:#15201a;color:#cfe8d8}
+.sources{font-size:13px;color:var(--muted);line-height:2}.sources a{margin-right:10px}
+.bottombar{position:fixed;z-index:15;left:0;right:0;bottom:0;display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:10px 12px calc(var(--safe-b) + 10px);background:#111315f2;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line)}
+.bottombar .status{text-align:center;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;line-height:1.3}.bottombar .status b{display:block;color:var(--ink);font-size:14px}
+dialog{background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:16px;width:calc(100vw - 20px);max-width:760px;max-height:calc(100dvh - 40px);padding:0}dialog::backdrop{background:#000b}.dlg-head{position:sticky;top:0;display:flex;justify-content:space-between;align-items:center;padding:10px 10px 10px 16px;border-bottom:1px solid var(--line);background:var(--surface)}.dlg-body{padding:4px 14px 18px}
+.toast{position:fixed;z-index:50;bottom:calc(var(--safe-b) + 84px);left:50%;transform:translateX(-50%) translateY(16px);opacity:0;background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:9px;font-size:14px;transition:.2s;pointer-events:none;white-space:nowrap}.toast.show{opacity:1;transform:translateX(-50%)}
+kbd{font-family:var(--mono);font-size:11px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--muted)}
+.desktop-only{display:none}
+
+/* ---------- tablet and desktop ---------- */
+@media(min-width:960px){
+  body{font-size:15px}
+  .topbar-row{padding:10px 24px;gap:16px}.brand{display:flex;flex-direction:column;line-height:1.2}.brand b{font-size:15px}.brand span{font-size:11px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+  .stage-picker{display:none}.runbook-link{display:inline-flex}.overall-text{display:block;margin-left:auto;font-size:13px;color:var(--muted)}
+  .shell{display:grid;grid-template-columns:300px minmax(0,1fr);max-width:1400px;margin:auto}
+  .panel{position:sticky;top:69px;height:calc(100dvh - 69px);width:auto;transform:none;visibility:visible;border-left:0;border-right:1px solid var(--line);padding:20px 16px;z-index:auto}
+  .panel-head .btn,.scrim{display:none}
+  ol.stages button:hover{background:var(--surface)}
+  main{padding:28px 44px 60px;max-width:980px}
+  .values{grid-template-columns:repeat(auto-fit,minmax(200px,1fr))}.values input{font-size:14px}
+  .stage-head h1{font-size:27px}
+  .bottombar{position:static;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;border:0;padding:22px 0 0}
+  .toast{bottom:28px}
+  .desktop-only{display:block}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+@media print{.topbar,.panel,.bottombar,.copy,.values-card,.scrim{display:none!important}.shell{display:block}body{background:#fff;color:#111}main{padding:0}}
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-row">
+    <div class="brand"><b>Hetzner VPS setup</b><span>Gated walkthrough</span></div>
+    <button class="stage-picker" type="button" id="open-panel" aria-controls="panel" aria-expanded="false"><span class="eyebrow" id="picker-eyebrow"></span><b id="picker-title"></b></button>
+    <span class="overall-text" id="overall-text" aria-live="polite"></span>
+    <button class="btn danger" type="button" id="open-rollback">Rollback</button>
+    <a class="btn runbook-link" href="hetzner-vps.html#hardening">Full runbook ↗</a>
+  </div>
+  <div class="bar"><i id="overall-bar"></i></div>
+</header>
+<button class="scrim" type="button" id="scrim" aria-label="Close stage list" tabindex="-1"></button>
+<div class="shell">
+  <nav class="panel" id="panel" aria-label="Stages">
+    <div class="panel-head"><span class="eyebrow">How you're running it</span><button class="btn ghost" type="button" id="close-panel">Close</button></div>
+    <div class="seg" role="group" aria-label="Execution path">
+      <button type="button" data-path="onestop">One-stop setup.sh</button>
+      <button type="button" data-path="manual">Script by script</button>
+    </div>
+    <span class="eyebrow">Stages</span>
+    <ol class="stages" id="stage-list"></ol>
+    <p class="hint">Progress and values stay in this browser only.<span class="desktop-only"> <kbd>←</kbd> <kbd>→</kbd> move between stages.</span></p>
+    <button class="btn" type="button" id="reset">Reset progress</button>
+  </nav>
+  <main>
+    <details class="card values-card" id="values-card">
+      <summary><span class="eyebrow">Your server values</span><span class="values-count" id="values-count"></span></summary>
+      <div class="values" id="values"></div>
+    </details>
+    <details class="safety">
+      <summary>Safety rules for every stage</summary>
+      <ul>
+        <li>Keep the original root SSH session open until the checklist says a reboot is safe.</li>
+        <li>Test every login from a <strong>second, fresh</strong> session. An existing connection proves nothing.</li>
+        <li>Keep the Hetzner browser console or Rescue System available throughout.</li>
+        <li>Run each mutating script once without <code>--apply</code>, review, then re-run with <code>--apply</code>.</li>
+        <li>No Tailscale, Docker, Codex, Git write credentials, or <code>op</code> before the reusable snapshot exists.</li>
+        <li>Copy only public keys to the VPS. Keep the Hetzner API token off the VPS.</li>
+        <li>When a gate fails, stop. Never compensate by opening SSH to the world or re-enabling root/password SSH.</li>
+      </ul>
+    </details>
+    <article id="stage" aria-live="polite"></article>
+    <div class="bottombar" id="bottombar"></div>
+  </main>
+</div>
+
+<dialog id="rollback" aria-labelledby="rollback-title">
+  <div class="dlg-head"><strong id="rollback-title">Emergency rollback</strong><button class="btn" type="button" id="close-rollback">Close</button></div>
+  <div class="dlg-body" id="rollback-body"></div>
+</dialog>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+"use strict";
+const STORE = "hetzner-setup-walkthrough:v1";
+const today = new Date().toISOString().slice(0, 10);
+
+const FIELDS = [
+  { key: "PUBLIC_IPV4", label: "Public IPv4", hint: "203.0.113.10" },
+  { key: "HOSTNAME", label: "Hostname", hint: "agent-vps" },
+  { key: "TAILSCALE_NAME", label: "Tailscale MagicDNS name", hint: "agent-vps.tailnet.ts.net" },
+  { key: "MAC_TAILSCALE_IPV4", label: "Mac Tailscale IPv4", hint: "100.x.y.z" },
+  { key: "KEY_DIR", label: "Mac public-key folder", hint: "~/Downloads/hetzner-vps-keys", default: "~/Downloads/hetzner-vps-keys" },
+];
+
+const H = "/usr/local/lib/hetzner-hardening";
+const RESUME = { run: "VPS · admin or root", code: "sudo hetzner-agent-bootstrap" };
+
+// Each stage mirrors a numbered section of hetzner-vps-hardening-checklist.md.
+// `onestop` replaces `cmds` when the one-stop setup.sh path is selected.
+const STAGES = [
+  {
+    title: "Prepare identity and recovery", where: ["Mac"], mutates: false, mins: 30,
+    lede: "Everything here is manual and happens before you touch the server.",
+    tasks: [
+      "Confirm the provisioned key is a 1Password <strong>SSH Key</strong> item, and enable Settings › Developer › Use the SSH Agent.",
+      "Register both YubiKeys as 1Password security keys; keep one physically separate as backup.",
+      "Enable Hetzner account 2FA (YubiKey OTP — confirm your models support it).",
+      "Store 1Password and Hetzner recovery material somewhere usable without 1Password or the everyday YubiKey.",
+      "Create separate 1Password SSH keys for <code>admin</code> and <code>coder</code>; download only the public halves.",
+      "Build <code>admin.keys</code> and <code>coder.keys</code> (one public key per line; FIDO2 public keys may go in admin.keys).",
+    ],
+    cmds: [
+      { run: "Mac", code: `install -d -m 0700 {{KEY_DIR}}
+chmod 0600 {{KEY_DIR}}/*.pub
+ssh-keygen -lf {{KEY_DIR}}/bootstrap.pub
+ssh-keygen -lf {{KEY_DIR}}/admin.pub
+ssh-keygen -lf {{KEY_DIR}}/coder.pub
+install -d -m 0700 ~/.ssh
+install -m 0600 {{KEY_DIR}}/admin.pub ~/.ssh/hetzner-admin.pub
+install -m 0600 {{KEY_DIR}}/coder.pub ~/.ssh/hetzner-coder.pub` },
+      { run: "Mac · append to ~/.ssh/config", code: `Host hetzner-bootstrap
+  HostName {{PUBLIC_IPV4}}
+  User root
+  IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+  IdentityFile {{KEY_DIR}}/bootstrap.pub
+  IdentitiesOnly yes
+  ForwardAgent no` },
+    ],
+    gate: [
+      "Both YubiKeys and offline recovery are accounted for.",
+      "Every public-key fingerprint is recorded next to its 1Password item or YubiKey.",
+      "No private key or Hetzner API token is in the repo or the transfer bundle.",
+    ],
+    sources: [["1Password SSH agent", "https://www.1password.dev/ssh/agent"], ["Hetzner 2FA", "https://docs.hetzner.com/general/security-and-identify/two-factor-authentication/"], ["Yubico FIDO2 SSH", "https://developers.yubico.com/SSH/Securing_SSH_with_FIDO2.html"]],
+  },
+  {
+    title: "Set Hetzner control-plane safeguards", where: ["Hetzner Console"], mutates: false, mins: 15,
+    lede: "Lock down the provider side so the first SSH connection is already source-restricted.",
+    tasks: [
+      "Record server ID, name, location, architecture, image, IPv4 and IPv6.",
+      "Confirm Ubuntu 24.04 LTS or 26.04 LTS. Rebuild now if wrong — don't release-upgrade during bootstrap.",
+      "Enable deletion protection and daily backups.",
+      "Attach a Cloud Firewall with exactly one inbound rule: TCP 22 from your trusted IPv4 <code>/32</code> (and IPv6 <code>/128</code> only if used). Leave outbound empty.",
+      "Open the browser console and locate the Rescue controls.",
+    ],
+    cmds: [{ run: "Hetzner browser console (if available)", code: "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" }],
+    note: "If you can't get the host fingerprint independently, mark it TOFU-pending and verify it right after the first connection.",
+    gate: [
+      "Deletion protection and backups are enabled.",
+      "Public SSH is restricted to your trusted source address.",
+      "Console and Rescue access are understood.",
+      "Host fingerprint is recorded or explicitly marked TOFU-pending.",
+    ],
+    sources: [["Creating a firewall", "https://docs.hetzner.com/cloud/firewalls/getting-started/creating-a-firewall/"], ["Firewall FAQ", "https://docs.hetzner.com/cloud/firewalls/faq/"], ["VNC console", "https://docs.hetzner.com/cloud/servers/getting-started/vnc-console/"]],
+  },
+  {
+    title: "First connection and transfer", where: ["Mac", "VPS"], mutates: false, mins: 10,
+    lede: "Verify you're talking to the right machine, then copy the scripts and public keys across.",
+    cmds: [
+      { run: "Mac · terminal 1 (keep open)", code: "ssh hetzner-bootstrap" },
+      { run: "VPS · root, compare with stage 2", code: "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" },
+      { run: "Mac · terminal 2, from the dotfiles root", code: `ssh hetzner-bootstrap \\
+  'install -d -m 0755 ${H}; install -d -m 0700 /root/hetzner-hardening/keys'
+scp \\
+  _scripts/hetzner-vps/lib.sh \\
+  _scripts/hetzner-vps/00-audit.sh \\
+  _scripts/hetzner-vps/10-bootstrap-users.sh \\
+  _scripts/hetzner-vps/20-harden-ssh.sh \\
+  _scripts/hetzner-vps/30-lockdown-ufw-tailscale.sh \\
+  _scripts/hetzner-vps/90-verify.sh \\
+  hetzner-bootstrap:${H}/
+scp {{KEY_DIR}}/admin.keys {{KEY_DIR}}/coder.keys \\
+  hetzner-bootstrap:/root/hetzner-hardening/keys/
+ssh hetzner-bootstrap \\
+  'chmod 0755 ${H}/*.sh; chmod 0600 /root/hetzner-hardening/keys/*'` },
+    ],
+    onestop: [
+      { run: "Mac · terminal 1 (keep open)", code: "ssh hetzner-bootstrap" },
+      { run: "VPS · root, compare with stage 2", code: "ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub" },
+      { run: "Mac · terminal 2, from the dotfiles root", code: `scp -r _scripts/hetzner-vps hetzner-bootstrap:/root/
+ssh -t hetzner-bootstrap 'cd /root/hetzner-vps && ./setup.sh'` },
+      { run: "Optional · distinct keys on first run (on the VPS)", code: `./setup.sh \\
+  --admin-keys /root/hetzner-vps-keys/admin.keys \\
+  --coder-keys /root/hetzner-vps-keys/coder.keys \\
+  --hostname {{HOSTNAME}}` },
+    ],
+    onestopNote: "setup.sh installs itself as <code>sudo hetzner-agent-bootstrap</code>. Re-run that exact command whenever it exits for a reboot, snapshot, or reconnect. Check where you are with <code>--status</code>.",
+    gate: [
+      "Host fingerprint matches the recorded value.",
+      "The transfer contains only shell scripts and public-key files.",
+      "The original root session is still open.",
+    ],
+  },
+  {
+    title: "Audit the untouched host", where: ["VPS"], mutates: false, mins: 10,
+    lede: "Read-only inventory. Nothing changes until every line is explained.",
+    tasks: [
+      "OS release, kernel, disks and mounts match what you provisioned.",
+      "No unexpected failed services; cloud-init is complete.",
+      "Listeners are principally SSH plus provider/system services.",
+      "No unexpected users or authorized keys.",
+    ],
+    cmds: [{ run: "VPS · root", code: `cd ${H}
+./00-audit.sh | tee /root/hetzner-audit-before.txt` }],
+    onestop: [RESUME],
+    onestopNote: "setup.sh shows the audit and asks you to confirm it's understood.",
+    gate: ["Every listener, failed unit, user, and authorized key is explained."],
+  },
+  {
+    title: "Patch Ubuntu; create admin and coder", where: ["VPS", "Mac"], mutates: true, mins: 20,
+    lede: "Dry-run first, compare every printed fingerprint with your records, then apply.",
+    cmds: [
+      { run: "VPS · root · dry run", code: `cd ${H}
+./10-bootstrap-users.sh \\
+  --admin-keys /root/hetzner-hardening/keys/admin.keys \\
+  --coder-keys /root/hetzner-hardening/keys/coder.keys \\
+  --hostname {{HOSTNAME}}` },
+      { run: "VPS · root · apply after fingerprints match", code: `./10-bootstrap-users.sh \\
+  --admin-keys /root/hetzner-hardening/keys/admin.keys \\
+  --coder-keys /root/hetzner-hardening/keys/coder.keys \\
+  --hostname {{HOSTNAME}} \\
+  --apply
+passwd admin` },
+      { run: "Mac · new terminal · expect sudo to work", code: `ssh -o User=admin -o IdentityFile={{KEY_DIR}}/admin.pub \\
+  -o IdentitiesOnly=yes hetzner-bootstrap
+sudo -v
+id` },
+      { run: "Mac · new terminal · expect sudo -n to FAIL", code: `ssh -o User=coder -o IdentityFile={{KEY_DIR}}/coder.pub \\
+  -o IdentitiesOnly=yes hetzner-bootstrap
+id
+sudo -n true` },
+    ],
+    onestop: [RESUME, { run: "VPS · root · set admin's sudo password", code: "passwd admin" }],
+    note: "If <code>/var/run/reboot-required</code> exists: reconfirm console access and both keys, reboot from root, reconnect as both users, and repeat the tests.",
+    gate: [
+      "<code>admin</code> has working key login and sudo.",
+      "<code>coder</code> has working key login and no sudo or docker membership.",
+      "Both still work after any required reboot.",
+      "Baseline packages and update timers installed without errors.",
+    ],
+  },
+  {
+    title: "Disable root and password SSH", where: ["VPS", "Mac"], mutates: true, mins: 10,
+    lede: "Run as admin with a second known-good admin session kept open.",
+    cmds: [
+      { run: "VPS · admin · dry run", code: `cd ${H}
+sudo ./20-harden-ssh.sh --confirmed-fresh-logins` },
+      { run: "VPS · admin · apply", code: "sudo ./20-harden-ssh.sh --confirmed-fresh-logins --apply" },
+      { run: "Mac · new terminal · expect FAILURE", code: `ssh -o PubkeyAuthentication=no \\
+  -o PreferredAuthentications=password \\
+  admin@{{PUBLIC_IPV4}}` },
+      { run: "Mac · expect 'forwardagent no'", code: "ssh -G hetzner-bootstrap | grep -i forwardagent" },
+    ],
+    onestop: [RESUME, { run: "Mac · new terminal · expect FAILURE", code: `ssh -o PubkeyAuthentication=no \\
+  -o PreferredAuthentications=password \\
+  admin@{{PUBLIC_IPV4}}` }, { run: "Mac · expect 'forwardagent no'", code: "ssh -G hetzner-bootstrap | grep -i forwardagent" }],
+    stop: "Don't close the known-good session until every fresh-connection test below has the expected result.",
+    gate: [
+      "Fresh key login as <code>admin</code> succeeds.",
+      "Fresh key login as <code>coder</code> succeeds.",
+      "Root login fails.",
+      "Password-only login fails.",
+      "<code>ForwardAgent</code> reports <code>no</code>.",
+    ],
+    sources: [["Ubuntu OpenSSH hardening", "https://documentation.ubuntu.com/server/how-to/security/openssh-server/"]],
+  },
+  {
+    title: "Reusable pre-Tailscale snapshot", where: ["VPS", "Hetzner Console"], mutates: true, mins: 15,
+    lede: "The clean, clonable baseline: patched OS, users, keys, hardened SSH — no Tailscale state, no credentials.",
+    cmds: [
+      { run: "VPS · admin · Tailscale/UFW failures expected here", code: `cd ${H}
+sudo ./90-verify.sh || true
+! command -v tailscale
+test ! -e /var/lib/tailscale/tailscaled.state
+sudo poweroff` },
+    ],
+    onestop: [RESUME],
+    onestopNote: "setup.sh offers to power off for you, then exits. Resume after the snapshot.",
+    tasks: [
+      "Wait until Hetzner shows the server fully off.",
+      `Create snapshot <code>agent-vps-reusable-pre-tailscale-{{DATE}}</code> and enable its deletion protection.`,
+      "Describe it: <em>Reusable baseline; contains no Tailscale node state and no agent/Git/service credentials.</em>",
+      "Start the server and re-test fresh admin and coder logins over the public IP.",
+    ],
+    gate: [
+      "The protected snapshot predates Tailscale and all development credentials.",
+      "Fresh key-only <code>admin</code> and <code>coder</code> sessions work after restart.",
+      "Root and password SSH remain disabled; daily backups remain enabled.",
+    ],
+    sources: [["Hetzner backups & snapshots", "https://docs.hetzner.com/cloud/servers/backups-snapshots/overview/"]],
+  },
+  {
+    title: "Tailscale: enroll, restrict, prove", where: ["VPS", "Tailscale admin", "Mac"], mutates: true, mins: 25,
+    lede: "Ordinary OpenSSH over Tailscale, reachable only from your Mac. Not the Tailscale SSH feature.",
+    cmds: [
+      { run: "VPS · admin · follow the browser enrollment URL", code: `curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up
+tailscale status
+tailscale ip
+tailscale netcheck` },
+      { run: "Tailscale policy · merge, don't replace", code: `{
+  "tagOwners": {
+    "tag:agent-vps": ["autogroup:admin"]
+  },
+  "grants": [
+    {
+      "src": ["{{MAC_TAILSCALE_IPV4}}/32"],
+      "dst": ["tag:agent-vps"],
+      "ip": ["tcp:22"]
+    }
+  ]
+}` },
+      { run: "Mac · append to ~/.ssh/config", code: `Host hetzner-admin
+  HostName {{TAILSCALE_NAME}}
+  User admin
+  IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+  IdentityFile ~/.ssh/hetzner-admin.pub
+  IdentitiesOnly yes
+  ForwardAgent no
+
+Host hetzner-coder
+  HostName {{TAILSCALE_NAME}}
+  User coder
+  IdentityAgent "~/Library/Group Containers/2BUA8C4S2C.com.1password/t/agent.sock"
+  IdentityFile ~/.ssh/hetzner-coder.pub
+  IdentitiesOnly yes
+  ForwardAgent no` },
+      { run: "Mac · separate fresh terminals", code: `tailscale ping {{TAILSCALE_NAME}}
+ssh hetzner-admin
+ssh hetzner-coder` },
+    ],
+    onestop: null, // same commands; setup.sh offers to run the installer
+    onestopNote: "Run <code>sudo hetzner-agent-bootstrap</code>; it offers to download and run the official installer and walks the policy and expiry questions. The policy and Mac config below are still yours to apply.",
+    tasks: [
+      "Apply <code>tag:agent-vps</code> to the VPS from the Machines page (not to the Mac).",
+      "Review the whole policy: grants are additive, so an existing allow-all defeats the narrow rule.",
+      "Decide key expiry. Recommended: leave it disabled (tag default) and rely on the narrow grant plus account MFA. Record the choice either way.",
+      "If the Mac is re-enrolled with a new IP, update the grant before expecting SSH to work.",
+      "<strong>Termius on your phone?</strong> The grant above admits only the Mac. To SSH from the phone, add the phone's Tailscale IP as a second <code>src</code> entry and add the phone's Termius public key to <code>admin.keys</code>/<code>coder.keys</code>. In Termius, create a host with address <code>{{TAILSCALE_NAME}}</code>, port 22, and username <code>admin</code> or <code>coder</code>.",
+    ],
+    gate: [
+      "Both users connect from the Mac over Tailscale.",
+      "The session you'll use next terminates on the Tailscale IP.",
+      "<code>tailscale status</code> shows the node online with <code>tag:agent-vps</code>.",
+      "TCP 22 grant is narrow and nothing broader bypasses it.",
+      "Key-expiry decision and recovery path are recorded.",
+      "No inbound Tailscale UDP port was opened as an optimization.",
+    ],
+    sources: [["Install on Linux", "https://tailscale.com/docs/install/linux"], ["Grants", "https://tailscale.com/docs/features/access-control/grants"], ["Tags", "https://tailscale.com/docs/features/tags"], ["Key expiry", "https://tailscale.com/docs/features/access-control/key-expiry"]],
+  },
+  {
+    title: "UFW: Tailscale-only SSH", where: ["VPS", "Hetzner Console", "Mac"], mutates: true, mins: 10,
+    lede: "Run from the tested hetzner-admin Tailscale session. Keep a second Tailscale session and the console ready.",
+    cmds: [
+      { run: "VPS · admin via hetzner-admin · dry run", code: `cd ${H}
+sudo ./30-lockdown-ufw-tailscale.sh \\
+  --confirmed-tailscale-ssh \\
+  --reset-ufw` },
+      { run: "VPS · admin · apply", code: `sudo ./30-lockdown-ufw-tailscale.sh \\
+  --confirmed-tailscale-ssh \\
+  --reset-ufw \\
+  --apply` },
+      { run: "Mac · fresh terminals · expect success", code: "ssh hetzner-admin\nssh hetzner-coder" },
+      { run: "Mac · after removing public TCP 22 · expect TIMEOUT", code: "ssh -o ConnectTimeout=5 admin@{{PUBLIC_IPV4}}" },
+    ],
+    onestop: [{ run: "VPS · admin via hetzner-admin", code: "sudo hetzner-agent-bootstrap" }, { run: "Mac · after removing public TCP 22 · expect TIMEOUT", code: "ssh -o ConnectTimeout=5 admin@{{PUBLIC_IPV4}}" }],
+    stop: "Never replace the removed Hetzner firewall rule with 0.0.0.0/0 or ::/0. Add --running-from-hetzner-console only when you really are in the browser console.",
+    tasks: ["After both Tailscale logins succeed, remove the public TCP 22 rule from the Hetzner Cloud Firewall."],
+    gate: [
+      "Fresh SSH-over-Tailscale works for both users.",
+      "Fresh public-IP connections fail.",
+      "UFW and the Hetzner firewall expose no public TCP service.",
+      "A known-good Tailscale session is still open.",
+    ],
+    sources: [["Tailscale UFW lockdown", "https://tailscale.com/docs/how-to/secure-ubuntu-server-with-ufw"]],
+  },
+  {
+    title: "Final host verification", where: ["VPS", "Mac"], mutates: false, mins: 10,
+    lede: "The verifier exits nonzero on host-visible failures. Its warnings are manual checks you sign off here.",
+    cmds: [{ run: "VPS · hetzner-admin", code: `cd ${H}
+set -o pipefail
+sudo ./90-verify.sh | tee ~/hetzner-hardening-verification.txt` }],
+    onestop: [{ run: "VPS · hetzner-admin", code: "sudo hetzner-agent-bootstrap" }],
+    gate: [
+      "Zero verifier failures; every listening socket is expected.",
+      "Hetzner firewall has no public TCP 22 rule, and public-IP SSH fails.",
+      "SSH over Tailscale works for both users, only from the designated Mac.",
+      "Key-expiry choice and recovery path are recorded.",
+      "Deletion protection and backups remain enabled.",
+      "Both YubiKeys and recovery paths remain accounted for.",
+    ],
+  },
+  {
+    title: "Optional DR snapshot", where: ["VPS", "Hetzner Console"], mutates: true, mins: 10, optional: true,
+    lede: "Fast replacement of this exact server. It contains Tailscale identity, so it is not clonable.",
+    cmds: [{ run: "VPS · admin, after 90-verify.sh passes", code: "sudo poweroff" }],
+    onestop: [{ run: "VPS · admin", code: "sudo hetzner-agent-bootstrap" }],
+    tasks: [
+      `Create <code>agent-vps-dr-nonclonable-{{DATE}}</code> once fully off; enable deletion protection.`,
+      "Describe it: <em>Contains Tailscale identity. Never boot concurrently with the original. A clone must be reset and re-enrolled.</em>",
+      "Restart and re-test both SSH-over-Tailscale users.",
+    ],
+    stop: "Never boot this snapshot alongside the original. Never delete /var/lib/tailscale over your only Tailscale SSH path.",
+    gate: ["Skipped, or: the DR snapshot is protected, labelled, and both users work after restart."],
+    sources: [["Duplicate node key", "https://tailscale.com/docs/reference/troubleshooting/network-configuration/multiple-devices-same-100.x-ip-address"], ["Uninstall/reset", "https://tailscale.com/docs/features/client/uninstall"]],
+  },
+  {
+    title: "Hand off to development", where: ["VPS"], mutates: false, mins: 5,
+    lede: "Hardening is done. Continue with the development phases in the coding plan.",
+    tasks: [
+      "Install Codex only as <code>coder</code>, with workspace-write sandboxing and approvals; agent network off by default.",
+      "Keep the Hetzner API token and personal 1Password vault off the VPS; use repository-scoped Git credentials.",
+      "Don't add <code>coder</code> to the rootful <code>docker</code> group; use rootless containers or a disposable VPS for untrusted code.",
+      "For web projects, complete <a href=\"hetzner-vps.html#plan--phase-5a---give-the-agent-a-clickable-debuggable-web-app\">development Phase 5a</a> (headless browser gate) before calling the environment ready.",
+    ],
+    gate: ["I've read the development constraints and know where Phase 5a lives."],
+  },
+];
+
+const ROLLBACK = [
+  { title: "SSH policy caused a lockout", body: "From the Hetzner console or Rescue System. If the script reported a backup under <code>/var/backups</code>, restore that instead of removing the drop-in.",
+    code: `rm -f /etc/ssh/sshd_config.d/00-agent-host-hardening.conf
+sshd -t
+systemctl reload ssh` },
+  { title: "UFW caused a lockout", body: "From the Hetzner console. Then add temporary public TCP 22 in the Hetzner firewall only from your current trusted <code>/32</code> or <code>/128</code> while diagnosing.",
+    code: `ufw disable
+ls -1t /var/backups/ufw-before-agent-lockdown.*.tgz
+tar -C /etc -xzf /var/backups/<SELECTED-UFW-BACKUP>.tgz
+ufw enable
+ufw status verbose` },
+  { title: "Authorized keys are wrong", body: "Use the still-open root session, console, or Rescue System to compare fingerprints and repair the user's <code>authorized_keys</code>. Never transfer a private key to fix this." },
+  { title: "General rule", body: "Recover through the provider console/Rescue path or restore the pre-credential snapshot. Never solve a lockout by enabling public root/password SSH." },
+];
+
+// ---------- state ----------
+let state = { path: "onestop", current: 0, values: {}, gates: {} };
+try { Object.assign(state, JSON.parse(localStorage.getItem(STORE) || "{}")); } catch {}
+const save = () => { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch {} };
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const val = k => k === "DATE" ? today : (state.values[k] || FIELDS.find(f => f.key === k)?.default || "");
+const desktop = matchMedia("(min-width: 960px)");
+
+// Substitute values; `html` wraps them so filled vs. missing values stand out.
+function fill(text, html) {
+  return text.replace(/\{\{(\w+)\}\}/g, (_, k) => {
+    const v = val(k);
+    if (!html) return v || `<${k}>`;
+    return v ? `<span class="v">${esc(v)}</span>` : `<span class="ph">&lt;${k}&gt;</span>`;
+  });
+}
+// Rich text from STAGES is trusted markup; only the substituted values are escaped.
+const fillRich = t => t.replace(/\{\{(\w+)\}\}/g, (_, k) => esc(val(k) || `<${k}>`));
+
+const gateDone = i => { const g = state.gates[i] || []; return STAGES[i].gate.every((_, j) => g[j]); };
+const gateCount = i => (state.gates[i] || []).filter(Boolean).length;
+
+// Where a command runs, so phone users can tell Termius commands from Mac ones.
+function kind(run) {
+  if (/^VPS/.test(run)) return ["vps", "Termius"];
+  if (/^Mac/.test(run)) return ["mac", "Mac"];
+  return ["web", "Browser"];
+}
+
+// ---------- render ----------
+function renderValues() {
+  $("#values").innerHTML = FIELDS.map(f => `<label>${f.label}<input data-key="${f.key}" placeholder="${esc(f.hint)}" value="${esc(state.values[f.key] ?? f.default ?? "")}" inputmode="${f.key === "KEY_DIR" ? "text" : "url"}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>`).join("")
+    + `<p>Non-secret values only. Commands fill in as you type.</p>`;
+  renderValueCount();
+  if (!FIELDS.some(f => state.values[f.key])) $("#values-card").open = true;
+}
+function renderValueCount() {
+  const set = FIELDS.filter(f => val(f.key)).length;
+  $("#values-count").textContent = `${set} of ${FIELDS.length} set`;
+}
+
+function renderNav() {
+  const i = state.current, s = STAGES[i];
+  $("#stage-list").innerHTML = STAGES.map((st, k) => {
+    const cls = gateDone(k) ? "done" : gateCount(k) ? "partial" : "";
+    return `<li class="${cls}"><button type="button" data-go="${k}" ${k === i ? 'aria-current="step"' : ""}><span class="dot">${gateDone(k) ? "✓" : k + 1}</span><span class="stage-name">${esc(st.title)}${st.optional ? " <small style='color:var(--dim)'>(optional)</small>" : ""}<span class="stage-where">${st.where.join(" · ")}</span></span></button></li>`;
+  }).join("");
+  document.querySelectorAll("[data-path]").forEach(b => b.setAttribute("aria-pressed", b.dataset.path === state.path));
+  const done = STAGES.filter((_, k) => gateDone(k)).length;
+  const left = STAGES.reduce((m, st, k) => m + (gateDone(k) ? 0 : st.mins), 0);
+  $("#overall-bar").style.width = `${(done / STAGES.length) * 100}%`;
+  $("#overall-text").textContent = `${done}/${STAGES.length} gates · ~${left} min left`;
+  $("#picker-eyebrow").textContent = `Stage ${i + 1}/${STAGES.length} · ${done} passed · ~${left} min left`;
+  $("#picker-title").textContent = s.title;
+}
+
+function cmdBlock(c, idx) {
+  const [k, label] = kind(c.run);
+  return `<div class="cmd"><div class="cmd-head"><span class="run"><span class="kind ${k}">${label}</span>${esc(c.run)}</span><button class="copy" type="button" data-copy="${idx}">Copy</button></div><pre><code>${fill(esc(c.code), true)}</code></pre></div>`;
+}
+
+let visibleCmds = [];
+function renderStage() {
+  const i = state.current, s = STAGES[i];
+  const onestop = state.path === "onestop";
+  visibleCmds = (onestop && s.onestop) ? s.onestop : (s.cmds || []);
+  const passed = gateDone(i), g = state.gates[i] || [];
+  const prereqOpen = STAGES.slice(0, i).findIndex((_, k) => !gateDone(k) && !STAGES[k].optional);
+  $("#stage").innerHTML = `
+    <div class="stage-head"><span class="eyebrow">Stage ${i + 1} of ${STAGES.length} · runbook §${i + 1}</span><h1>${esc(s.title)}</h1></div>
+    <div class="chips">${s.where.map(w => `<span class="chip where">${esc(w)}</span>`).join("")}<span class="chip ${s.mutates ? "mut" : ""}">${s.mutates ? "Changes the server" : "Read-only / manual"}</span><span class="chip">~${s.mins} min</span>${s.optional ? '<span class="chip">Optional</span>' : ""}</div>
+    ${prereqOpen >= 0 ? `<div class="callout">Stage ${prereqOpen + 1} (“${esc(STAGES[prereqOpen].title)}”) hasn't passed its gate yet. The runbook says to stop until it does.</div>` : ""}
+    <p class="lede">${s.lede}</p>
+    ${onestop && s.onestopNote ? `<div class="callout go">${s.onestopNote}</div>` : ""}
+    ${s.stop ? `<div class="callout stop">${s.stop}</div>` : ""}
+    ${s.tasks ? `<h2>Do this</h2><ul class="tasks">${s.tasks.map(t => `<li><span>${fillRich(t)}</span></li>`).join("")}</ul>` : ""}
+    ${visibleCmds.length ? `<h2>Commands</h2>${visibleCmds.map(cmdBlock).join("")}` : ""}
+    ${s.note ? `<div class="callout">${s.note}</div>` : ""}
+    <h2>Stop / go gate</h2>
+    <section class="card gate-card ${passed ? "passed" : ""}">
+      <div class="gate-title"><strong>Gate ${i + 1}</strong><span class="gate-status">${passed ? "Passed — safe to continue" : `${gateCount(i)} of ${s.gate.length} confirmed`}</span></div>
+      <ul class="gate">${s.gate.map((t, j) => `<li><label><input type="checkbox" data-gate="${j}" ${g[j] ? "checked" : ""}><span>${t}</span></label></li>`).join("")}</ul>
+    </section>
+    ${s.sources ? `<p class="sources">Sources: ${s.sources.map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener">${esc(n)}</a>`).join("")}</p>` : ""}`;
+  const last = i === STAGES.length - 1;
+  $("#bottombar").innerHTML = `
+    <button class="btn" type="button" data-go="${i - 1}" ${i === 0 ? "disabled" : ""} aria-label="Previous stage">←<span class="desktop-only">&nbsp;Previous</span></button>
+    <div class="status"><b>${passed ? "Gate passed" : `${gateCount(i)}/${s.gate.length} checks`}</b>Stage ${i + 1} of ${STAGES.length}</div>
+    ${last ? `<span class="btn ${passed ? "primary" : ""}" aria-hidden="true">${passed ? "Done 🎉" : "Last"}</span>` : `<button class="btn ${passed ? "primary" : ""}" type="button" data-go="${i + 1}">Next →</button>`}`;
+}
+
+function render() { renderNav(); renderStage(); }
+
+function go(i) {
+  if (i < 0 || i >= STAGES.length) return;
+  state.current = i; save(); render(); closePanel();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function openPanel() { $("#panel").classList.add("open"); $("#scrim").classList.add("open"); $("#open-panel").setAttribute("aria-expanded", "true"); }
+function closePanel() { $("#panel").classList.remove("open"); $("#scrim").classList.remove("open"); $("#open-panel").setAttribute("aria-expanded", "false"); }
+
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 1600); }
+
+// Clipboard API needs a secure context (https or localhost); fall back for file:// and plain http.
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const ta = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+  ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+  document.body.append(ta); ta.select(); ta.setSelectionRange(0, text.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch {}
+  ta.remove(); return ok;
+}
+
+// ---------- events ----------
+document.addEventListener("click", async e => {
+  const g = e.target.closest("[data-go]"); if (g) return go(+g.dataset.go);
+  const p = e.target.closest("[data-path]"); if (p) { state.path = p.dataset.path; save(); return render(); }
+  const c = e.target.closest("[data-copy]");
+  if (c) {
+    const text = fill(visibleCmds[+c.dataset.copy].code, false);
+    if (!(await copyText(text))) return toast("Copy blocked — long-press the text instead");
+    c.textContent = "Copied"; c.classList.add("copied");
+    setTimeout(() => { c.textContent = "Copy"; c.classList.remove("copied"); }, 1400);
+    if (/<[A-Z_0-9]+>/.test(text)) toast("Copied — still has placeholders");
+  }
+});
+document.addEventListener("change", e => {
+  const g = e.target.closest("[data-gate]"); if (!g) return;
+  const i = state.current; (state.gates[i] ||= [])[+g.dataset.gate] = g.checked;
+  save(); render();
+  if (gateDone(i)) toast(`Gate ${i + 1} passed`);
+});
+$("#values").addEventListener("input", e => {
+  const k = e.target.dataset.key; if (!k) return;
+  state.values[k] = e.target.value.trim(); save(); renderValueCount(); renderStage();
+});
+$("#reset").addEventListener("click", () => {
+  if (!confirm("Clear all gate checkmarks? Your server values are kept.")) return;
+  state.gates = {}; state.current = 0; save(); render(); closePanel();
+});
+$("#open-panel").addEventListener("click", openPanel);
+$("#close-panel").addEventListener("click", closePanel);
+$("#scrim").addEventListener("click", closePanel);
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") return closePanel();
+  if (e.target.matches("input") || e.metaKey || e.ctrlKey || e.altKey || $("#rollback").open) return;
+  if (e.key === "ArrowRight") go(state.current + 1);
+  if (e.key === "ArrowLeft") go(state.current - 1);
+});
+desktop.addEventListener("change", closePanel);
+$("#rollback-body").innerHTML = ROLLBACK.map(r => `<h2>${r.title}</h2><p style="font-size:15px;color:#c7cbce;margin:0 0 8px">${r.body}</p>${r.code ? `<div class="cmd"><div class="cmd-head"><span class="run"><span class="kind web">Console</span>Hetzner console / Rescue · root</span></div><pre><code>${esc(r.code)}</code></pre></div>` : ""}`).join("");
+$("#open-rollback").addEventListener("click", () => $("#rollback").showModal());
+$("#close-rollback").addEventListener("click", () => $("#rollback").close());
+
+renderValues(); render();
+</script>
+</body>
+</html>

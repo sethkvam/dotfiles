@@ -43,3 +43,12 @@ commands succeed.
 Treat one-time repository creation as a manual host action under the current
 hardening policy. After the repository exists, return to connector-first or
 exact-command approval for routine issue and pull-request operations.
+
+## Subagent fan-out
+
+You may fan work out to Haiku subagents on your own judgment, without asking first,
+when the work splits into independent pieces and each result can be checked quickly
+and objectively (broad searches, long log triage, variants against fast tests, parallel
+bug hypotheses). Plan, choose, and verify results yourself; keep edits, review, and
+judgment calls on the main model. Don't parallelize checks that share build output or
+a single host. Say when you fanned out and how many workers ran.

@@ -13,6 +13,10 @@ Start with the [macOS setup guide](setup.md) for new and existing machines.
 - [Codex worktree environments](codex-worktree-environments.md)
 - [Interactive Hetzner VPS field guide](hetzner-vps.html) — the coding plan and
   hardening checklist in one offline, mobile-friendly page.
+- [Hetzner VPS setup walkthrough](hetzner-vps-setup.html) — the hardening
+  runbook as gated stages, with commands filled in from your server values.
+  `bash _scripts/serve-hetzner-setup.sh` shares it with your tailnet (for
+  example, a phone running Termius) until Ctrl-C.
 
 Runtime versions belong to mise. The Brewfile owns Homebrew packages and
 persistent npm/uv tools. Bun globals have an exact restore manifest; see
