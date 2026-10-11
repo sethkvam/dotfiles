@@ -156,7 +156,7 @@ trap 'stop_ticker; printf "\n"; say "$warning" " Cancelled. Details: $run_log"; 
 trap 'exit 143' TERM
 if [[ -f $manifest ]]; then cp -p "$manifest" "$work_dir/manifest"; else : > "$work_dir/manifest"; fi
 for file in rows selected brew-candidates mise-candidates bun-candidates manual manual-commands manual-details \
-  choices-mise choices-bun choices-omz; do : > "$work_dir/$file"; done
+  choices-mise choices-bun choices-omz note-keys; do : > "$work_dir/$file"; done
 started=$SECONDS
 scan_seconds=0
 apply_started=''
@@ -487,15 +487,20 @@ step_line() {
   printf -v line '   %s  %-5s %s' "$icon" "$step_number/$total" "$label"
   printf '\r\033[K%s  %s' "$(say "$color" "$line")" "$(say "$muted" "$tail")"
 }
-show_notes() {
+note_lines() {
   awk '
     { lower = tolower($0) }
     lower ~ /warning:|error:|(^|[[:space:]])warn([[:space:]:]|$)|caveats|shadowed|not trusted|blocked/ { active = 1 }
     /^==>/ && lower !~ /caveats/ { active = 0 }
     /^(Removing:|installed |Resolving |Resolved,|Saved lockfile|[0-9]+ packages installed)/ { active = 0 }
-    active { if (printed < 12) { print "        │ " $0; printed++ } else clipped = 1 }
-    END { if (clipped) print "        │ … more in the log" }
+    active
   ' "$1"
+}
+show_notes() {
+  note_lines "$1" | awk '
+    { if (NR <= 12) print "        │ " $0; else clipped = 1 }
+    END { if (clipped) print "        │ … more in the log" }
+  '
 }
 run_step() {
   local label=$1 display=$2 step_started=$SECONDS result=0 step_log
@@ -535,8 +540,18 @@ run_step() {
   fi
   step_line '✓' "$success" "$label" "$(duration "$((SECONDS - step_started))")"; printf '\n'
   if grep -Eiq 'warning:|error:|(^|[[:space:]])warn([[:space:]:]|$)|caveats|shadowed|not trusted|blocked' "$step_log"; then
-    notes_count=$((notes_count + 1))
-    [[ $verbose == yes || $display == terminal ]] || say "$warning" "$(show_notes "$step_log")"
+    # Identical notes from several steps (such as one Homebrew tap warning)
+    # are shown and counted once; later steps point back to the first.
+    local note_key first_step
+    note_key=$(note_lines "$step_log" | cksum | tr ' ' '-')
+    first_step=$(awk -v key="$note_key" '$1 == key { print $2; exit }' "$work_dir/note-keys")
+    if [[ -n $first_step ]]; then
+      [[ $verbose == yes || $display == terminal ]] || say "$muted" "        │ same note as step $first_step"
+    else
+      printf '%s %s\n' "$note_key" "$step_number" >> "$work_dir/note-keys"
+      notes_count=$((notes_count + 1))
+      [[ $verbose == yes || $display == terminal ]] || say "$warning" "$(show_notes "$step_log")"
+    fi
   fi
 }
 # After a failure, ask whether to keep going; the default stops the queue.

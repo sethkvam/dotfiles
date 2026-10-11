@@ -41,7 +41,9 @@ stages:
 5. **Apply.** Each step gets one live line with its position, spinner, elapsed
    time, and an overall progress bar, then a ✓ or ✗ completion line. Warning
    and caveat excerpts appear beneath it, trimmed; complete output stays in
-   the log. A summary card closes the run.
+   the log. A note identical to an earlier step's, such as one Homebrew tap
+   warning repeated by every formula, is shown and counted once; later steps
+   say `same note as step N`. A summary card closes the run.
 
 Gum is declared in `homebrew/Brewfile`; install it with `brew install gum`.
 

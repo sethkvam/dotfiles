@@ -242,6 +242,8 @@ esac
         self.assertNotIn("trusted@2.0.0", audit)
         self.assertIn("24.0.0 → 24.1.0", output)
         self.assertNotIn("24.0.0 → 26.0.0", output)
+        self.assertEqual(output.count("fixture warning remains visible"), 1)
+        self.assertIn("same note as step 1", output)
         self.assertEqual(self.manifest.read_text(), self.original.replace("@1.0.0\n", "@2.0.0\n"))
         self.assertEqual(self.manifest.stat().st_mode & 0o777, 0o640)
         self.assertEqual(self.result.read_text(), "updated\n")
