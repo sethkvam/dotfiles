@@ -204,10 +204,14 @@ scan_tools() {
       printf 'Invalid Bun global manifest entry: %s\n' "$package" >&2; return 1
     fi
     if [[ ${trust_mode:-} == trust ]]; then
-      printf '%s\t%s\n' "$name" "$pinned" >> "$work_dir/manual"
+      # Hold a trusted package only when no registry tag points at its pin.
+      runtime exec -- npm view "$name" dist-tags --json > "$work_dir/tags.json" || return
+      jq -e --arg pinned "$pinned" 'any(.[]; . == $pinned)' "$work_dir/tags.json" > /dev/null && continue
+      tags=$(jq -r 'to_entries | map("\(.key) \(.value)") | join(", ")' "$work_dir/tags.json") || return
+      printf '%s\t%s\t%s\n' "$name" "$pinned" "$tags" >> "$work_dir/manual"
       manual_review_commands "$name" "$pinned" >> "$work_dir/manual-commands"
       printf '\n%s (%s): manual postinstall review; registry tags:\n' "$name" "$pinned" >> "$work_dir/manual-details"
-      runtime exec -- npm view "$name" dist-tags >> "$work_dir/manual-details" || return
+      printf '%s\n' "$tags" >> "$work_dir/manual-details"
       printf 'Review the exact version and its lifecycle scripts before installing.\n' >> "$work_dir/manual-details"
       manual_review_commands "$name" "$pinned" | sed 's/^/   /' >> "$work_dir/manual-details"
       continue
@@ -261,7 +265,7 @@ if [[ $demo == yes ]]; then
     printf 'mise\tbun\t1.2.22\t1.3.0\tbumps pin\tmise:bun\n' > "$work_dir/choices-mise"
     printf 'mise\tnode\t24.9.0\t24.10.0\tkeeps lts\tmise:node\n' >> "$work_dir/choices-mise"
     printf 'bun\t@mermaid-js/mermaid-cli\t11.11.0\t11.12.0\tsaves pin\tbun:@mermaid-js/mermaid-cli\n' > "$work_dir/choices-bun"
-    printf '@opencode-ai/cli\t0.0.0-beta-18684\n' > "$work_dir/manual"
+    printf '@opencode-ai/cli\t0.0.0-beta-18684\tbeta 0.0.0-beta-18702\n' > "$work_dir/manual"
     printf 'npm view @opencode-ai/cli@0.0.0-beta-18684 scripts repository.url dist.tarball\n' > "$work_dir/manual-commands"
   }
   scan_omz() {
@@ -382,10 +386,10 @@ done
 say "$muted" "   ${status%   }"
 if (( manual_count > 0 )); then
   held=()
-  while IFS=$'\t' read -r name pinned; do held+=("$name @ $pinned"); done < "$work_dir/manual"
+  while IFS=$'\t' read -r name pinned tags; do held+=("$name @ $pinned → $tags"); done < "$work_dir/manual"
   printf '\n'
-  card "$warning" "⚑ Held for postinstall review" "${held[@]}"
-  say "$text_color" '   These packages run postinstall code. Start with these read-only checks:'
+  card "$warning" "⚑ New release held for postinstall review" "${held[@]}"
+  say "$text_color" '   These releases run postinstall code. Review the exact version before installing; start with:'
   while IFS= read -r line; do say "$muted" "     $line"; done < "$work_dir/manual-commands"
   say "$muted" "   Full review / apply steps: STOWED/npm/readme.md"
 fi

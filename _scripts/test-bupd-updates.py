@@ -105,7 +105,8 @@ upgrade) echo "INSTALL mise $*" >> "$TEST_AUDIT"; echo "updated runtime" ;;
 exec)
   tool=$3; shift 3
   if [[ "$tool" == npm && "$1" == view ]]; then
-    if [[ "$3" == dist-tags ]]; then echo '{"beta":"2.0.0"}'
+    if [[ "$3" == dist-tags && "$TEST_CURRENT" == yes ]]; then echo '{"beta":"1.0.0"}'
+    elif [[ "$3" == dist-tags ]]; then echo '{"beta":"2.0.0"}'
     elif [[ "$TEST_CURRENT" == yes ]]; then echo "1.0.0"
     else echo "2.0.0"; fi
     exit 0
@@ -344,6 +345,7 @@ esac
         self.assertEqual(code, 0, output)
         self.assertIn("✓ omz", output)
         self.assertIn("Everything is current", output)
+        self.assertNotIn("postinstall review", output)
         self.assertNotIn("gum choose", self.audit.read_text())
         self.assertEqual(self.result.read_text(), "")
 

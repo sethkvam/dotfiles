@@ -28,8 +28,10 @@ stages:
 2. **Review.** One table lists every available update with installed and
    available versions, the size of the change (major, minor, patch), and notes
    such as `keeps lts`, `saves pin`, or `cask · may need password`. It stays in
-   scrollback. Packages held for manual postinstall review get their own box,
-   followed by copyable read-only check commands.
+   scrollback. A trusted package whose pin matches none of its registry
+   dist-tags gets its own held box with those tags, followed by copyable
+   read-only check commands. A trusted pin that a tag still points at is
+   current and stays out of the review.
 3. **Choose.** One checklist: arrows move, `x` or Tab toggles (Gum 2.0.2
    ignores space), `a` toggles all, Enter continues, Esc or Ctrl+C cancels.
    Everything starts ticked except
@@ -98,14 +100,14 @@ real packages.
 ## Manual postinstall review
 
 A `trust` marker records a reviewed lifecycle exception. `bupd` keeps these
-packages out of automatic updates so a new release gets its own review.
-Registry tags describe available releases; the held pin can still be current.
+packages out of automatic updates so a new release gets its own review, and
+shows them as held only when no registry dist-tag points at the pinned version.
 Keeping the pin and doing nothing is a valid choice.
 
 For OpenCode2, first inspect the pinned metadata and the installed script:
 
 ```bash
-npm view '@opencode-ai/cli@0.0.0-beta-18684' scripts repository.url dist.tarball
+npm view '@opencode-ai/cli@0.0.0-beta-19271' scripts repository.url dist.tarball
 less "${BUN_INSTALL:-$HOME/.bun}/install/global/node_modules/@opencode-ai/cli/package.json" \
      "${BUN_INSTALL:-$HOME/.bun}/install/global/node_modules/@opencode-ai/cli/postinstall.mjs"
 npm view '@opencode-ai/cli' dist-tags --json
@@ -118,7 +120,7 @@ tarball in a temporary directory with package lifecycle scripts disabled:
 
 ```bash
 review_name='@opencode-ai/cli'
-review_version='0.0.0-beta-18684'
+review_version='0.0.0-beta-19271'
 review_dir=$(mktemp -d "${TMPDIR:-/tmp}/bupd-review.XXXXXX")
 npm view "$review_name@$review_version" scripts repository.url optionalDependencies dist --json
 npm pack "$review_name@$review_version" --ignore-scripts --json \
