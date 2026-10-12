@@ -105,8 +105,6 @@ Formulae are command-line tools and libraries installed by Homebrew.
 
 | Item                                                                              | What it does                                                                           |
 | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [`shellcheck`](https://www.shellcheck.net/)                                       | Finds bugs and portability problems in shell scripts.                                  |
-| [`actionlint`](https://rhysd.github.io/actionlint/)                               | Checks GitHub Actions workflow files for syntax and semantic errors.                   |
 | [`bat`](https://github.com/sharkdp/bat)                                           | Displays files with syntax highlighting, Git integration, and paging.                  |
 | [`bat-extras`](https://github.com/eth-p/bat-extras)                               | Adds helper scripts that integrate `bat` with tools such as `man`, `grep`, and `diff`. |
 | [`coreutils`](https://www.gnu.org/software/coreutils/)                            | Provides GNU file, shell, and text-processing utilities.                               |
@@ -121,12 +119,10 @@ Formulae are command-line tools and libraries installed by Homebrew.
 | [`herdr`](https://herdr.dev/)                                                     | Multiplexes coding agents in terminal-based workflows.                                 |
 | [`jq`](https://jqlang.github.io/jq/)                                              | Filters, transforms, and queries JSON from the command line.                           |
 | [`mise`](https://mise.jdx.dev/)                                                   | Installs and selects project-specific language runtimes and tools.                     |
-| [`sqlite`](https://sqlite.org/index.html)                                         | Provides the SQLite database engine and command-line shell.                            |
 | [`ripgrep`](https://github.com/BurntSushi/ripgrep)                                | Searches text recursively with fast, Git-aware defaults.                               |
 | [`opencode`](https://opencode.ai/)                                                | Runs an open-source AI coding agent in the terminal.                                   |
 | [`pkgconf`](https://github.com/pkgconf/pkgconf)                                   | Resolves compiler and linker flags from package metadata.                              |
 | [`powershell`](https://learn.microsoft.com/powershell/)                           | Provides Microsoft's cross-platform command shell and scripting language.              |
-| [`prek`](https://prek.j178.dev/)                                                  | Runs and manages pre-commit hooks with a fast Rust implementation.                     |
 | [`rustup`](https://rust-lang.github.io/rustup/)                                   | Installs and switches Rust toolchains and targets.                                     |
 | [`sdl2-compat`](https://github.com/libsdl-org/sdl2-compat)                        | Runs SDL2 software through an SDL3-backed compatibility layer.                         |
 | [`sevenzip`](https://7-zip.org/)                                                  | Creates and extracts 7-Zip and other archive formats.                                  |
@@ -135,7 +131,6 @@ Formulae are command-line tools and libraries installed by Homebrew.
 | [`trash`](https://github.com/ali-rantakari/trash)                                 | Moves files and folders to the macOS Trash from the command line.                      |
 | [`tree`](https://oldmanprogrammer.net/source.php?dir=projects/tree)               | Displays directory structures as indented trees.                                       |
 | [`uv`](https://docs.astral.sh/uv/)                                               | Manages Python projects, environments, dependencies, and standalone CLI tools.          |
-| [`zizmor`](https://docs.zizmor.sh/)                                               | Audits GitHub Actions workflows for security problems.                                 |
 | [`zsh-syntax-highlighting`](https://github.com/zsh-users/zsh-syntax-highlighting) | Adds interactive syntax highlighting to Zsh.                                           |
 
 ## Casks
@@ -180,8 +175,8 @@ These Python CLI tools are installed through the Brewfile's `uv` stanza.
 
 Project linters and formatters such as Ruff and Black belong in each project's
 `pyproject.toml` and lockfile. Use `uvx` for an occasional unpinned run instead
-of adding another global tool entry. `prek`, declared above as a Homebrew
-formula, is the global pre-commit hook runner.
+of adding another global tool entry. `prek`, pinned in the mise config with
+the other validation tools, is the global pre-commit hook runner.
 
 ## Global npm packages
 
