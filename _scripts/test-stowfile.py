@@ -134,6 +134,33 @@ class StowRunnerTest(unittest.TestCase):
         self.assertFalse((self.target / ".codex/__pycache__").exists())
         self.assertFalse((self.target / ".codex/fixture.pyc").exists())
 
+    def test_skill_metadata_stays_in_checkout_and_preserves_host_files(self) -> None:
+        paths = ("skills-lock.json", ".agents/.skill-lock.json", ".agents/skills-readme.md")
+        for relative in paths:
+            source = self.repo / "STOWED/agents" / relative
+            source.parent.mkdir(parents=True, exist_ok=True)
+            source.write_text("repository skill metadata\n")
+
+        for args in (("-S",), ("-R",)):
+            result = self.run_stow(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for relative in paths:
+                self.assertFalse(os.path.lexists(self.target / relative), relative)
+
+        for relative in paths:
+            local = self.target / relative
+            local.parent.mkdir(parents=True, exist_ok=True)
+            local.write_text("host-owned metadata\n")
+        for args in (("-R",), ("-D",)):
+            result = self.run_stow(*args)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for relative in paths:
+                local = self.target / relative
+                self.assertFalse(local.is_symlink(), relative)
+                self.assertEqual(local.read_text(), "host-owned metadata\n")
+                source = self.repo / "STOWED/agents" / relative
+                self.assertEqual(source.read_text(), "repository skill metadata\n")
+
     def test_skill_directory_links_survive_restow_and_preserve_other_skills(self) -> None:
         roots = (".agents/skills", ".codex/skills", ".config/opencode/skills")
         for root in roots:

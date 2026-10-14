@@ -11,6 +11,10 @@
 ^/\.claude/skills(/|$)
 ^/\.codex/skills(/|$)
 ^/\.config/opencode/skills(/|$)
+# Skill updater metadata and library documentation belong to the checkout.
+^/skills-lock\.json$
+^/\.agents/\.skill-lock\.json$
+^/\.agents/skills-readme\.md$
 # Editor backup and autosave files (Stow's built-in defaults).
 .+~
 \#.*\#
