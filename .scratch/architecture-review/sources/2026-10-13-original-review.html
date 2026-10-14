@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Architecture review for .dotfiles</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script type="module">
+      import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+      mermaid.initialize({ startOnLoad: true, theme: "neutral", securityLevel: "loose" });
+    </script>
+    <style>
+      .seam { border-style: dashed; }
+      .leak { color: #dc2626; border-color: #dc2626; }
+      .deep { background: linear-gradient(135deg, #0f172a, #1e293b); color: #f8fafc; }
+      .schem { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+      .mermaid { display: flex; justify-content: center; }
+    </style>
+  </head>
+  <body>
+    <main class="bg-stone-50 text-slate-900 font-sans rounded-xl px-5 py-10 sm:px-8">
+      <div class="max-w-5xl mx-auto space-y-12">
+        <header class="space-y-4">
+          <p class="text-xs uppercase tracking-wider text-slate-500">Architecture review · 2026-10-13 · branch t3/835b79a3</p>
+          <h1 class="font-serif text-3xl">.dotfiles: deepening opportunities</h1>
+          <p class="text-sm text-slate-600">Scope: hot spots from the last 150 commits (<span class="font-mono">_scripts/</span>, <span class="font-mono">STOWED/agents</span>, bupd, the limit watcher, the skill cabinet). Claims marked <span class="font-semibold text-emerald-700">verified</span> were checked on this host.</p>
+          <div class="flex flex-wrap gap-4 text-xs text-slate-600">
+            <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 border border-slate-400 bg-white rounded-sm"></span>module</span>
+            <span class="flex items-center gap-2"><span class="inline-block w-5 h-0 border-t-2 border-dashed border-slate-500"></span>seam</span>
+            <span class="flex items-center gap-2"><span class="inline-block w-5 h-0 border-t-2 border-red-600"></span>leakage</span>
+            <span class="flex items-center gap-2"><span class="inline-block w-5 h-4 deep rounded-sm"></span>deep module</span>
+          </div>
+        </header>
+
+        <section id="candidates" class="space-y-10">
+
+          <!-- 1 -->
+          <article id="stow-runner" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+            <div class="space-y-2">
+              <div class="flex flex-wrap gap-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Strong</span>
+                <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">local-substitutable</span>
+              </div>
+              <h2 class="font-serif text-2xl">1 · Deepen the Stow runner around one package table</h2>
+              <ul class="font-mono text-sm text-slate-600 leading-6">
+                <li>_scripts/stowfile.sh:42 <span class="text-slate-400">(packages=(…))</span></li>
+                <li>_scripts/install-codex-limit-watch.py:15 <span class="text-slate-400">(FILES)</span></li>
+                <li>_scripts/link-agent-skills.py</li>
+                <li>STOWED/*/.stow-local-ignore ×6 · STOWED/stow/.stow-global-ignore</li>
+                <li>_scripts/test-stowfile.py:23 · _scripts/test-local-config.py:38</li>
+              </ul>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4">
+              <div class="rounded-lg border border-slate-200 p-4">
+                <p class="schem text-slate-500 mb-3">Before · package knowledge in 5 places</p>
+                <div class="grid grid-cols-2 gap-2 text-xs">
+                  <div class="border border-slate-400 rounded p-2"><div class="schem text-slate-500">stowfile.sh</div>12 names, watcher skipped by comment</div>
+                  <div class="border border-slate-400 rounded p-2"><div class="schem text-slate-500">CLI --ignore</div>__pycache__, .pyc</div>
+                  <div class="border border-slate-400 rounded p-2"><div class="schem text-slate-500">6 local ignores</div>each repeats <span class="font-mono">.+~</span>, <span class="font-mono">\#.*\#</span></div>
+                  <div class="border border-slate-400 rounded p-2"><div class="schem text-slate-500">watcher installer</div>own copy list</div>
+                  <div class="border border-red-600 rounded p-2 leak col-span-2"><div class="schem">test fixtures</div>hand-copy which scripts call which → <b>3/8 fail</b> in test-local-config.py</div>
+                  <div class="border border-red-600 rounded p-2 leak col-span-2"><div class="schem">$HOME</div>~/skills-lock.json, ~/.agents/.skill-lock.json, ~/.agents/skills-readme.md linked</div>
+                </div>
+              </div>
+              <div class="rounded-lg border border-slate-200 p-4">
+                <p class="schem text-slate-500 mb-3">After · one deep runner</p>
+                <div class="border-t-2 border-dashed border-slate-500 pt-2 mb-2 text-xs font-mono text-slate-600">stowfile.sh [--repo DIR] [--target DIR] [-S|-R|-D]</div>
+                <div class="deep rounded-lg p-4 space-y-2 text-xs">
+                  <div class="schem text-slate-300">Stow runner</div>
+                  <div class="grid grid-cols-3 gap-2 opacity-80">
+                    <div class="border border-slate-500 rounded p-2">package table<br><span class="text-slate-400">stow · copy · skip</span></div>
+                    <div class="border border-slate-500 rounded p-2">ignore base<br><span class="text-slate-400">+ per-package extras</span></div>
+                    <div class="border border-slate-500 rounded p-2">post-steps<br><span class="text-slate-400">skill links, watcher copy</span></div>
+                  </div>
+                </div>
+                <div class="mt-3 text-xs text-slate-500">Tests run the real runner against <span class="font-mono">--repo</span> = this checkout, target = temp dir.</div>
+              </div>
+            </div>
+
+            <dl class="grid sm:grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
+              <dt class="font-semibold">Problem</dt>
+              <dd>Package list, install mode and ignore rules are spread over five places; repo-only files leak into <span class="font-mono">$HOME</span> and the test fixture for local-config has drifted from the runner. <span class="text-emerald-700 font-semibold">verified</span></dd>
+              <dt class="font-semibold">Solution</dt>
+              <dd>The runner owns one package table (name → stow / copy / skip, extra ignores, post-step) and takes <span class="font-mono">--repo</span>, so tests cross the same interface as setup.</dd>
+              <dt class="font-semibold">Wins</dt>
+              <dd><ul class="list-disc pl-5 space-y-0.5">
+                <li>locality: one row adds a package</li>
+                <li>Ignore rules built from one base</li>
+                <li>Tests stop hand-copying the script graph</li>
+                <li>Watcher installer reads the same table</li>
+              </ul></dd>
+            </dl>
+          </article>
+
+          <!-- 2 -->
+          <article id="host-settings" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+            <div class="space-y-2">
+              <div class="flex flex-wrap gap-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Strong</span>
+                <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">local-substitutable</span>
+              </div>
+              <h2 class="font-serif text-2xl">2 · Put host-owned settings behind one table in local-config</h2>
+              <ul class="font-mono text-sm text-slate-600 leading-6">
+                <li>_scripts/local-config.py:15 <span class="text-slate-400">(FILES)</span></li>
+                <li>_scripts/local-config-drift-check.py:19 <span class="text-slate-400">(CONFIGS)</span></li>
+                <li>_scripts/test-local-config.py:13 <span class="text-slate-400">(TRACKED, HOST, LOCAL)</span></li>
+                <li>STOWED/{agents,git,zsh}/.stow-local-ignore · .gitignore:4</li>
+                <li>STOWED/agents/.codex/hooks.json</li>
+              </ul>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4">
+              <div class="rounded-lg border border-slate-200 p-4">
+                <p class="schem text-slate-500 mb-3">Before · one concept, six lists</p>
+                <svg viewBox="0 0 320 220" class="w-full h-auto" font-family="ui-monospace,monospace" font-size="10">
+                  <rect x="115" y="92" width="90" height="36" rx="5" fill="#fff" stroke="#94a3b8" stroke-dasharray="4 4"/>
+                  <text x="160" y="114" text-anchor="middle" fill="#475569">host file?</text>
+                  <g fill="#fff" stroke="#64748b">
+                    <rect x="8" y="10" width="100" height="28" rx="4"/><rect x="212" y="10" width="100" height="28" rx="4"/>
+                    <rect x="8" y="96" width="90" height="28" rx="4"/><rect x="222" y="96" width="90" height="28" rx="4"/>
+                    <rect x="8" y="182" width="100" height="28" rx="4"/>
+                  </g>
+                  <rect x="212" y="182" width="100" height="28" rx="4" fill="#fff" stroke="#dc2626"/>
+                  <g fill="#334155">
+                    <text x="58" y="28" text-anchor="middle">FILES</text>
+                    <text x="262" y="28" text-anchor="middle">CONFIGS</text>
+                    <text x="53" y="114" text-anchor="middle">stow ignores</text>
+                    <text x="267" y="114" text-anchor="middle">.gitignore</text>
+                    <text x="58" y="200" text-anchor="middle">test dicts</text>
+                  </g>
+                  <text x="262" y="200" text-anchor="middle" fill="#dc2626">hooks.json (tracked)</text>
+                  <g stroke="#94a3b8" stroke-width="1.2">
+                    <line x1="108" y1="38" x2="140" y2="92"/><line x1="212" y1="38" x2="180" y2="92"/>
+                    <line x1="98" y1="110" x2="115" y2="110"/><line x1="222" y1="110" x2="205" y2="110"/>
+                    <line x1="108" y1="182" x2="140" y2="128"/>
+                  </g>
+                  <line x1="212" y1="182" x2="180" y2="128" stroke="#dc2626" stroke-width="1.5"/>
+                  <text x="160" y="160" text-anchor="middle" fill="#dc2626" font-size="9">app writes /Users/… paths</text>
+                </svg>
+              </div>
+              <div class="rounded-lg border border-slate-200 p-4">
+                <p class="schem text-slate-500 mb-3">After · seed, migrate, drift read one table</p>
+                <div class="deep rounded-lg p-4 text-xs space-y-3">
+                  <div class="schem text-slate-300">local-config module</div>
+                  <table class="w-full font-mono text-[10px] text-slate-200">
+                    <thead class="text-slate-400"><tr><td>destination</td><td>seed</td><td>legacy</td><td>drift ignores</td></tr></thead>
+                    <tbody>
+                      <tr><td>.codex/config.toml</td><td>✓</td><td>✓</td><td>effort</td></tr>
+                      <tr><td>.claude/settings.json</td><td>✓</td><td>–</td><td>$schema</td></tr>
+                      <tr><td>.gitconfig.local</td><td>✓</td><td>✓</td><td>–</td></tr>
+                      <tr><td class="text-slate-400">…</td><td></td><td></td><td></td></tr>
+                    </tbody>
+                  </table>
+                  <div class="flex gap-2 opacity-80">
+                    <span class="border border-slate-500 rounded px-2 py-1">seed</span>
+                    <span class="border border-slate-500 rounded px-2 py-1">migrate</span>
+                    <span class="border border-slate-500 rounded px-2 py-1">drift</span>
+                    <span class="border border-slate-500 rounded px-2 py-1">safe_parents · backup</span>
+                  </div>
+                </div>
+                <div class="mt-3 text-xs text-slate-500">One test: every row is covered by Stow and Git ignore rules.</div>
+              </div>
+            </div>
+
+            <dl class="grid sm:grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
+              <dt class="font-semibold">Problem</dt>
+              <dd>Adding one host-owned file means editing six lists that nothing checks against each other, and the folded-parent guard and timestamped backup are copied across three scripts.</dd>
+              <dt class="font-semibold">Solution</dt>
+              <dd>local-config owns one table (destination, seed, legacy source, keys the drift check ignores); seeding, migration and the drift check read it, and the duplicated helpers move inside.</dd>
+              <dt class="font-semibold">Wins</dt>
+              <dd><ul class="list-disc pl-5 space-y-0.5">
+                <li>Delete CONFIGS and the test dicts</li>
+                <li>locality: one row per host file</li>
+                <li>Ignore coverage becomes one test</li>
+              </ul></dd>
+            </dl>
+            <div class="rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-sm px-3 py-2">Builds on ADR-0003 and does not reopen it. Open question for ADR-0003: <span class="font-mono">.codex/hooks.json</span> is tracked and linked, but the app now writes host paths into it, so it already behaves like a host-owned file.</div>
+          </article>
+
+          <!-- 3 -->
+          <article id="bupd" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+            <div class="space-y-2">
+              <div class="flex flex-wrap gap-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">Strong</span>
+                <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">ports &amp; adapters</span>
+              </div>
+              <h2 class="font-serif text-2xl">3 · bupd: put update sources behind one row interface</h2>
+              <ul class="font-mono text-sm text-slate-600 leading-6">
+                <li>_scripts/bupd-updates.sh <span class="text-slate-400">(600 lines; :199, :255, :361, :581)</span></li>
+                <li>_scripts/bun-global-install.sh:19</li>
+                <li>_scripts/test-bupd-updates.py <span class="text-slate-400">(482 lines, PTY + fake brew/mise/gum)</span></li>
+                <li>STOWED/npm/bun-global-packages.txt</li>
+              </ul>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4">
+              <div class="rounded-lg border border-slate-200 p-4">
+                <p class="schem text-slate-500 mb-2">Before · six TSV shapes, ids built twice</p>
+                <pre class="mermaid">
+flowchart LR
+  S[scan_brew / scan_tools / scan_omz] --> B[brew-candidates 4 cols]
+  S --> M[mise-candidates 4 cols]
+  S --> U[bun-candidates 3 cols]
+  S --> C[choices-* 6 cols]
+  B --> R[rows]
+  C --> R
+  R --> UI[review + checklist]
+  B -.ids rebuilt.-> A[apply loop]
+  M -.-> A
+  U -.-> A
+  I[bun-global-install.sh] -.second parser.-> L[(bun list)]
+  S -.parser.-> L
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#dc2626;
+  class A,I leak
+                </pre>
+              </div>
+              <div class="rounded-lg border border-slate-200 p-4">
+                <p class="schem text-slate-500 mb-2">After · two adapters per source already exist</p>
+                <pre class="mermaid">
+flowchart LR
+  subgraph seam [source interface: scan → rows · apply id]
+    br[brew] --- mi[mise] --- bu[bun + restore] --- om[omz]
+  end
+  seam -->|rows| UI[review + apply]
+  D[demo adapters] -.same interface.-> seam
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a;
+  class UI deep
+                </pre>
+              </div>
+            </div>
+
+            <dl class="grid sm:grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
+              <dt class="font-semibold">Problem</dt>
+              <dd>Scan, review and apply exchange six TSV files with different column layouts; the apply loop re-reads per-source files and rebuilds ids; the Bun list is parsed in two scripts that have drifted (mise vs plain <span class="font-mono">bun</span>, env override in only one, a dead <span class="font-mono">trust</span> path).</dd>
+              <dt class="font-semibold">Solution</dt>
+              <dd>Each source becomes an adapter with two operations, <i>scan</i> → rows <span class="font-mono">(source, name, current, latest, note, id)</span> and <i>apply id</i>; the UI consumes only rows, and Bun restore becomes the Bun adapter's restore mode.</dd>
+              <dt class="font-semibold">Wins</dt>
+              <dd><ul class="list-disc pl-5 space-y-0.5">
+                <li>Real + demo: two adapters, real seam</li>
+                <li>Tests assert rows, not rendered text</li>
+                <li>One Bun list parser</li>
+                <li>locality for the recent wiring bugs</li>
+              </ul></dd>
+            </dl>
+          </article>
+
+          <!-- 4 -->
+          <article id="limit-watch" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+            <div class="space-y-2">
+              <div class="flex flex-wrap gap-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800">Worth exploring</span>
+                <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">ports &amp; adapters</span>
+              </div>
+              <h2 class="font-serif text-2xl">4 · Limit watcher: accept its sources, notifier and clock</h2>
+              <ul class="font-mono text-sm text-slate-600 leading-6">
+                <li>STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py:984 <span class="text-slate-400">(check_once)</span></li>
+                <li>_scripts/test-codex-limit-watch.py <span class="text-slate-400">(788 lines, 47 mock.patch)</span></li>
+                <li>STOWED/ai-credits/.local/lib/ai-credits/ai_credits.py:39, :1298 <span class="text-slate-400">(the pattern to copy)</span></li>
+              </ul>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4">
+              <div class="rounded-lg border border-slate-200 p-4">
+                <p class="schem text-slate-500 mb-3">Before · tests patch past the interface</p>
+                <div class="flex items-end gap-6 h-48">
+                  <div class="flex flex-col items-center gap-1 w-24">
+                    <div class="w-full h-40 border-2 border-red-600 rounded flex flex-col justify-around text-[9px] font-mono text-red-700 px-1">
+                      <span>read_account_rate_limits</span><span>read_claude_usage</span><span>fetch_bytes</span><span>publish_ntfy</span><span>notify_macos</span><span>load_ntfy_config</span><span>time.time</span><span>subprocess.run</span><span>build_opener</span><span>prepare_state_directory</span>
+                    </div>
+                    <span class="schem text-slate-500">what tests touch</span>
+                  </div>
+                  <div class="flex flex-col items-center gap-1 w-24">
+                    <div class="w-full h-44 border border-slate-400 rounded bg-slate-100"></div>
+                    <span class="schem text-slate-500">implementation</span>
+                  </div>
+                </div>
+              </div>
+              <div class="rounded-lg border border-slate-200 p-4">
+                <p class="schem text-slate-500 mb-3">After · four injected adapters</p>
+                <div class="flex items-end gap-6 h-48">
+                  <div class="flex flex-col items-center gap-1 w-24">
+                    <div class="w-full h-16 border-2 border-dashed border-slate-600 rounded flex flex-col justify-around text-[9px] font-mono text-slate-700 px-1">
+                      <span>sources</span><span>notifier</span><span>clock</span><span>state dir</span>
+                    </div>
+                    <span class="schem text-slate-500">interface</span>
+                  </div>
+                  <div class="flex flex-col items-center gap-1 w-28">
+                    <div class="w-full h-44 deep rounded p-2 text-[9px] text-slate-300 flex flex-col justify-center gap-1">
+                      <span class="schem">Watcher.check()</span><span class="opacity-70">reset detection</span><span class="opacity-70">reset bank</span><span class="opacity-70">forecast + feed</span><span class="opacity-70">queue + delivery</span>
+                    </div>
+                    <span class="schem text-slate-500">implementation</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <dl class="grid sm:grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
+              <dt class="font-semibold">Problem</dt>
+              <dd><span class="font-mono">check_once</span> hardwires two meter readers, two feeds, ntfy, macOS notifications, <span class="font-mono">time.time</span> and the state path, so tests patch about ten module internals.</dd>
+              <dt class="font-semibold">Solution</dt>
+              <dd>Copy the ai-credits shape (<span class="font-mono">Paths</span> + <span class="font-mono">CreditApplication</span>): a watcher built from sources, a notifier, a clock and a state directory; <span class="font-mono">main()</span> builds the real adapters, tests build fakes.</dd>
+              <dt class="font-semibold">Wins</dt>
+              <dd><ul class="list-disc pl-5 space-y-0.5">
+                <li>Tests cross the same seam as main()</li>
+                <li>Real + fake adapters: real seam</li>
+                <li>Delete most mock.patch calls</li>
+              </ul></dd>
+            </dl>
+          </article>
+
+          <!-- 5 -->
+          <article id="skills" class="bg-white rounded-xl border border-slate-200 p-6 space-y-5">
+            <div class="space-y-2">
+              <div class="flex flex-wrap gap-2">
+                <span class="text-xs font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800">Worth exploring</span>
+                <span class="text-xs px-2 py-0.5 rounded bg-slate-100 text-slate-600">local-substitutable</span>
+              </div>
+              <h2 class="font-serif text-2xl">5 · Give agent-skill exposure one owner</h2>
+              <ul class="font-mono text-sm text-slate-600 leading-6">
+                <li>_scripts/link-agent-skills.py:15 <span class="text-slate-400">(SKILL_ROOTS, plan/apply, backup manifest)</span></li>
+                <li>_experiments/skill-catalog/activation.ts <span class="text-slate-400">(own journal, own parents())</span></li>
+                <li>_experiments/skill-catalog/catalog.ts:101, :262, :1036</li>
+                <li>STOWED/agents/skills-lock.json · STOWED/agents/.agents/.skill-lock.json</li>
+              </ul>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-4">
+              <div class="rounded-lg border border-slate-200 p-4">
+                <p class="schem text-slate-500 mb-2">Before · two writers, two definitions of "skill"</p>
+                <pre class="mermaid">
+flowchart TD
+  P[link-agent-skills.py<br/>top-level SKILL.md] -->|link + backup log A| H[(~/.agents/skills<br/>~/.claude/skills)]
+  C[cabinet activation.ts<br/>recursive, depth 12] -->|link + journal B| H
+  P -.re-adds what cabinet removed.-> H
+  classDef leak stroke:#dc2626,stroke-width:2px,color:#dc2626;
+  class C leak
+                </pre>
+              </div>
+              <div class="rounded-lg border border-slate-200 p-4">
+                <p class="schem text-slate-500 mb-2">After · cabinet calls the owner</p>
+                <pre class="mermaid">
+flowchart TD
+  S[Stow runner] --> O
+  C[cabinet] -->|expose / hide skill| O
+  O[skill exposure module<br/>inventory · link · unlink · one log] --> H[(home skill folders)]
+  classDef deep fill:#0f172a,color:#f8fafc,stroke:#0f172a;
+  class O deep
+                </pre>
+              </div>
+            </div>
+
+            <dl class="grid sm:grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
+              <dt class="font-semibold">Problem</dt>
+              <dd>The Stow helper and the cabinet both write links into the same home skill folders, with separate backup logs and different rules for what counts as a skill, so the next Stow run undoes cabinet changes.</dd>
+              <dt class="font-semibold">Solution</dt>
+              <dd>One skill exposure module owns the inventory, link, unlink and backup log; the cabinet calls it instead of writing links itself.</dd>
+              <dt class="font-semibold">Wins</dt>
+              <dd><ul class="list-disc pl-5 space-y-0.5">
+                <li>One definition of a skill</li>
+                <li>locality: one backup log</li>
+                <li>Drops one of two lock files</li>
+              </ul></dd>
+            </dl>
+            <p class="text-xs text-slate-500">Worth exploring rather than Strong: the cabinet is still in <span class="font-mono">_experiments/</span>, so its shape may change first.</p>
+          </article>
+        </section>
+
+        <section id="top-recommendation" class="deep rounded-xl p-8 space-y-3">
+          <p class="schem text-slate-400">Top recommendation</p>
+          <h2 class="font-serif text-2xl"><a href="#stow-runner" class="underline decoration-slate-500 underline-offset-4">1 · Deepen the Stow runner around one package table</a></h2>
+          <p class="text-slate-300 text-sm max-w-3xl">Every setup path goes through it, it has two defects today (three repo-only files linked into <span class="font-mono">$HOME</span>; <span class="font-mono">test-local-config.py</span> failing 3 of 8), and candidate 2's ignore-coverage test needs its package table.</p>
+        </section>
+      </div>
+    </main>
+  </body>
+</html>

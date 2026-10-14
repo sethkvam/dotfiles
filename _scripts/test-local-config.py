@@ -35,7 +35,7 @@ class LocalConfigTest(unittest.TestCase):
         self.target = self.root / 'home with spaces & symbols'
         self.target.mkdir()
         (self.repo / '_scripts').mkdir(parents=True)
-        for name in ('local-config.py', 'stowfile.sh'):
+        for name in ('local-config.py', 'stowfile.sh', 'link-agent-skills.py'):
             shutil.copy2(ROOT / '_scripts' / name, self.repo / '_scripts' / name)
         shutil.copytree(ROOT / '_templates', self.repo / '_templates')
         for package in (ROOT / 'STOWED').iterdir():
