@@ -173,11 +173,21 @@ the [profile guide](../docs/agents/model-profiles.md) explains selection.
 
 ### Shared instructions and Orca skills
 
-`STOWED/agents/.agents/AGENTS.md` is the canonical global instruction file.
-`STOWED/agents/.codex/AGENTS.md` is a relative symlink to it, so Codex loads the
-same content through `~/.codex/AGENTS.md` without a second copy or a prompt-time
-include. After installation, `codex debug prompt-input "instruction smoke"`
-should include the shared GitHub diagnostics and progress rules.
+`STOWED/agents/.agents/AGENTS.md` holds the shared global instructions, exposed
+through `~/.agents/AGENTS.md`. Each tool also has its own tracked entry file:
+
+- `STOWED/agents/.codex/AGENTS.md`, exposed through `~/.codex/AGENTS.md`, asks
+  Codex to read the shared file before work, then adds Codex-specific rules.
+- `STOWED/agents/.claude/CLAUDE.md`, exposed through `~/.claude/CLAUDE.md`,
+  imports the shared file with `@~/.agents/AGENTS.md`, then adds Claude-specific
+  rules.
+
+Edit the shared file for rules that apply to both tools and each entry file for
+tool-specific rules. Codex's `@path` text does not expand as a Claude import;
+its shared-file read is an instruction the agent follows. After installation,
+`codex debug prompt-input "instruction smoke"` should include the shared-file
+read instruction and Codex progress addendum. That checks discovery; a fresh
+agent session must also read the shared file to apply its rules.
 Start a fresh Codex session or Desktop task to load the updated instructions and
 skill catalog.
 
@@ -222,7 +232,7 @@ existing entry, including a host symlink, and only creates a missing file.
 Changing the seed does not register the guard or update permissions on an
 existing Mac; merge those chosen settings deliberately in its local file.
 
-Claude Code reads the shared `AGENTS.md` through the linked
+Claude Code imports the shared `AGENTS.md` from its own linked
 `~/.claude/CLAUDE.md`. Its skills are a curated subset: each entry in
 `STOWED/agents/.claude/skills/` is a relative link to a shared skill folder, and
 the skill helper exposes it under `~/.claude/skills/` beside Claude's own
