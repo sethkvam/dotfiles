@@ -170,7 +170,7 @@ before implementation; package versions and shell configuration can change.
 - [ ] Refresh evidence and record installed versions and shell resolution before cleanup.
 - [ ] Confirm required v1-only behavior or record that no such dependency was identified.
 - [ ] Both Bun CLI packages and their obsolete executable links are removed through the package manager; unrelated Bun packages remain installed.
-- [ ] The tracked Bun manifest and current setup/restore documentation no longer restore or recommend the removed beta.
+- [x] The tracked Bun manifest and current setup/restore documentation no longer restore or recommend the removed beta.
 - [ ] A fresh interactive login shell has no `opencode` alias and resolves `opencode` to `/opt/homebrew/bin/opencode`.
 - [ ] The resolved Homebrew binary prints the expected version; `opencode2` no longer resolves unless an explicitly retained installation is documented.
 - [ ] Desktop remains installed; configuration, credentials, and session data are preserved.
@@ -208,3 +208,13 @@ database warning. The resulting recommendation was to keep Homebrew plus
 Desktop, remove both Bun CLIs, reconcile the tracked manifest/docs, and validate
 required v2 behavior. The user then requested this detailed local to-do issue.
 No installation cleanup was performed as part of that analysis or this capture.
+
+### 2026-10-15 — progress check
+
+`e06d923b` removed `@opencode-ai/cli` from the Bun manifest, and the
+OpenCode2-specific review and restore examples in `STOWED/npm/readme.md` are now
+generic. On this Mac `~/.bun/bin` holds no OpenCode executable and a fresh
+login shell resolves `opencode` only to `/opt/homebrew/bin/opencode`, with no
+alias. How the Bun packages were removed was not recorded. The v2 compatibility
+checks, Desktop check, credit-estimator assessment, and architecture review
+remain open.

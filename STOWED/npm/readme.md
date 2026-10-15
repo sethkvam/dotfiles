@@ -106,40 +106,29 @@ packages out of automatic updates so a new release gets its own review, and
 shows them as held only when no registry dist-tag points at the pinned version.
 Keeping the pin and doing nothing is a valid choice.
 
-For OpenCode2, first inspect the pinned metadata and the installed script:
+No package in the manifest currently carries `trust`. To add or upgrade one,
+review the **exact candidate's** package contents first. Set `review_name` and
+`review_version` to the package and version you chose. These commands download
+and unpack a tarball in a temporary directory with package lifecycle scripts
+disabled:
 
 ```bash
-npm view '@opencode-ai/cli@0.0.0-beta-19271' scripts repository.url dist.tarball
-less "${BUN_INSTALL:-$HOME/.bun}/install/global/node_modules/@opencode-ai/cli/package.json" \
-     "${BUN_INSTALL:-$HOME/.bun}/install/global/node_modules/@opencode-ai/cli/postinstall.mjs"
-npm view '@opencode-ai/cli' dist-tags --json
-```
-
-Before upgrading, review the **exact candidate's** package contents. Replace
-`review_version` with the exact version you chose; keeping the existing version
-allows a repair of the current install. These commands download and unpack a
-tarball in a temporary directory with package lifecycle scripts disabled:
-
-```bash
-review_name='@opencode-ai/cli'
-review_version='0.0.0-beta-19271'
+review_name='<package>'
+review_version='<version>'
 review_dir=$(mktemp -d "${TMPDIR:-/tmp}/bupd-review.XXXXXX")
 npm view "$review_name@$review_version" scripts repository.url optionalDependencies dist --json
 npm pack "$review_name@$review_version" --ignore-scripts --json \
   --pack-destination "$review_dir" > "$review_dir/pack.json"
 review_tarball=$(jq -r '.[0].filename' "$review_dir/pack.json")
 tar -xzf "$review_dir/$review_tarball" -C "$review_dir"
-less "$review_dir/package/package.json" "$review_dir/package/postinstall.mjs"
-diff -u "${BUN_INSTALL:-$HOME/.bun}/install/global/node_modules/$review_name/postinstall.mjs" \
-        "$review_dir/package/postinstall.mjs"
+less "$review_dir/package/package.json"
 ```
 
-Check the repository and lifecycle commands, the platform dependency versions,
-and any filesystem writes, downloads, or executable launches. The currently
-reviewed OpenCode2 script selects a platform package, copies its native binary,
-can fall back to `npm install --ignore-scripts` in a temporary directory, and
-executes that binary with `--version`. Follow any additional lifecycle scripts
-or referenced files declared by the candidate. `diff` exits 1 when files differ.
+Read the lifecycle scripts named in `package.json` and any files they
+reference. Check the repository, platform dependency versions, and any
+filesystem writes, downloads, or executable launches. When upgrading an
+installed package, `diff -u` its installed script against the candidate's;
+`diff` exits 1 when files differ.
 
 Once you approve that exact version, reuse the restore script with a one-package
 manifest. This applies only the reviewed package and explicitly runs its
@@ -149,27 +138,16 @@ postinstall:
 cd ~/.dotfiles
 printf '%s@%s trust\n' "$review_name" "$review_version" > "$review_dir/approved.txt"
 BUN_GLOBAL_PACKAGES_FILE="$review_dir/approved.txt" bash _scripts/bun-global-install.sh
-opencode2 --version
 ```
 
-After a successful install and version check, update the matching exact pin in
-`STOWED/npm/bun-global-packages.txt`, retaining `trust`, and inspect the diff:
+Run the package's own version command, then add or update the matching exact
+pin in `STOWED/npm/bun-global-packages.txt`, retaining `trust`, and inspect the
+diff:
 
 ```bash
 ${EDITOR:-vi} STOWED/npm/bun-global-packages.txt
 git diff -- STOWED/npm/bun-global-packages.txt
 ```
-
-After restoring, verify the two agent CLIs directly:
-
-```bash
-omp --version
-opencode2 --version
-```
-
-OMP does not declare an install lifecycle script. OpenCode2's reviewed
-postinstall selects the matching platform package, copies its native binary,
-and verifies that binary with `--version`.
 
 `bunx-packages.txt` records exact versions of intentionally used on-demand Bun
 tools. Invoke the exact specs from the manifest; Bun populates its disposable

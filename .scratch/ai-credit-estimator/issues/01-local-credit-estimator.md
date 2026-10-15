@@ -2,7 +2,7 @@
 
 Category: enhancement
 Status: ready-for-agent
-State: open
+State: closed
 Owner: sethkvam/dotfiles
 Blocked by: None recorded; confirm during triage.
 Legacy ID: GH#7
@@ -151,3 +151,5 @@ Notify at most once per Allowance Window when estimated remaining credits cross 
 - Original metadata and body preserved in the migration source snapshot.
 
 ## Comments
+
+2026-10-15: Closed. Implemented in PR #8 (`20e9581b`, 2026-08-06) and extended in `86a6a323` and `7021184a`: the `STOWED/ai-credits` Stow package (including the OpenCode database reader), `_scripts/test-ai-credits.py`, and ADR 0001. The import carried this as open only because GitHub issue #7 was never closed.

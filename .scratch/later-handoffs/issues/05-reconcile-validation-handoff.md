@@ -2,7 +2,7 @@
 
 Category: enhancement
 Status: needs-triage
-State: open
+State: closed
 Owner: sethkvam/later
 Blocked by: None.
 
@@ -29,3 +29,5 @@ requested behavior is still missing.
 
 2026-10-03: Captured at the owner's request. Removing the old ReadingList
 directory does not resolve this review or its original implementation scope.
+
+2026-10-15: Closed. The original handoff ([issue 01](01-scope-validation-and-logs.md)) maps to Later `c12dda0` and the validation section of Later's `AGENTS.md`; issue 01 is closed with that evidence. No remaining work was identified for Later's tracker.

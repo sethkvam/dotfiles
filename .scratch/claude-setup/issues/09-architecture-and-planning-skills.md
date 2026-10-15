@@ -2,7 +2,7 @@
 
 Category: enhancement
 Status: needs-triage
-State: open
+State: closed
 Owner: sethkvam/dotfiles
 Blocked by: None recorded; confirm during triage.
 Legacy ID: TODO 09
@@ -23,3 +23,5 @@ Original status: Todo
 - [Original snapshot](../../../_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/09-architecture-and-planning-skills.md).
 
 ## Comments
+
+2026-10-15: Closed. `codebase-design` is selected: `~/.claude/skills/codebase-design` links to `STOWED/agents/.agents/skills/codebase-design` (host activation since 2026-10-13) and it is offered in Claude Code sessions.

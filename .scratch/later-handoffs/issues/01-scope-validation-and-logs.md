@@ -2,7 +2,7 @@
 
 Category: enhancement
 Status: ready-for-agent
-State: open
+State: closed
 Owner: sethkvam/later
 Blocked by: None recorded; confirm during triage.
 Legacy ID: GH#23
@@ -105,3 +105,5 @@ Historical timings motivate prioritization but do not establish current performa
 - Original metadata and body preserved in the migration source snapshot.
 
 ## Comments
+
+2026-10-15: Closed. Implemented in Later as `c12dda0` "Add unified validation logging workflow" (2026-09-21). Later's `AGENTS.md` carries the validation matrix, per-invocation logs via `scripts/check-log.sh` / `later_check`, exit-status preservation, and elapsed-time reporting. Reconciled through [issue 05](05-reconcile-validation-handoff.md).

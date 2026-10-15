@@ -2,7 +2,7 @@
 
 Category: enhancement
 Status: needs-triage
-State: open
+State: closed
 Owner: sethkvam/dotfiles
 Blocked by: None recorded; confirm during triage.
 Legacy ID: TODO 10
@@ -23,3 +23,5 @@ Original status: Todo
 - [Original snapshot](../../../_docs/zzzz_Archive/todos-before-local-triage-2026-10-03/_docs/todos/claude-setup_01-25/10-design-skills.md).
 
 ## Comments
+
+2026-10-15: Closed. All five candidates (`apple-design`, `emil-design-eng`, `design-brief`, `design-audit`, `design-polish`) are linked under `~/.claude/skills` to `STOWED/agents/.agents/skills/` (host activation since 2026-10-13) and are offered in Claude Code sessions. Supporting-tool validation for specific workflows was not recorded; capture it with the first workflow that needs it.
