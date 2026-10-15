@@ -8,11 +8,6 @@
 
 ## Long-running task progress
 
-Use the `progress-check` skill for work expected to exceed 15 minutes, span multiple
-verified milestones, or coordinate delegated agents. Follow its sparse,
-evidence-based cadence; in multi-agent work, only the coordinator reports the
-overall progress bar.
-
 For long-running scripts or commands, always report elapsed times for major steps and batches when giving progress updates. Prefer concrete timing like `Pass 1 complete in 18.4s`, `Batch 2/6 in 41.2s`, and `Total runtime: 2m 13s` over vague status messages.
 
 Describe the intended behavior directly, using positive, concrete wording.
