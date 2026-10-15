@@ -92,6 +92,13 @@
       "skillPath": "plugins/xcode-skills/skills/audit-xcode-security-settings/SKILL.md",
       "computedHash": "a7d45a55d12937d5cbc84f3d4f8317e1e342366db8564efc2c885044336f0ea5"
     },
+    "be-ambitious": {
+      "source": "DannyMac180/skills",
+      "sourceType": "github",
+      "ref": "7dc63b7a748b8bd14bf213c15ecddd4536409407",
+      "skillPath": "be-ambitious/SKILL.md",
+      "computedHash": "02f7aeac756a01e1f208058c27e51f28a0591757dc3c68a48f693c5bb15ac643"
+    },
     "build-iterated-agentic-loop": {
       "source": "humanlayer/skills",
       "ref": "ca7c8088db69e315a8b2deea43820270457f8f3c",
