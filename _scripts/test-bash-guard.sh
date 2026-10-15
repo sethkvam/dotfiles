@@ -69,6 +69,20 @@ run_command_case() {
   run_payload_case "$name" "$expected" "$payload"
 }
 
+run_claude_command_case() {
+  local name=$1
+  local expected=$2
+  local command=$3
+  local payload
+
+  payload=$(jq -nc \
+    --arg command "$command" \
+    --arg cwd "$TEST_CWD" \
+    --arg transcript "$HOME/.claude/projects/bash-guard-test/session.jsonl" \
+    '{tool_input: {command: $command}, cwd: $cwd, transcript_path: $transcript}')
+  run_payload_case "$name" "$expected" "$payload"
+}
+
 run_rm_redirect_case() {
   local name=$1
   local command=$2
@@ -206,6 +220,14 @@ for entry in "${ALLOWED_COMMANDS[@]}"; do
   command=${entry#*|}
   run_command_case "$name" 0 "$command"
 done
+
+HEREDOC=$'python3 - <<\'EOF\'\nprint(1)\nEOF'
+run_claude_command_case 'Claude cd before heredoc is blocked' 2 "cd web && $HEREDOC"
+run_claude_command_case 'Claude cd after heredoc is blocked' 2 "$HEREDOC"$'\ncd web && npm test'
+run_claude_command_case 'Claude heredoc without cd is allowed' 0 "$HEREDOC"
+run_claude_command_case 'Claude cd without heredoc is allowed' 0 'cd web && npm test'
+run_claude_command_case 'Claude cdk with heredoc is allowed' 0 "cdk synth; $HEREDOC"
+run_command_case 'Codex cd with heredoc is allowed' 0 "cd web && $HEREDOC"
 
 echo
 echo "Result: $((total - failed))/$total passed"

@@ -172,4 +172,16 @@ if [[ $SCAN =~ $FILE_OPERATION_RE ]]; then
   done
 fi
 
+# Claude Code holds a Bash call that combines cd with a heredoc until its 120s
+# timeout (56 of 57 such calls in a week of Later logs; 0 of 339 heredocs without
+# cd). Codex runs this guard too and does not stall, so only a Claude Code
+# transcript path enables the rule.
+TRANSCRIPT=$(jq -r '.transcript_path // empty | select(type == "string")' \
+  <<<"$INPUT" 2>/dev/null || true)
+CD_RE=$'(^|[;&|(\n])[[:space:]]*cd([[:space:]]|$)'
+
+if [[ $TRANSCRIPT == */.claude/projects/* && $CMD == *'<<'* && $SCAN =~ $CD_RE ]]; then
+  deny 'Claude Code stalls a command that combines cd with a heredoc (<<) for 120s; run the heredoc in its own call with absolute paths and no cd, or write the script with the Write tool and run it by path'
+fi
+
 exit 0
