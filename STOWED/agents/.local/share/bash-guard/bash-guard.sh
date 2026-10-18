@@ -50,7 +50,7 @@ fi
 RM_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?rm([;&|()[:space:]]|$)'
 
 if [[ $SCAN =~ $RM_RE ]]; then
-  deny 'rm is disabled for agent commands; use /usr/bin/trash -- <paths> instead'
+  deny "rm is disabled for agent commands; move files aside with mv <paths> \"\$TMPDIR/\""
 fi
 
 GIT_FORCE_PUSH_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?git([^;&|()]*)[[:space:]]push([^;&|()]*)(--force([=][^;&|()[:space:]]*)?|--force-with-lease([=][^;&|()[:space:]]*)?|--force-if-includes|-f)([;&|()[:space:]]|$)'

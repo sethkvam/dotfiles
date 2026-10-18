@@ -103,8 +103,8 @@ run_rm_redirect_case() {
   actual=$?
   set -e
 
-  if [[ $actual -ne 2 ]] || ! grep -qF '/usr/bin/trash' "$TMP_DIR/stderr"; then
-    echo "FAIL: $name (expected exit 2 directing use of /usr/bin/trash, got $actual)"
+  if [[ $actual -ne 2 ]] || ! grep -qF "mv <paths> \"\$TMPDIR/\"" "$TMP_DIR/stderr"; then
+    echo "FAIL: $name (expected exit 2 directing a move to \$TMPDIR, got $actual)"
     if [[ -s "$TMP_DIR/stderr" ]]; then
       sed 's/^/  stderr: /' "$TMP_DIR/stderr"
     fi
@@ -155,7 +155,7 @@ run_payload_case 'missing cwd fails closed' 2 \
 run_payload_case 'non-string command fails closed' 2 \
   "$(jq -nc --arg cwd "$TEST_CWD" '{tool_input: {command: 7}, cwd: $cwd}')"
 run_missing_dependency_case
-run_rm_redirect_case 'rm directs the agent to Trash' 'rm -rf .tmp/bash-guard-test'
+run_rm_redirect_case 'rm directs the agent to move files to TMPDIR' 'rm -rf .tmp/bash-guard-test'
 
 # shellcheck disable=SC2016 # literal shell syntax is the input under test
 BLOCKED_COMMANDS=(
@@ -190,7 +190,7 @@ BLOCKED_COMMANDS=(
   'outside move is blocked|mv /tmp/bash-guard-outside /tmp/bash-guard-other'
   'outside rsync delete is blocked|rsync --delete /tmp/source/ /tmp/destination/'
   'outside shred is blocked|shred /tmp/bash-guard-outside'
-  'outside Trash is blocked|/usr/bin/trash -- /tmp/bash-guard-outside'
+  'outside Trash is blocked|/usr/bin/trash /tmp/bash-guard-outside'
   'cwd substring bypass is blocked|echo __TEST_CWD__; rm -rf /tmp/bash-guard-outside'
   'outside move after a separator is blocked|git status; mv .tmp/a /tmp/bash-guard-outside'
   'outside path from a subshell is blocked|mv .tmp/a $(echo x; echo /tmp/bash-guard-outside)'
@@ -211,8 +211,9 @@ ALLOWED_COMMANDS=(
   'ordinary push reaches rules layer|git push origin feature'
   'test command is allowed|npm test'
   'build command is allowed|cargo build'
-  'relative workspace Trash is allowed|/usr/bin/trash -- .tmp/bash-guard-test'
-  "absolute workspace Trash is allowed|/usr/bin/trash -- $REPO_ROOT/.tmp/bash-guard-test"
+  'relative workspace Trash is allowed|/usr/bin/trash .tmp/bash-guard-test'
+  "absolute workspace Trash is allowed|/usr/bin/trash $REPO_ROOT/.tmp/bash-guard-test"
+  'move to TMPDIR is allowed|mv .tmp/a "$TMPDIR/"'
   "move into Claude temp is allowed|mv .tmp/a /tmp/claude-$UID/removed/a"
   "move into private Claude temp is allowed|mkdir -p /private/tmp/claude-$UID/r && mv .tmp/a /private/tmp/claude-$UID/r/"
   'path in another command is allowed|mv .tmp/a .tmp/b && grep -n x /etc/hosts | head -1'
