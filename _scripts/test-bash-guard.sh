@@ -157,6 +157,7 @@ run_payload_case 'non-string command fails closed' 2 \
 run_missing_dependency_case
 run_rm_redirect_case 'rm directs the agent to Trash' 'rm -rf .tmp/bash-guard-test'
 
+# shellcheck disable=SC2016 # literal shell syntax is the input under test
 BLOCKED_COMMANDS=(
   'sudo is blocked|sudo id'
   'absolute sudo is blocked|/usr/bin/sudo id'
@@ -191,10 +192,18 @@ BLOCKED_COMMANDS=(
   'outside shred is blocked|shred /tmp/bash-guard-outside'
   'outside Trash is blocked|/usr/bin/trash -- /tmp/bash-guard-outside'
   'cwd substring bypass is blocked|echo __TEST_CWD__; rm -rf /tmp/bash-guard-outside'
+  'outside move after a separator is blocked|git status; mv .tmp/a /tmp/bash-guard-outside'
+  'outside path from a subshell is blocked|mv .tmp/a $(echo x; echo /tmp/bash-guard-outside)'
+  'outside path piped to xargs is blocked|echo /tmp/bash-guard-outside | xargs mv -t .tmp'
+  "temp root escape is blocked|mv .tmp/a /tmp/claude-$UID/../bash-guard-outside"
+  'other user temp root is blocked|mv .tmp/a /tmp/claude-99999/x'
+  'move after a heredoc is blocked|cat > .tmp/a <<EOF'$'\n''text'$'\n''EOF'$'\n''mv .tmp/a /tmp/bash-guard-outside'
+  'heredoc run by a shell is checked|bash <<EOF'$'\n''mv .tmp/a /tmp/bash-guard-outside'$'\n''EOF'
   'bash wrapper destructive command is blocked|bash -lc "git reset --hard HEAD"'
   'absolute shell wrapper privileged command is blocked|/bin/sh -c "sudo id"'
 )
 
+# shellcheck disable=SC2016 # literal shell syntax is the input under test
 ALLOWED_COMMANDS=(
   'read-only Git is allowed|git status --short'
   'staging is allowed|git add README.md'
@@ -204,6 +213,11 @@ ALLOWED_COMMANDS=(
   'build command is allowed|cargo build'
   'relative workspace Trash is allowed|/usr/bin/trash -- .tmp/bash-guard-test'
   "absolute workspace Trash is allowed|/usr/bin/trash -- $REPO_ROOT/.tmp/bash-guard-test"
+  "move into Claude temp is allowed|mv .tmp/a /tmp/claude-$UID/removed/a"
+  "move into private Claude temp is allowed|mkdir -p /private/tmp/claude-$UID/r && mv .tmp/a /private/tmp/claude-$UID/r/"
+  'path in another command is allowed|mv .tmp/a .tmp/b && grep -n x /etc/hosts | head -1'
+  'path in a heredoc body is allowed|mv .tmp/a .tmp/b && python3 - <<'"'EOF'"$'\n''print(open("/etc/hosts").read())'$'\n''EOF'
+  'arithmetic keeps commands separate|t=$SECONDS && mv .tmp/a .tmp/b && cp -R /etc/hosts .tmp/ && echo $((SECONDS-t))'
   'read-only GitHub inspection is allowed|gh pr view 42'
   'safe shell wrapper is allowed|bash -lc "git status --short"'
 )

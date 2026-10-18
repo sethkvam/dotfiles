@@ -125,12 +125,105 @@ fi
 
 FILE_OPERATION_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?(rm|mv|rsync|shred|trash)([;&|()[:space:]]|$)'
 
-if [[ $SCAN =~ $FILE_OPERATION_RE ]]; then
-  PATH_SCAN=${SCAN//$'\n'/ }
-  PATH_SCAN=${PATH_SCAN//\$\{HOME\}/$HOME}
+# A heredoc body is data for its command, so the path check skips it, unless a
+# shell, ssh, eval, source or xargs on the same line could run it as commands.
+HEREDOC_RE='(^|[^<])<<-?[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)'
+HEREDOC_RUNNER_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?(sh|bash|zsh|dash|ksh|fish|ssh|eval|source|xargs)([;&|()[:space:]]|$)'
+OP_SCAN=''
+PENDING_DELIMS=''
+
+while IFS= read -r line || [[ -n $line ]]; do
+  if [[ -n $PENDING_DELIMS ]]; then
+    delim=${PENDING_DELIMS%% *}
+    if [[ ${line#"${line%%[!$'\t']*}"} == "$delim" ]]; then
+      PENDING_DELIMS=${PENDING_DELIMS#"$delim"}
+      PENDING_DELIMS=${PENDING_DELIMS# }
+    fi
+    continue
+  fi
+
+  OP_SCAN+="$line"$'\n'
+  rest=$line
+  while [[ $rest =~ $HEREDOC_RE ]]; do
+    match=${BASH_REMATCH[0]}
+    delim=${BASH_REMATCH[2]}
+    if [[ ! $line =~ $HEREDOC_RUNNER_RE ]]; then
+      PENDING_DELIMS+="${PENDING_DELIMS:+ }$delim"
+    fi
+    rest=${rest#*"$match"}
+  done
+done <<<"${SCAN//$'\\\n'/ }"
+
+# Agent scratch space: Claude Code's per-user sandbox temp, and this process's
+# TMPDIR unless that is a shared temp root.
+TEMP_ROOTS=("/tmp/claude-$UID" "/private/tmp/claude-$UID")
+HOOK_TMPDIR=${TMPDIR:-}
+HOOK_TMPDIR=${HOOK_TMPDIR%/}
+case $HOOK_TMPDIR in
+  ''|/tmp|/private/tmp|/var/tmp|/private/var/tmp) ;;
+  /var/*) TEMP_ROOTS+=("$HOOK_TMPDIR" "/private$HOOK_TMPDIR") ;;
+  /*) TEMP_ROOTS+=("$HOOK_TMPDIR") ;;
+esac
+
+# Paths are checked only within a command that contains a file operation, split
+# at ;, &, | and newlines. Command and process substitution, backquotes and
+# xargs can carry a path into another command, so they keep the call whole.
+check_file_command() {
+  local has_operation=false token root
+
+  for token in "$@"; do
+    case $token in
+      rm|mv|rsync|shred|trash|*/bin/rm|*/bin/mv|*/bin/rsync|*/bin/shred|*/bin/trash)
+        has_operation=true ;;
+    esac
+  done
+  [[ $has_operation == true ]] || return 0
+
+  for token in "$@"; do
+    case $token in
+      */bin/rm|*/bin/mv|*/bin/rsync|*/bin/shred|*/bin/trash) continue ;;
+    esac
+
+    if [[ $token == ../* || $token == */../* || $token == */.. ]]; then
+      deny 'destructive file operation escapes the working directory'
+    fi
+
+    if [[ $token == /* ]]; then
+      if [[ $CWD == / || $token == "$CWD" || $token == "$CWD/"* ]]; then
+        continue
+      fi
+      for root in "${TEMP_ROOTS[@]}"; do
+        if [[ $token == "$root" || $token == "$root/"* ]]; then
+          continue 2
+        fi
+      done
+      deny "destructive file operation targets a path outside $CWD"
+    fi
+  done
+}
+
+if [[ $OP_SCAN =~ $FILE_OPERATION_RE ]]; then
+  PATH_SCAN=${OP_SCAN//\$\{HOME\}/$HOME}
   PATH_SCAN=${PATH_SCAN//\$HOME/$HOME}
+  PATH_SCAN=${PATH_SCAN//>&/>}
+  PATH_SCAN=${PATH_SCAN//<&/<}
+  PATH_SCAN=${PATH_SCAN//&>/>}
+
+  XARGS_RE='(^|[;&|()[:space:]])(/[^;&|()[:space:]]*/)?xargs([;&|()[:space:]]|$)'
+  SUBSTITUTION_RE='\$\(([^(]|$)|[<>]\('
+  if [[ $PATH_SCAN == *\`* || $PATH_SCAN =~ $SUBSTITUTION_RE || $PATH_SCAN =~ $XARGS_RE ]]; then
+    PATH_SCAN=${PATH_SCAN//$'\n'/ }
+    SPLIT_COMMANDS=false
+  else
+    SPLIT_COMMANDS=true
+    PATH_SCAN=${PATH_SCAN//$'\n'/ ; }
+    PATH_SCAN=${PATH_SCAN//;/ ; }
+    PATH_SCAN=${PATH_SCAN//&/ & }
+    PATH_SCAN=${PATH_SCAN//|/ | }
+  fi
+
   read -r -a TOKENS <<<"$PATH_SCAN"
-  FILE_COMMAND_SEEN=false
+  COMMAND_TOKENS=()
 
   for token in "${TOKENS[@]}"; do
     while [[ $token == [\;\&\|\(\)]* ]]; do
@@ -145,31 +238,22 @@ if [[ $SCAN =~ $FILE_OPERATION_RE ]]; then
       esac
     done
 
+    if [[ -z $token ]]; then
+      [[ $SPLIT_COMMANDS == true ]] || continue
+      check_file_command ${COMMAND_TOKENS[@]+"${COMMAND_TOKENS[@]}"}
+      COMMAND_TOKENS=()
+      continue
+    fi
+
     case $token in
       \~) token=$HOME ;;
       \~/*) token=$HOME/${token#\~/} ;;
     esac
 
-    if [[ $FILE_COMMAND_SEEN == false ]]; then
-      case $token in
-        rm|mv|rsync|shred|trash|*/bin/rm|*/bin/mv|*/bin/rsync|*/bin/shred|*/bin/trash)
-          FILE_COMMAND_SEEN=true
-          continue
-          ;;
-      esac
-    fi
-
-    if [[ $token == ../* || $token == */../* || $token == */.. ]]; then
-      deny 'destructive file operation escapes the working directory'
-    fi
-
-    if [[ $token == /* ]]; then
-      if [[ $CWD == / || $token == "$CWD" || $token == "$CWD/"* ]]; then
-        continue
-      fi
-      deny "destructive file operation targets a path outside $CWD"
-    fi
+    COMMAND_TOKENS+=("$token")
   done
+
+  check_file_command ${COMMAND_TOKENS[@]+"${COMMAND_TOKENS[@]}"}
 fi
 
 # Claude Code holds a Bash call that combines cd with a heredoc until its 120s
