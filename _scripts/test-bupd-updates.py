@@ -409,13 +409,16 @@ esac
         self.assertFalse(any("fixture-only" in log.read_text() for log in self.logs()))
 
     def test_narrow_terminal_keeps_live_lines_from_wrapping(self):
-        code, output = self.apply("brew:formula:mise", width=32, extra={"TEST_INSTALL_DELAY": "1.2"})
+        # Long enough for the shark lane, which joins the stage after two seconds.
+        code, output = self.apply("brew:formula:mise", width=32, extra={"TEST_INSTALL_DELAY": "3.2"})
         self.assertEqual(code, 0, output)
         # A wrapped live line would break the in-place redraw, so every one fits.
         live = [part for part in re.split(r"[\r\n]", ESCAPES.sub("", self.raw_output))
                 if re.search("[\u2800-\u28ff━╌]", part)]
-        self.assertRegex(output, r"brew · mise  old → n…  [12]s")
-        self.assertLessEqual(max(map(len, live)), 31, live)
+        self.assertRegex(output, r"brew · mise  old → n…  [123]s")
+        lane = [part for part in re.split(r"[\r\n]", ESCAPES.sub("", self.raw_output)) if "><>" in part]
+        self.assertTrue(lane, "The shark lane never drew")
+        self.assertLessEqual(max(map(len, live + lane)), 31, live + lane)
 
     def test_verbose_streams_and_preserves_scan_state(self):
         code, output = self.apply("bun:first", args=("--verbose",), extra={"TEST_OMZ_CURRENT": "yes"})

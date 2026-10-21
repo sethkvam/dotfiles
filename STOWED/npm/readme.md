@@ -44,7 +44,10 @@ stages:
    scan, review, and checklist scroll up into scrollback rather than being
    erased. One live stage then redraws in place: the finished updates as a
    breadcrumb, the current update with its elapsed and usual time, a progress
-   bar with the time left, and the latest line the update logged. When the run
+   bar with the time left, and the latest line the update logged. Once an update
+   has run for two seconds, an ASCII shark chases a fish through three rows
+   under the stage (`BUPD_SHARKS=0` hides it; terminals under 14 rows skip
+   it). When the run
    ends, the stage folds into a receipt: the result line with times and counts,
    then a table of every ticked update with its outcome (`updated`, `failed`,
    `cancelled`, or `not run`), its time, and its version change. Warning and

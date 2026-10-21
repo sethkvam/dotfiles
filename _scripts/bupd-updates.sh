@@ -689,8 +689,58 @@ expected=$(awk -F'\t' '{ s += $3 } END { print s + 0 }' "$work_dir/plan")
 estimated=no
 if grep -qv '^scan:' "$work_dir/usuals"; then estimated=yes; fi
 spent=0
-stage_now=('' '' '' '')
-stage_was=('' '' '' '')
+# A shark chases a fish through three rows under the live stage; BUPD_SHARKS=0 hides it.
+sharks=$animated
+if [[ ${BUPD_SHARKS:-1} == 0 ]] || (( rows < 14 )); then sharks=no; fi
+stage_lines=4
+[[ $sharks == no ]] || stage_lines=7
+stage_now=('' '' '' '' '' '' '')
+stage_was=('' '' '' '' '' '' '')
+shark_right=("         _/|" "|\\.--'''\`   ''--.._" "|/'-..______..--'o_>")
+shark_left=("        |\\_" " _..--''   \`'''--./|" "<_o'--..______..-'\\|")
+shark_fish=('><>' '<><')
+shark_width=20
+shark_lead=6
+# Each row's outline runs from its first to its last mark; spaces inside it are the shark's body.
+shark_from=()
+shark_to=()
+for shark_row in "${shark_right[@]}" "${shark_left[@]}"; do
+  shark_trimmed=${shark_row#"${shark_row%%[! ]*}"}
+  shark_from+=($((${#shark_row} - ${#shark_trimmed})))
+  shark_to+=(${#shark_row})
+done
+# Tenths of a second the lane has swum, carried across steps so the shark never restarts.
+shark_clock=0
+# compose_lane TENTHS fills stage_now[4..6]. Ripples stay put; the swimmers cross out and back.
+compose_lane() {
+  local t=$1 w=$((width - 2)) span pos back=0 left fish_left fish_row r k c idx s ch role last line
+  local drift=$(($1 / 5))
+  span=$((w + shark_width + shark_lead + 3))
+  pos=$(( (t * 6 / 10) % (2 * span) ))
+  (( pos < span )) || { back=1; pos=$((pos - span)); }
+  left=$((pos - shark_width - shark_lead - 3)); fish_left=$((left + shark_width + shark_lead))
+  if (( back )); then fish_left=$((w - fish_left - 3)); left=$((w - left - shark_width)); fi
+  fish_row=$((1 + (t * 3 / 10) % 2))
+  for r in 0 1 2; do
+    k=$((r + 3 * back))
+    if (( back )); then s=${shark_left[r]}; else s=${shark_right[r]}; fi
+    line='  '; last=''
+    for ((c = 0; c < w; c++)); do
+      ch=' '; role=$c_muted
+      (( r != 0 || (c + drift) % 11 != 0 )) || ch='~'
+      (( r != 2 || (c * 7 + drift) % 23 != 0 )) || ch='.'
+      idx=$((c - left))
+      if (( idx >= shark_from[k] && idx < shark_to[k] )); then ch=${s:idx:1}; role=$c_active; fi
+      if (( r == fish_row && c >= fish_left && c < fish_left + 3 )); then
+        ch=${shark_fish[back]:c - fish_left:1}; role=$c_success
+      fi
+      [[ $role == "$last" ]] || line+=$role
+      last=$role
+      line+=$ch
+    done
+    stage_now[r + 4]=$line$c_reset
+  done
+}
 crumb_plain=()
 crumb_paint=()
 crumb_line=''
@@ -758,6 +808,11 @@ compose_stage() {
     fit "$peek" $((width - 4))
     stage_now[3]="  ${c_border}› ${c_reset}${c_muted}${c_dim}$REPLY${c_reset}"
   fi
+  if [[ $sharks == yes ]]; then
+    # The lane waits two seconds so quick steps keep a still stage.
+    if (( elapsed >= 2 )); then compose_lane $((shark_clock + ${ticks:-0}))
+    else stage_now[4]=''; stage_now[5]=''; stage_now[6]=''; fi
+  fi
 }
 # draw_stage full redraws the stage under one blank line; otherwise only changed lines.
 draw_stage() {
@@ -766,13 +821,13 @@ draw_stage() {
   if [[ ${1:-} == full ]]; then
     (( stage_height == 0 )) || out=$'\033['"$stage_height"'A'
     out+=$'\r\033[2K\n'
-    for i in 0 1 2 3; do out+=$'\r\033[2K'"${stage_now[i]}"$'\n'; done
+    for ((i = 0; i < stage_lines; i++)); do out+=$'\r\033[2K'"${stage_now[i]}"$'\n'; done
     out+=$'\033[?25l'
-    stage_height=5
+    stage_height=$((stage_lines + 1))
   else
-    for i in 0 1 2 3; do
+    for ((i = 0; i < stage_lines; i++)); do
       [[ ${stage_now[i]} != "${stage_was[i]}" ]] || continue
-      up=$((4 - i))
+      up=$((stage_lines - i))
       out+=$'\033['"$up"$'A\r\033[2K'"${stage_now[i]}"$'\r\033['"$up"'B'
     done
   fi
@@ -850,6 +905,7 @@ run_step() {
     "$@" < "$input" > "$step_log" 2>&1 || result=$?
   fi
   elapsed=$((SECONDS - step_started))
+  shark_clock=$((shark_clock + elapsed * 10))
   spent=$((spent + step_weight))
   cat "$step_log" >> "$run_log"
   if (( result != 0 )); then
