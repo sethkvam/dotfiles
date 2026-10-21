@@ -44,10 +44,12 @@ stages:
    scan, review, and checklist scroll up into scrollback rather than being
    erased. One live stage then redraws in place: the finished updates as a
    breadcrumb, the current update with its elapsed and usual time, a progress
-   bar with the time left, and the latest line the update logged. Once an update
-   has run for two seconds, an ASCII shark chases a fish through three rows
-   under the stage (`BUPD_SHARKS=0` hides it; terminals under 14 rows skip
-   it). When the run
+   bar with the time left, and the latest line the update logged. On a colour
+   terminal of at least 70 × 20, that stage floats in a centred panel over a
+   full-screen ocean of ASCII sharks hunting fish schools, drawn by Later's
+   `scripts/ocean.py` (`BUPD_OCEAN` names another copy; `BUPD_SHARKS=0` keeps
+   the inline stage). The ocean leaves before anything else prints, so prompts,
+   failures, and the receipt land in scrollback as usual. When the run
    ends, the stage folds into a receipt: the result line with times and counts,
    then a table of every ticked update with its outcome (`updated`, `failed`,
    `cancelled`, or `not run`), its time, and its version change. Warning and

@@ -160,7 +160,7 @@ esac
                     TEST_SCAN_DELAY="0",
                     TEST_INSTALL_DELAY="0", TEST_SCAN_FAIL="no", TEST_CASK="no", TEST_LONG_NOTES="no",
                     TEST_CURRENT="no", TEST_OMZ_CURRENT="no", FAIL_PACKAGE="",
-                    TERM="xterm-256color")
+                    TERM="xterm-256color", BUPD_SHARKS="0")
         env.pop("NO_COLOR", None)
         env.update(extra)
         return env
@@ -409,16 +409,53 @@ esac
         self.assertFalse(any("fixture-only" in log.read_text() for log in self.logs()))
 
     def test_narrow_terminal_keeps_live_lines_from_wrapping(self):
-        # Long enough for the shark lane, which joins the stage after two seconds.
-        code, output = self.apply("brew:formula:mise", width=32, extra={"TEST_INSTALL_DELAY": "3.2"})
+        code, output = self.apply("brew:formula:mise", width=32, extra={"TEST_INSTALL_DELAY": "1.2"})
         self.assertEqual(code, 0, output)
         # A wrapped live line would break the in-place redraw, so every one fits.
         live = [part for part in re.split(r"[\r\n]", ESCAPES.sub("", self.raw_output))
                 if re.search("[\u2800-\u28ff━╌]", part)]
-        self.assertRegex(output, r"brew · mise  old → n…  [123]s")
-        lane = [part for part in re.split(r"[\r\n]", ESCAPES.sub("", self.raw_output)) if "><>" in part]
-        self.assertTrue(lane, "The shark lane never drew")
-        self.assertLessEqual(max(map(len, live + lane)), 31, live + lane)
+        self.assertRegex(output, r"brew · mise  old → n…  [12]s")
+        self.assertLessEqual(max(map(len, live)), 31, live)
+
+    def ocean_stand_in(self):
+        """A stand-in for Later's ocean: marks when it owns the screen and records the last overlay."""
+        script = self.root / "ocean.py"
+        script.write_text(
+            "import os, signal, sys, time\n"
+            "signal.signal(signal.SIGINT, signal.SIG_IGN)\n"
+            "stop = []\n"
+            "signal.signal(signal.SIGTERM, lambda *_: stop.append(1))\n"
+            "print('OCEAN-ON', flush=True)\n"
+            "seen = ''\n"
+            "while not stop:\n"
+            "    try:\n"
+            "        seen = open(sys.argv[1]).read() or seen\n"
+            "    except OSError:\n"
+            "        pass\n"
+            "    time.sleep(0.05)\n"
+            "open(os.environ['TEST_OCEAN_SEEN'], 'a').write(seen + '\\n---\\n')\n"
+            "print('OCEAN-OFF', flush=True)\n")
+        seen = self.root / "ocean-seen.txt"
+        return {"BUPD_SHARKS": "1", "BUPD_OCEAN": str(script), "TEST_OCEAN_SEEN": str(seen)}, seen
+
+    def test_ocean_holds_the_stage_and_leaves_before_the_receipt(self):
+        extra, seen = self.ocean_stand_in()
+        code, output = self.apply("brew:formula:mise bun:first", extra=dict(extra, TEST_INSTALL_DELAY="0.6"))
+        self.assertEqual(code, 0, output)
+        self.assertGreaterEqual(output.count("OCEAN-ON"), 1)
+        self.assertEqual(output.count("OCEAN-ON"), output.count("OCEAN-OFF"))
+        self.assertGreater(output.rindex("Applied 2 of 2"), output.rindex("OCEAN-OFF"))
+        # The panel gets the run line and the live stage, without the inline indent.
+        self.assertIn("update", seen.read_text())
+        self.assertRegex(ESCAPES.sub("", seen.read_text()), r"(?m)^[⠀-⣿] ")
+
+    def test_interrupt_stops_the_ocean_before_the_receipt(self):
+        extra, _ = self.ocean_stand_in()
+        code, output = self.run_terminal([("CHOOSE>", b"brew:formula:mise bun:first\n"), ("APPLY>", b"y\n"),
+                                          ("OCEAN-ON", None)], extra=dict(extra, TEST_INSTALL_DELAY="10"))
+        self.assertEqual(code, 130, output)
+        self.assertEqual(output.count("OCEAN-ON"), output.count("OCEAN-OFF"))
+        self.assertGreater(output.rindex("cancelled"), output.rindex("OCEAN-OFF"))
 
     def test_verbose_streams_and_preserves_scan_state(self):
         code, output = self.apply("bun:first", args=("--verbose",), extra={"TEST_OMZ_CURRENT": "yes"})
