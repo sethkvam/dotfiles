@@ -242,13 +242,18 @@ esac
         self.assertNotIn("trusted@2.0.0", audit)
         self.assertIn("24.0.0 → 24.1.0", output)
         self.assertNotIn("24.0.0 → 26.0.0", output)
+        # One shared note is kept once in the receipt, under every step that raised it.
         self.assertEqual(output.count("fixture warning remains visible"), 1)
-        self.assertIn("same note as step 1", output)
+        self.assertIn("! brew · mise, brew · git", output)
         self.assertEqual(self.manifest.read_text(), self.original.replace("@1.0.0\n", "@2.0.0\n"))
         self.assertEqual(self.manifest.stat().st_mode & 0o777, 0o640)
         self.assertEqual(self.result.read_text(), "updated\n")
-        self.assertIn("bupd · 7 of 7 applied", output)
+        self.assertRegex(output, r"Applied 7 of 7 in \d+s")
+        self.assertRegex(output, r"bun\s+first\s+updated\s+\d+s\s+1\.0\.0 → 2\.0\.0")
         self.assertIn("Apply 7 updates (2 brew, 1 omz, 2 mise, 2 bun)?", audit)
+        # Only approval clears the screen; the header then names the run above the stage.
+        self.assertLess(self.raw_output.index("APPLY>"), self.raw_output.index("\x1b[H"))
+        self.assertIn("update   7 updates · 2 brew, 1 omz, 2 mise, 2 bun", output)
         self.assertIn("Warning: fixture warning remains visible", output)
         self.assertIn("mise WARN fixture manager warning remains visible", output)
         self.assertIn("brew trust --formula fixture/tap/tool", output)
@@ -261,7 +266,10 @@ esac
         self.assertIn("installed first@2.0.0", logs[0].read_text())
         self.assertIn("installed brew packages", logs[0].read_text())
         self.assertEqual(logs[0].stat().st_mode & 0o777, 0o600)
-        self.assertRegex(output, r"Scan \d+s · Apply \d+s · Total \d+s")
+        self.assertRegex(output, r"scan \d+s · total \d+s")
+        history = (self.root / "state/bupd/durations.tsv").read_text()
+        self.assertRegex(history, r"(?m)^bun:first\t\d+$")
+        self.assertRegex(history, r"(?m)^scan:brew\t\d+$")
         self.assertNotIn("skipped", output)
         self.assertNotIn("not run", output)
 
@@ -277,7 +285,7 @@ esac
         self.assertNotIn("--cask editor-app\n", audit)
         self.assertEqual(audit.count("INSTALL"), 1)
         self.assertIn("Apply 1 update (1 brew)?", audit)
-        self.assertIn("1 of 1 applied", output)
+        self.assertIn("Applied 1 of 1", output)
         self.assertIn("7 skipped", output)
 
     def test_long_notes_are_bounded_and_retained_in_log(self):
@@ -299,7 +307,9 @@ esac
         self.assertNotIn("INSTALL bun add --global --exact second", audit)
         self.assertIn("Step failed. Continue with the remaining 1?", audit)
         self.assertEqual(self.manifest.read_text(), self.original)
-        self.assertIn("1 of 3 applied · 1 failed", output)
+        self.assertRegex(output, r"Applied 1 of 3 in \d+s · 1 failed")
+        self.assertRegex(output, r"bun\s+first\s+failed")
+        self.assertRegex(output, r"bun\s+second\s+not run")
         self.assertIn("1 not run", output)
         self.assertEqual(self.result.read_text(), "")
 
@@ -308,7 +318,7 @@ esac
                                           ("QUESTION>", b"y\n")], extra={"FAIL_PACKAGE": "first@2.0.0"})
         self.assertEqual(code, 1, output)
         self.assertEqual(self.manifest.read_text(), self.original.replace("second@1.0.0", "second@2.0.0"))
-        self.assertIn("1 of 2 applied · 1 failed", output)
+        self.assertRegex(output, r"Applied 1 of 2 in \d+s · 1 failed")
         self.assertIn("Pins updated:", output)
 
     def test_last_step_failure_stops_without_prompt_and_keeps_pin(self):
@@ -327,7 +337,7 @@ esac
             self.assertEqual(self.manifest.read_text(), self.original)
             self.assertEqual(self.result.read_text(), "")
             if expected != 43:
-                self.assertIn("no updates applied", output)
+                self.assertIn("No updates applied", output)
 
     def test_final_confirmation_cancel(self):
         code, output = self.apply("bun:first", confirm=b"n\n")
@@ -339,7 +349,7 @@ esac
                               env=self.environment(), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("manual postinstall review; registry tags", proc.stdout)
-        self.assertLess(proc.stdout.index("Package"), proc.stdout.index("registry tags:"))
+        self.assertLess(proc.stdout.index("source  package"), proc.stdout.index("registry tags:"))
         self.assertIn("first", proc.stdout)
         self.assertNotIn("gum ", self.audit.read_text())
         self.assertNotIn("INSTALL", self.audit.read_text())
@@ -376,13 +386,20 @@ esac
     def test_scan_failure_stops_before_review(self):
         code, output = self.run_terminal([], extra={"TEST_SCAN_FAIL": "yes"})
         self.assertEqual(code, 41, output)
-        self.assertIn("Scan failed: Homebrew catalogue (exit 41)", output)
+        self.assertRegex(output, r"✗ Homebrew catalogue\s+scan failed after \d+s · exit 41")
         self.assertNotIn("gum choose", self.audit.read_text())
 
-    def test_live_progress_and_cask_password_handoff(self):
+    def test_live_stage_estimates_from_history_and_cask_password_handoff(self):
+        state = self.root / "state/bupd"
+        state.mkdir(parents=True)
+        # The usual duration is the median of the last five runs: 3, not the old 30.
+        (state / "durations.tsv").write_text("brew:formula:mise\t30\n" + "brew:formula:mise\t3\n" * 5)
         code, output = self.apply("brew:formula:mise", extra={"TEST_INSTALL_DELAY": "2.2"})
         self.assertEqual(code, 0, output)
-        self.assertRegex(output, r"1/1\s+brew · mise  old → new\s+[12]s\s+╌+\s+0%")
+        self.assertRegex(output, r"brew · mise  old → new  [12]s · usually ~3s")
+        self.assertRegex(output, r"━+╌+  1/1 · about [12]s left")
+        self.assertRegex(output, r"Applied 1 of 1 in \d+s · usually ~3s")
+        self.assertRegex((state / "durations.tsv").read_text(), r"brew:formula:mise\t[23]\n$")
         code, output = self.run_terminal([("CHOOSE>", b"brew:cask:editor-app\n"), ("APPLY>", b"y\n"),
                                           ("Password:", b"fixture-only\n")], extra={"TEST_CASK": "yes"})
         self.assertEqual(code, 0, output)
@@ -391,11 +408,14 @@ esac
         self.assertNotIn("fixture-only", output)
         self.assertFalse(any("fixture-only" in log.read_text() for log in self.logs()))
 
-    def test_narrow_terminal_drops_the_bar(self):
-        code, output = self.apply("brew:formula:mise", width=45, extra={"TEST_INSTALL_DELAY": "1.2"})
+    def test_narrow_terminal_keeps_live_lines_from_wrapping(self):
+        code, output = self.apply("brew:formula:mise", width=32, extra={"TEST_INSTALL_DELAY": "1.2"})
         self.assertEqual(code, 0, output)
-        self.assertRegex(output, r"1/1\s+brew · mise  old → new\s+1s")
-        self.assertNotIn("╌", output)
+        # A wrapped live line would break the in-place redraw, so every one fits.
+        live = [part for part in re.split(r"[\r\n]", ESCAPES.sub("", self.raw_output))
+                if re.search("[\u2800-\u28ff━╌]", part)]
+        self.assertRegex(output, r"brew · mise  old → n…  [12]s")
+        self.assertLessEqual(max(map(len, live)), 31, live)
 
     def test_verbose_streams_and_preserves_scan_state(self):
         code, output = self.apply("bun:first", args=("--verbose",), extra={"TEST_OMZ_CURRENT": "yes"})
@@ -409,6 +429,8 @@ esac
         self.assertEqual(code, 130, output)
         self.assertNotIn("INSTALL bun", self.audit.read_text())
         self.assertEqual(self.result.read_text(), "")
+        self.assertRegex(output, r"brew\s+mise\s+cancelled")
+        self.assertRegex(output, r"bun\s+first\s+not run")
 
     def test_zsh_wrapper_keeps_cd_forwards_flags_and_reloads_after_updates(self):
         home = self.root / "home"
@@ -461,20 +483,21 @@ if [[ "${1:-}" == updated ]]; then printf 'updated\\n' > "$BUPD_RESULT_FILE"; fi
             self.assertNotIn("INSTALL", self.audit.read_text())
             self.assertEqual(self.result.read_text(), "")
 
-    def test_real_gum_colors_plain_fallback_and_narrow_banner_when_requested(self):
+    def test_real_gum_colors_plain_fallback_and_narrow_wordmark_when_requested(self):
         if "BUPD_TEST_GUM" not in os.environ:
             return
         code, output = self.run_terminal([], real_gum=True, width=45, extra={"TEST_CURRENT": "yes"})
         self.assertEqual(code, 0, output)
-        self.assertIn("fresh tools, fresh start", output)
+        self.assertIn("█▀▀▄", output)
         self.assertRegex(self.raw_output, r"\x1b\[38;")
         for line in output.splitlines():
-            if "─" in line or "fresh tools, fresh start" in line:
+            if "█" in line or line.strip().startswith("update "):
                 self.assertLessEqual(len(line.split("\r")[-1]), 45, line)
         code, output = self.run_terminal([], real_gum=True, extra={"TEST_CURRENT": "yes", "NO_COLOR": "1"})
         self.assertEqual(code, 0, output)
         self.assertNotRegex(self.raw_output, r"\x1b\[[0-9;]*m")
-        self.assertNotIn("╭", output)
+        self.assertNotIn("█", output)
+        self.assertIn("bupd  update", output)
         self.assertNotIn("INSTALL", self.audit.read_text())
 
 

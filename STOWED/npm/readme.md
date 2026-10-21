@@ -23,27 +23,34 @@ and are not committed.
 The `bupd` shell command changes to `~/.dotfiles` and walks through five
 stages:
 
-1. **Scan.** Homebrew, mise + Bun pins, and Oh My Zsh are checked in parallel,
-   each with a live line that settles to ✓ or ✗ with its elapsed time.
-2. **Review.** One table lists every available update with installed and
-   available versions, the size of the change (major, minor, patch), and notes
-   such as `keeps lts`, `saves pin`, or `cask · may need password`. It stays in
-   scrollback. A trusted package whose pin matches none of its registry
-   dist-tags gets its own held box with those tags, followed by copyable
-   read-only check commands. A trusted pin that a tag still points at is
-   current and stays out of the review.
+1. **Scan.** Under a `bupd` wordmark, Homebrew, mise + Bun pins, and Oh My Zsh
+   are checked in parallel, each with a live line. When all three finish, the
+   lines fold into one: `✓ homebrew 3s  ✓ mise + bun 2s  ✓ oh my zsh 1s`.
+2. **Review.** One borderless table lists every available update with installed
+   and available versions, the size of the change (major, minor, patch), and
+   notes such as `keeps lts`, `saves pin`, or `cask · may need password`. It
+   stays in scrollback. A trusted package whose pin matches none of its registry
+   dist-tags is listed as held, with those tags and copyable read-only check
+   commands. A trusted pin that a tag still points at is current and stays out
+   of the review.
 3. **Choose.** One checklist: arrows move, `x` or Tab toggles (Gum 2.0.2
    ignores space), `a` toggles all, Enter continues, Esc or Ctrl+C cancels.
    Everything starts ticked except
    casks, which can close apps and ask for a password.
 4. **Confirm.** The ticked items are listed, then one prompt such as
    **Apply 5 updates (3 brew, 2 bun)?** starts them.
-5. **Apply.** Each step gets one live line with its position, spinner, elapsed
-   time, and an overall progress bar, then a ✓ or ✗ completion line. Warning
-   and caveat excerpts appear beneath it, trimmed; complete output stays in
-   the log. A note identical to an earlier step's, such as one Homebrew tap
-   warning repeated by every formula, is shown and counted once; later steps
-   say `same note as step N`. A summary card closes the run.
+5. **Apply.** After you confirm, the screen clears to the wordmark and a line
+   naming the run, such as `7 updates · 2 brew, 1 omz, 2 mise, 2 bun`; the
+   scan, review, and checklist scroll up into scrollback rather than being
+   erased. One live stage then redraws in place: the finished updates as a
+   breadcrumb, the current update with its elapsed and usual time, a progress
+   bar with the time left, and the latest line the update logged. When the run
+   ends, the stage folds into a receipt: the result line with times and counts,
+   then a table of every ticked update with its outcome (`updated`, `failed`,
+   `cancelled`, or `not run`), its time, and its version change. Warning and
+   caveat excerpts follow, trimmed; complete output stays in the log. A note
+   repeated by several steps, such as one Homebrew tap warning, appears once
+   under the names of every step that raised it.
 
 Gum is declared in `homebrew/Brewfile`; install it with `brew install gum`.
 
@@ -56,12 +63,12 @@ bupd --help
 NO_COLOR=1 bupd   # Plain text and prompts
 ```
 
-Gum draws the header, review table, boxes, checklist, and confirmations; the
-live lines use direct truecolor escapes so they can redraw ten times a second.
-The palette uses plum headings, teal active steps, green successes, amber
-review notes, and rose failures. Redirected output, `TERM=dumb`, and
-`NO_COLOR` use plain text, and `--check` works without Gum or an interactive
-terminal.
+Gum draws the checklist and confirmations. Everything else uses direct
+truecolor escapes, so the stage can redraw ten times a second. The palette is
+the Rosé Pine set shared with Later's deploy output: a lavender wordmark, cyan
+for active work, mint for success, gold for notes, and rose for failures.
+Redirected output, `TERM=dumb`, and `NO_COLOR` print plain text, and `--check`
+works without Gum or an interactive terminal.
 
 Scanning refreshes Homebrew's catalogue and fetches Oh My Zsh's current branch
 to identify available updates. It also queries mise and `npm view` using mise's
@@ -74,16 +81,26 @@ last output, and exits with the manager's status.
 Homebrew upgrades run once per ticked package, with its formula/cask type and
 `--no-ask`, so there is no second update confirmation. Homebrew may also update
 required dependencies and outdated dependents. Casks run in the foreground
-with the live line paused so application and password prompts work normally.
+with the live stage folded away, so application and password prompts work
+normally.
 `--verbose` streams every step the same way.
 
-The progress bar counts completed steps; terminals narrower than 80 columns
-omit it so the live line never wraps. If a step fails with steps remaining,
-bupd asks whether to continue; the default stops. The summary card reports
-applied and failed counts, skipped, not-run, held, and noted items when
-non-zero, scan/apply/total time, and updated pins, with the log path below it.
-Successful pin writes are kept after a later failure. Logs remain in private
-run directories under `${XDG_STATE_HOME:-~/.local/state}/bupd`.
+Each successful scan and update appends its seconds to `durations.tsv` beside
+the logs (`--demo` keeps a separate `demo-durations.tsv`). An update's usual
+time is the median of its last five runs. The progress bar weights each ticked
+update by that time, falling back to the average for its source and then for
+everything recorded. With no history yet, the bar counts steps. A step past its
+usual time reads `running long`. Live lines are cut to the terminal width, and
+narrow terminals drop the bar, so a line never wraps and breaks the redraw.
+
+If a step fails with steps remaining, bupd shows its last log lines and asks
+whether to continue; the default stops. Ctrl+C stops the queue and still prints
+the receipt, with the interrupted update marked `cancelled`. The result line
+reports applied and failed counts and the apply time. The detail line beneath
+it lists scan and total time, plus skipped, not-run, held, and noted counts
+when non-zero. Then come updated pins and the log path. Successful pin writes
+are kept after a later failure. Logs remain in private run directories under
+`${XDG_STATE_HOME:-~/.local/state}/bupd`.
 
 Mise aliases such as `lts` keep their release channel. Bun performs approved
 global installations and updates the tracked exact pin only after success.
