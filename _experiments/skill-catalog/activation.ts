@@ -266,6 +266,61 @@ export function prepareChanges(
 
 export type PreparedActivation = ReturnType<typeof prepareChanges>;
 
+// A reviewed write of one configuration file, journaled like an Apply so Undo
+// restores the exact earlier bytes or removes a file it created.
+export function prepareEdit(input: {
+  path: string;
+  base: string;
+  name: string;
+  agent: string;
+  scope: string;
+  content: string;
+  mode: number;
+}): PreparedActivation {
+  if (realpathSync(input.base) !== input.base)
+    throw new Error(`${input.base}: expected a canonical directory.`);
+  const guard = parents(input.base, input.path);
+  const before = snapshot(input.path);
+  if (before.kind !== "absent" && before.kind !== "file")
+    throw new Error(`${input.path}: expected a regular file.`);
+  const change: Change = {
+    path: input.path,
+    before,
+    after: {
+      kind: "file",
+      content: Buffer.from(input.content).toString("base64"),
+      mode: before.kind === "file" ? before.mode : input.mode,
+    },
+  };
+  const journal: Journal = {
+    base: input.base,
+    base_state: snapshot(input.base),
+    changes: isDeepStrictEqual(before, change.after) ? [] : [change],
+    directories: guard
+      .filter((entry) => entry.state.kind === "absent")
+      .map((entry) => entry.path),
+  };
+  const plan: Plan = {
+    profile: {
+      id: `edit:${input.path}`,
+      name: input.name,
+      agent: input.agent,
+      scope: input.scope,
+    },
+    settings_file: input.path,
+    links: [],
+    settings: [],
+    blockers: [],
+    warnings: [],
+  };
+  return {
+    plan: { ...plan, change_count: journal.changes.length },
+    journal,
+    guard,
+    fingerprint: hash(JSON.stringify({ plan, journal, guard })),
+  };
+}
+
 function assertCurrent(path: string, expected: Snapshot) {
   if (!isDeepStrictEqual(snapshot(path), expected))
     throw new Error(
