@@ -142,7 +142,9 @@ flowchart TD
         via["VIA keyboard configurator"]
         vpsOperator["Guarded operator workflow"]
         %% source[_docs_hetzner_vps_agent_coding_plan_md_browser]: _docs/hetzner-vps-agent-coding-plan.md, _docs/hetzner-vps-hardening-checklist.md
-        _docs_hetzner_vps_agent_coding_plan_md_browser["Codex and headless Chromium via Playwright CLI - live proof pending"]
+        _docs_hetzner_vps_agent_coding_plan_md_browser["T3 remote browser or Playwright CLI - agent proof pending"]
+        %% source[_docs_hetzner_vps_agent_coding_plan_md_t3]: _docs/hetzner-vps-agent-coding-plan.md, _docs/hetzner-vps-hardening-checklist.md
+        _docs_hetzner_vps_agent_coding_plan_md_t3["T3 user service with Claude and Codex - manual setup"]
         aiCreditsRuntime["Python and SQLite credit estimator"]
         codexLimitWatchRuntime["Installed Python watcher and user launchd job"]
         %% source[_scripts_install_codex_limit_watch_py]: _scripts/install-codex-limit-watch.py
@@ -178,6 +180,7 @@ flowchart TD
     _docs_hetzner_vps_html["Offline Hetzner guide in a local browser"]
     _scripts_render_hetzner_vps_ts -->|Bun Markdown, manual refresh| _docs_hetzner_vps_html
     _docs_hetzner_vps_agent_coding_plan_md -.->|manual setup and browser gate| _docs_hetzner_vps_agent_coding_plan_md_browser
+    _docs_hetzner_vps_agent_coding_plan_md -.->|manual install and sign-in| _docs_hetzner_vps_agent_coding_plan_md_t3
 
     subgraph targets["Managed targets"]
         direction TB
@@ -210,6 +213,7 @@ flowchart TD
     via -->|applies| keyboardFirmware
     vpsOperator -->|applies with stop/go gates| remoteVps
     _docs_hetzner_vps_agent_coding_plan_md_browser -.->|coder and loopback app - unverified| remoteVps
+    _docs_hetzner_vps_agent_coding_plan_md_t3 -.->|coder service and T3 Connect - manual| remoteVps
     nativeUsageMetadata -->|read only| aiCreditsRuntime
     skillCatalogRoots -->|read only| skillCatalogRuntime
     _experiments_skill_catalog_later_collector -->|read only, explicit candidate import| skillCatalogRuntime
@@ -236,7 +240,7 @@ flowchart TD
     agentConfig -->|shared guard via Stow| STOWED_agents_bash_guard_claude
 
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
-    class _docs_hetzner_vps_agent_coding_plan_md,_docs_hetzner_vps_agent_coding_plan_md_browser manual;
+    class _docs_hetzner_vps_agent_coding_plan_md,_docs_hetzner_vps_agent_coding_plan_md_browser,_docs_hetzner_vps_agent_coding_plan_md_t3 manual;
     class _docs_setup_md,_scripts_local_config_py,_scripts_local_config_drift_check_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,_scripts_render_hetzner_vps_ts,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert manual;
 ```
 
@@ -270,7 +274,8 @@ active provisioning and validation as of 2026-10-03.
 | Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated global and project skill roots and plugin install records into private ignored SQLite state, classifying local customization from lockfile hashes. An explicit update check reads GitHub metadata to compare installed and upstream skill folders. The loopback UI edits profiles, previews changes, and explicitly applies local links and visibility settings with durable backups and Undo. A separate consideration page imports selected links from one Later category over a read-only collector adapter, preserving review notes and keeping candidates outside activation. Synthetic socket, temporary-home apply/undo, and browser checks cover the implementation; real-library import, host adoption, and fresh agent-session loading remain pending. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | VPS field guide | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_scripts/render-hetzner-vps.ts`, `_docs/hetzner-vps.html` | Manual Bun Markdown rendering embeds both guides into one offline HTML file. `--check` verifies source freshness; browser checkmarks are personal local state. |
-| VPS browser feedback | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_docs/hetzner-vps-agent-coding-research.md` | Manual development guidance runs Codex, headless Chromium via Playwright CLI, and a loopback app as `coder`. The actual agent must inspect, interact, diagnose, fix, and verify the app. Installation, browser access, and live acceptance remain unverified; hardening scripts do not configure this workflow. |
+| VPS browser feedback | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_docs/hetzner-vps-agent-coding-research.md` | Manual development guidance uses T3's remote browser or standalone Playwright CLI with a loopback app as `coder`. The actual VPS agent must inspect, interact, diagnose, fix, and verify the app. Agent/browser acceptance is separate from installation; hardening scripts do not configure this workflow. |
+| Independent T3 host | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md` | Manual native installs provide T3, Claude Code, and Codex under `coder`. A systemd user service binds T3 to loopback, and T3 Connect provides remote access. Provider authentication, phone access, browser operation, and startup after reboot have separate verification gates. |
 | Setup and local ownership | `_docs/setup.md`, `_scripts/local-config.py`, `_scripts/local-config-drift-check.py`, `_templates/**`, package ignore files | One manual macOS setup path covers runtime restoration, Stow, tracked settings, and untracked local overrides. The read-only drift checker compares Codex and Claude home settings with their seeds. Initial copies, migration, and drift reports are fixture-tested; a full fresh macOS installation remains unverified. |
 | Claude Bash safeguards | `_templates/claude/settings.json`, `STOWED/agents/.local/share/bash-guard/bash-guard.sh`, `_docs/agent-dev-hardening-operating-guide.md` | A local settings seed registers the Stow-installed shared guard and native permissions. Existing hosts need a deliberate local merge. Fixtures and bounded CLI checks verified the local setup on this Mac; fresh installations and other project policies remain operator checks. |
 

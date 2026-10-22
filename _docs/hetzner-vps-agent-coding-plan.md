@@ -311,20 +311,74 @@ First agent test:
 Gate:
 
 - Codex starts as `coder` without config warnings.
-- It can read and write only the intended workspace during the smoke test.
+- Workspace writes succeed, outside writes are blocked, and command network
+  access follows the configured policy. Workspace-write does not itself hide
+  other files readable by `coder`; assess read access separately.
 - It cannot sudo or silently use host/cloud credentials.
 - The user can revoke agent authentication and reproduce login.
 
+### Add Claude Code alongside Codex
+
+Install Claude Code's native Linux build as `coder`, then run `claude auth login`
+on the VPS. Open the printed link on your Mac or phone; enter any returned code
+in the VPS terminal. Keep Mac configuration and credentials on the Mac.
+
+Have `admin` install `bubblewrap` and `socat`. Verify the distribution's
+bubblewrap AppArmor support if user namespaces are restricted. In a fresh
+`~/.claude/settings.json`, use the following; merge deliberately if it exists:
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false
+  }
+}
+```
+
+These settings make missing sandbox support a startup failure and prevent an
+unsandboxed command retry. Claude's shell sandbox and network approvals are
+separate from Codex's settings and browser controls. Verify writes and network
+handling in each actual VPS agent session.
+
+Sources: [Claude installation](https://code.claude.com/docs/en/setup),
+[authentication](https://code.claude.com/docs/en/authentication),
+[Linux sandbox setup](https://code.claude.com/docs/en/sandboxing).
+
 ## Phase 5a - Give the agent a clickable, debuggable web app
 
-The default for web development is Codex, the dev server, and headless Chromium
-running as `coder` on the same VPS. Use Playwright CLI for browser control.
+For web development, the agent, dev server, and headless Chromium run as
+`coder` on the VPS. T3-hosted sessions use its built-in remote browser;
+standalone CLI sessions use the Playwright CLI path below.
 The agent must complete this loop: edit code, reload, click through the affected
 flow, inspect the rendered result and errors, then fix and repeat. A headless
 browser renders the app and supports screenshots and interaction; a visible
 window is optional for human observation.
 
+### Use T3's built-in remote browser
+
+First set up the independent T3 environment in Phase 10 below. Its browser tabs
+are streamed to the Mac and phone; `localhost` reaches the VPS. T3 downloads its
+headless Chrome on first use. Run `t3 browser setup` as `coder` to inspect host
+prerequisites. If needed, have `admin` run:
+
+```sh
+sudo /home/coder/.local/bin/t3 browser setup --base-dir /home/coder/.t3
+```
+
+This installs browser libraries, fonts, and the Chrome AppArmor profile. Run the
+unprivileged preflight again, then verify an actual browser launch with Chrome's
+sandbox enabled. In a VPS-hosted thread, have the agent start a disposable app
+on loopback, open T3's Preview, click/fill a flow, inspect screenshots and errors,
+fix an intentional bug, and repeat. Apply the same before/after gate below.
+Installed prerequisites alone do not establish agent-driven browser operation.
+
+Source: [T3 remote browser and host setup](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md#browser-on-a-remote-environment).
+
 ### Set up the browser tools
+
+For standalone CLI sessions:
 
 1. Complete host hardening and the Phase 5 sandbox checks first. Resolve the
    sandbox prerequisites tracked in the [readiness TODO](../.scratch/hetzner-vps/issues/01-fix-provisioning-readiness.md).
@@ -608,6 +662,62 @@ The earlier phases assume a person at the Mac. This phase makes the host useful
 while the Mac is off. Start after the hardening checklist's always-on baseline
 (section 11). That baseline adds swap, a nightly reboot window, lingering
 `coder` services, and a healthchecks.io heartbeat that reaches your phone.
+
+### Use the VPS as an independent T3 environment
+
+Run T3, Claude Code, and Codex as `coder`. Provider installations, logins,
+configuration, repositories, and worktrees live on the VPS. The Mac and phone
+connect as clients, allowing the Mac to sleep while the VPS keeps working.
+
+Install the native T3 CLI as `coder`, matching the Mac client's release train.
+For a nightly client:
+
+```sh
+curl -fsSL https://t3.codes/install.sh | T3CODE_CHANNEL=nightly sh
+export PATH="$HOME/.local/bin:$PATH"
+t3 --version
+```
+
+Use `T3CODE_VERSION` instead of `T3CODE_CHANNEL` to pin the exact client version.
+Verify a fresh non-interactive login finds `t3`, `claude`, and `codex`. Create a
+private `~/.t3/service.env` with mode `0600`:
+
+```text
+T3CODE_HOST=127.0.0.1
+T3CODE_PORT=3773
+```
+
+Install the user service and link the environment to your T3 Connect account:
+
+```sh
+t3 service install
+t3 service status
+t3 connect --headless
+```
+
+Complete sign-in in your browser. If the service needs to pick up the connection
+state, use `t3 service restart` while no agent is working. Have `admin` enable
+lingering for `coder` if needed. Verify the unit is active and enabled, and the
+listener is `127.0.0.1:3773`.
+
+Sign in to the same T3 Connect account on the Mac and phone and select the VPS.
+Under **Settings → Providers**, select that environment and enable Claude and
+the existing Codex CLI login from Phase 5. Verify the reported accounts, binary
+paths, and actual session permissions. Test a small task with each provider in
+a disposable VPS checkout before adding private repositories.
+
+T3 Connect uses an outbound connection, so this route requires no new Hetzner
+inbound rule or Tailscale dev-port grant. Direct Tailscale HTTPS is a separate
+route with its own policy changes. Mac-managed SSH environments are supported
+too; the independent service is the path here for phone access with the Mac off.
+
+Gate: connect from the phone, run a small task, close SSH, and confirm the service
+remains active. Verify startup after a reboot separately. Complete Phase 5a in
+a VPS-hosted thread; a running service and installed CLIs prove installation.
+
+Sources: [T3 installation and providers](https://github.com/pingdotgg/t3code/blob/main/docs/user/install.md),
+[background service](https://github.com/pingdotgg/t3code/blob/main/docs/user/background-service.md),
+[remote access](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md).
 
 **Supervision.** Run everything long-lived as a systemd unit, never as a tmux
 session or a process started from SSH. `coder`'s services are user units in

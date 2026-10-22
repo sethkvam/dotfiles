@@ -611,8 +611,8 @@ ssh -o BatchMode=yes hetzner-admin 'echo "OK: Tailscale SSH still works"'`,
     steps: [
       { run: "VPS · admin", code: `cd ${H}
 set -o pipefail
-sudo ./90-verify.sh | tee ~/hetzner-hardening-verification.txt; echo "verifier exit code: $?"`,
-        expect: "<code>PASS</code> lines, no <code>FAIL</code> lines, and <code>verifier exit code: 0</code>. Each <code>WARN</code> line corresponds to a gate item below." },
+sudo ./90-verify.sh 2>&1 | tee ~/hetzner-hardening-verification.txt; echo "verifier exit code: $?"`,
+        expect: "<code>PASS</code> lines, no <code>FAIL</code> lines, and <code>verifier exit code: 0</code>. UFW may show <code>disabled (routed)</code> when kernel IP forwarding is off; the verifier also checks that the saved forwarding policy is <code>DROP</code>. Each <code>WARN</code> line corresponds to a gate item below." },
     ],
     gate: [
       "There are zero verifier failures, and every listening socket is expected.",
@@ -704,7 +704,7 @@ unset url`,
     lede: "Hardening is done. Continue with the development phases in the coding plan.",
     steps: [
       "For always-on services and scheduled agents, follow <a href=\"hetzner-vps.html#plan--phase-10-run-always-on-services-and-scheduled-agents\">development Phase 10</a>. It covers systemd units, a healthchecks.io check per job, secrets created just for the VPS, and serving to your devices only. Good first candidates are the Later web app and the Codex limit watcher, which run on the Mac today.",
-      "Install Codex only as <code>coder</code>, with workspace-write sandboxing and approvals. Agent network access is off by default.",
+      "For T3 with Claude and Codex, follow <a href=\"hetzner-vps.html#plan--use-the-vps-as-an-independent-t3-environment\">the independent T3 environment setup</a>. Run T3 as a <code>coder</code> user service with T3 Connect for phone access while the Mac is asleep. Install and sign in to both providers on the VPS; verify each agent's sandbox and approvals in an actual VPS session.",
       "Keep the Hetzner API token and your personal 1Password vault off the VPS, and use repository-scoped Git credentials.",
       "Don't add <code>coder</code> to the rootful <code>docker</code> group. Use rootless containers, or a disposable VPS for untrusted code.",
       "For web projects, complete <a href=\"hetzner-vps.html#plan--phase-5a-give-the-agent-a-clickable-debuggable-web-app\">development Phase 5a</a> (the headless browser gate) before calling the environment ready.",

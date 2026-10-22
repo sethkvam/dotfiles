@@ -144,10 +144,14 @@ if grep -q 'Status: active' <<<"${ufw_status}"; then
 else
   fail_check "UFW is not active"
 fi
-if grep -Fq 'Default: deny (incoming), allow (outgoing), deny (routed)' <<<"${ufw_status}"; then
+ufw_defaults=$(cat /etc/default/ufw 2>/dev/null || true)
+if ufw_default_policies_match "${ufw_status}" "${ufw_defaults}"; then
   pass_check "UFW default policies match"
 else
-  fail_check "UFW default policies are not deny incoming, allow outgoing, deny routed"
+  fail_check 'UFW defaults must deny incoming, allow outgoing, and deny or disable routing, with saved DEFAULT_FORWARD_POLICY="DROP"'
+  printf 'Observed UFW status:\n%s\n' "${ufw_status}" >&2
+  forward_policy=$(sed -n '/^[[:space:]]*DEFAULT_FORWARD_POLICY=/p' <<<"${ufw_defaults}")
+  printf 'Saved forwarding policy: %s\n' "${forward_policy:-missing or unreadable}" >&2
 fi
 if ufw show added | grep -Fq 'ufw allow in on tailscale0 to any port 22 proto tcp'; then
   pass_check "UFW allows SSH on tailscale0"

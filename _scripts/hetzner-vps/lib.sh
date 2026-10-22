@@ -77,6 +77,19 @@ user_in_group() {
   return 1
 }
 
+ufw_default_policies_match() {
+  local status=$1
+  local defaults=$2
+  local forward_policy
+
+  # UFW displays "disabled (routed)" when kernel IP forwarding is off,
+  # hiding the saved policy. Require DROP even then so enabling forwarding
+  # later cannot silently expose an allow-by-default routing policy.
+  forward_policy=$(sed -n 's/^[[:space:]]*DEFAULT_FORWARD_POLICY="\([^"]*\)"[[:space:]]*$/\1/p' <<<"${defaults}")
+  [[ ${forward_policy} == "DROP" ]] &&
+    grep -Eq '^Default: deny \(incoming\), allow \(outgoing\), (deny|disabled) \(routed\)$' <<<"${status}"
+}
+
 validate_public_keys_file() {
   local input=$1
   local output=$2

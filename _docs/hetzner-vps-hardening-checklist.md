@@ -741,11 +741,18 @@ From `hetzner-admin`:
 ```sh
 cd /usr/local/lib/hetzner-hardening
 set -o pipefail
-sudo ./90-verify.sh | tee ~/hetzner-hardening-verification.txt
+sudo ./90-verify.sh 2>&1 | tee ~/hetzner-hardening-verification.txt
 ```
 
 The script exits nonzero for host-visible failures. Its provider/external-access
 warnings are mandatory manual checks, not failures it can prove locally.
+
+UFW may show `disabled (routed)` when kernel IP forwarding is off. The verifier
+accepts either `deny (routed)` or `disabled (routed)` with deny incoming and allow
+outgoing, and also requires the saved `DEFAULT_FORWARD_POLICY="DROP"` in
+`/etc/default/ufw`. This checks that the routing default remains deny if
+forwarding is enabled later. A defaults failure prints both the observed UFW
+status and the saved forwarding policy.
 
 - Zero verifier failures.
 - Every listening socket is expected.
@@ -977,9 +984,15 @@ agents, follow [development Phase 10](hetzner-vps-agent-coding-plan.md#phase-10-
 systemd units, healthchecks.io checks per job, VPS-only secrets, and private
 serving.
 
+For T3 with Claude and Codex, follow
+[the independent T3 environment setup](hetzner-vps-agent-coding-plan.md#use-the-vps-as-an-independent-t3-environment).
+Its `coder` user service and T3 Connect route keep the environment available
+from the phone while the Mac is asleep. Install and sign in to each provider
+on the VPS, then select the VPS under T3's provider settings.
+
 For all development work:
 
-- install Codex only as `coder`;
+- install T3, Codex, and Claude Code only as `coder`;
 - use workspace-write sandboxing and approvals;
 - keep agent network access off by default;
 - keep the Hetzner API token and personal 1Password vault off the VPS;
@@ -990,7 +1003,8 @@ For all development work:
 For web projects, complete [development Phase 5a](hetzner-vps-agent-coding-plan.md#phase-5a---give-the-agent-a-clickable-debuggable-web-app)
 before calling the agent environment ready:
 
-- Record compatible Node, Codex, Playwright CLI, and Chromium versions;
+- Record T3, provider, and browser versions for the T3 route, or compatible
+      Node, Codex, Playwright CLI, and Chromium versions for the standalone route;
       `admin` installs reviewed OS dependencies and `coder` runs the tools.
 - The dev server binds to loopback, with start/stop, readiness, log, and
       fixture-reset instructions; each worktree has its own port and session.
