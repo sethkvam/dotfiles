@@ -247,7 +247,12 @@ Manual, in Hetzner Console:
 - Enable server deletion protection.
 - Enable daily backups.
 - Attach a Cloud Firewall with one inbound rule: TCP 22 from the current
-      trusted IPv4 `/32` and, only if used, trusted IPv6 `/128`.
+      trusted IPv4 `/32` and, only if used, trusted IPv6 `/128`. If your
+      public address changes too often for that, use `0.0.0.0/0` as a
+      temporary bootstrap exception: confirm key-only SSH in section 4, and
+      finish through section 9, which deletes the rule, in one sitting. Use
+      `::/0` instead only if your network has no IPv4 internet
+      (`curl -4 -sS --max-time 10 https://api.ipify.org` fails).
 - Add no other inbound rule. Leaving the outbound-rule list empty allows
       outbound traffic under Hetzner's documented firewall semantics.
 - Open the browser console and locate the Rescue controls. Console login
@@ -268,7 +273,8 @@ console in section 5.
 Gate 2:
 
 - Deletion protection and backups are enabled.
-- Public SSH is source-restricted.
+- Public SSH is the single TCP 22 rule, from a `/32` or temporarily from
+  `0.0.0.0/0`.
 - Console/Rescue access is understood.
 - The expected host fingerprint is recorded or explicitly marked TOFU-pending.
 
@@ -333,6 +339,9 @@ Review:
 - Only expected listeners exist; on a fresh image this should principally
       be SSH and provider/system services.
 - Current sshd effective settings and snippets are recorded.
+- `sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication) '`
+      reports `no` for both. If either is `yes` while the firewall allows
+      `0.0.0.0/0`, narrow the rule to your current `/32` until section 6.
 - No unexpected user or authorized key exists.
 - Cloud-init is complete.
 

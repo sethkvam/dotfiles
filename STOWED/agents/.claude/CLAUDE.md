@@ -4,7 +4,7 @@
 
 ### gh
 `gh` leaves the sandbox only as a bare call: shape its output with `--jq`, `--limit` and `-R owner/repo`, not pipes, `cd` or `$(…)`.
-
+    
 ### Subagent fan-out
 
 You may fan work out to Haiku subagents on your own judgment, without asking first,

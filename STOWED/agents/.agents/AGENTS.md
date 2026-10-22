@@ -1,10 +1,4 @@
-1. Prefer reliable, secure open-source libraries over building from scratch; when customization is needed, prefer supported extensions or extension points, and build from scratch only when existing options cannot efficiently meet the project’s requirements.
-
-2. Choose the simplest solution that meets the requirements; avoid overengineering and speculative abstractions.
-
-3. Always check current official API and library documentation; use version-compatible guidance rather than blindly upgrading.
-
-4. Write only tests that provide meaningful confidence and prevent regressions; avoid redundant tests and unjustified release gates.
+1. Write only tests that provide meaningful confidence and prevent regressions; avoid redundant tests and unjustified release gates.
 
 ## Long-running task progress
 

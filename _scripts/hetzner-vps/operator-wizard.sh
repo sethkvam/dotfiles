@@ -211,7 +211,7 @@ confirm "Are both hardware keys, offline recovery, and public-key fingerprints a
 stage "Hetzner control-plane safeguards" 10
 open_url "https://console.hetzner.cloud/"
 step "Enable server deletion protection and daily backups."
-step "Attach a Cloud Firewall allowing TCP 22 only from the current trusted /32 and optional /128."
+step "Attach a Cloud Firewall allowing TCP 22 only from your trusted /32, or temporarily 0.0.0.0/0 if your address changes."
 step "Open the browser console, locate Rescue controls, and record or mark the SSH host fingerprint TOFU-pending."
 confirm "Are backups, deletion protection, restricted SSH, and console recovery ready?" || {
   warn "Do not begin host mutation without provider recovery."

@@ -119,7 +119,9 @@ for expected in \
     fail_check "sshd expected: ${expected}"
   fi
 done
-if grep -qx "allowusers ${ADMIN_USER} ${CODER_USER}" <<<"${effective}"; then
+# sshd -T prints one "allowusers" line per entry.
+if [[ $(grep '^allowusers ' <<<"${effective}" | sort) == \
+  "$(printf 'allowusers %s\n' "${ADMIN_USER}" "${CODER_USER}" | sort)" ]]; then
   pass_check "sshd restricts login users"
 else
   fail_check "sshd AllowUsers does not equal '${ADMIN_USER} ${CODER_USER}'"

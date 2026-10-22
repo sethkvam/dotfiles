@@ -215,9 +215,9 @@ ssh -o BatchMode=yes hetzner-coder 'echo "OK: coder key login"'
 ssh -o BatchMode=yes -o ConnectTimeout=5 hetzner-root true 2>/dev/null \
   && echo "STOP: root can still log in" || echo "OK: root login refused"
 ssh -o PreferredAuthentications=none -o BatchMode=yes -o ConnectTimeout=5 \
-  admin@{{PUBLIC_IPV4}} 2>&1 | grep -o 'Permission denied.*'
+  admin@{{PUBLIC_IPV4}} true 2>&1 | tail -n 1
 ssh -G hetzner-admin | grep -i '^forwardagent'`,
-  expect: "<code>OK: admin key login</code>, <code>OK: coder key login</code>, <code>OK: root login refused</code>, then exactly <code>Permission denied (publickey).</code> (if the list also names <code>password</code> or <code>keyboard-interactive</code>, stop), and <code>forwardagent no</code>.",
+  expect: "<code>OK: admin key login</code>, <code>OK: coder key login</code>, <code>OK: root login refused</code>, then a line ending <code>Permission denied (publickey).</code> (if the list also names <code>password</code> or <code>keyboard-interactive</code>, stop; any other message, such as <code>Host key verification failed</code>, means the probe didn't reach the login step), and <code>forwardagent no</code>.",
 };
 const TAILSCALE_TESTS = {
   run: "Mac · new terminal",
@@ -342,17 +342,18 @@ const STAGES = [
       "On the server's <strong>Overview</strong>, record the server ID, name, location, architecture, image, IPv4, and IPv6. The commands on this page use the IPv4:{{input:PUBLIC_IPV4}}",
       "Confirm the image is Ubuntu 24.04 LTS or 26.04 LTS. If it isn't, rebuild now. Don't release-upgrade during bootstrap.",
       "Enable <strong>deletion protection</strong> and daily <strong>Backups</strong>.",
-      { run: "Mac · Terminal", say: "Find the public address your Mac connects from:", code: "curl -4 -s https://api.ipify.org; echo",
-        expect: "One IPv4 address, such as <code>198.51.100.7</code>." },
-      "Open <strong>Firewalls</strong> › your firewall. <strong>Inbound</strong> must have exactly one rule: TCP, port 22, with <strong>Source</strong> set to the address above plus <code>/32</code>. A source of <em>Any IPv4</em> or <em>Any IPv6</em> (<code>0.0.0.0/0</code>, <code>::/0</code>) lets the whole internet reach SSH, so replace it. <strong>Outbound</strong> should have no rules, which Hetzner treats as allow-all outbound. Under <strong>Resources</strong>, confirm the firewall is applied to this server.",
-      "If your home IP changes later, public SSH stops until you update that rule. Rescue still works.",
+      { run: "Mac · Terminal", say: "Check how your Mac reaches the internet. These are your network's addresses, not the Hetzner server's:", code: `curl -4 -sS --max-time 10 https://api.ipify.org; echo
+curl -6 -sS --max-time 10 https://api64.ipify.org; echo`,
+        expect: "The first line is your public IPv4, such as <code>198.51.100.7</code>. The second is your IPv6 or an error, and either is fine. If the <em>first</em> line is an error, your network has no IPv4 internet, so SSH must use the server's IPv6: allow <em>Any IPv6</em> below instead of <em>Any IPv4</em>, and use the server's IPv6 address in place of its IPv4. A VPN replaces both addresses with its own." },
+      "Open <strong>Firewalls</strong> › your firewall. <strong>Inbound</strong> gets exactly one rule: TCP, port 22. Set its <strong>Source</strong> by how stable your address is:<br>• <strong>Stable address:</strong> your IPv4 from the step above plus <code>/32</code>.<br>• <strong>Address changes:</strong> <em>Any IPv4</em> (<code>0.0.0.0/0</code>). This is a temporary bootstrap exception. Anyone can then attempt SSH, so the server must accept keys only (stage 4 checks this), and you should finish through stage 9, which deletes this rule, in one sitting.<br>Add no other inbound rule, and don't add <em>Any IPv6</em> unless the check above showed you have no IPv4. <strong>Outbound</strong> should have no rules, which Hetzner treats as allow-all outbound. Under <strong>Resources</strong>, confirm the firewall is applied to this server.",
+      "With a <code>/32</code> rule, public SSH stops when your address changes until you update the rule. Rescue still works.",
       "Find the recovery tools: the <strong>Console</strong> button (<code>&gt;_</code>) on the server page and the <strong>Rescue</strong> tab. The console opens a login prompt that needs a password. Root has none, so console login becomes usable in stage 5, when <code>admin</code> gets a password. Until then, Rescue is the way back in. Only find these now; don't use them.",
       { run: "Mac · Terminal", say: "Record the server key your Mac accepted when you first connected:", code: "ssh-keygen -lF {{PUBLIC_IPV4}}",
         expect: "A line containing <code>ED25519 SHA256:…</code>. Write it down as <em>unconfirmed</em>; stage 5 checks it through the console. No output means your Mac hasn't connected yet, and the first <code>ssh hetzner-root</code> will ask you to accept it." },
     ],
     gate: [
       "Deletion protection and daily backups are on.",
-      "The only inbound rule is TCP 22 from your <code>/32</code>, and the firewall is applied to this server.",
+      "The only inbound rule is TCP 22, from your <code>/32</code> or temporarily from <em>Any IPv4</em>, and the firewall is applied to this server.",
       "You know where the Console and Rescue controls are.",
       "The host-key fingerprint is recorded (unconfirmed until stage 5).",
     ],
@@ -397,6 +398,8 @@ ssh hetzner-root 'ssh-keygen -lf ${K}/coder.keys'`,
 ./00-audit.sh | tee /root/hetzner-audit-before.txt`,
         expect: "Sections for OS, disks, services, listening sockets, SSH settings, users, firewall, Tailscale, and updates. Nothing is changed. A copy is saved to <code>/root/hetzner-audit-before.txt</code>." },
       "Check that the OS release, disks, and mounts match what you ordered. There should be no unexpected failed services, and cloud-init should be done. Listeners should be SSH on port 22 plus local system services such as <code>systemd-resolved</code> on <code>127.0.0.53</code>. Root's authorized keys should contain only your key.",
+      { run: "VPS · root (terminal 1)", say: "Confirm SSH already accepts keys only. This matters most if the firewall allows <em>Any IPv4</em>:", code: R`sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication) '`,
+        expect: "Both lines end in <code>no</code>. If either says <code>yes</code>, set the firewall source to your current <code>/32</code> until stage 6 turns password login off." },
       { run: "VPS · root (terminal 1)", say: "Your earlier upgrade may have installed a new kernel:", code: R`cat /var/run/reboot-required 2>/dev/null || echo "OK: no reboot pending"`,
         expect: "<code>OK: no reboot pending</code>, or <code>*** System restart required ***</code>. If a restart is required, run <code>reboot</code>, wait a minute, and reconnect with <code>ssh hetzner-root</code>. That's safe now because no SSH settings have changed." },
     ],
@@ -517,14 +520,29 @@ tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")'`,
     }
   ]
 }` },
-      `Look for an allow-all rule: <code>{"src": ["*"], "dst": ["*"], "ip": ["*"]}</code> in <code>grants</code>, or <code>"dst": ["*:*"]</code> in <code>acls</code>. Grants add up, so that rule would still let every device reach the VPS. Replace it with <code>{"src": ["autogroup:member"], "dst": ["autogroup:member"], "ip": ["*"]}</code>. Your own devices keep reaching each other (for example, the phone opening this page from the Mac), and tagged servers such as the VPS get only the narrow grant. If exit nodes, subnet routers, or other tagged devices rely on allow-all, add grants for them first. Save, then confirm on the <strong>Preview rules</strong> tab that only your Mac reaches <code>tag:agent-vps</code>, and only on port 22.`,
+      `Look for an allow-all rule: <code>{"src": ["*"], "dst": ["*"], "ip": ["*"]}</code> in <code>grants</code>, or <code>"dst": ["*:*"]</code> in <code>acls</code>. Grants add up, so that rule would still let every device reach the VPS. Replace it with <code>{"src": ["autogroup:member"], "dst": ["autogroup:member"], "ip": ["*"]}</code>. Your own devices keep reaching each other (for example, the phone opening this page from the Mac), and tagged servers such as the VPS get only the narrow grant. If exit nodes, subnet routers, or other tagged devices rely on allow-all, add grants for them first. Save. <strong>Preview rules</strong> lists only users and tags as sources, so it can't show this IP-based grant. The tests below check it instead.`,
+      { run: "Tailscale policy file · add at the top level, then save", say: "Tailscale runs these tests on every save and refuses a policy that fails them.", code: `"hosts": {
+  "mac": "{{MAC_TAILSCALE_IPV4}}"
+},
+"tests": [
+  {
+    "src": "mac",
+    "accept": ["tag:agent-vps:22"],
+    "deny": ["tag:agent-vps:443"]
+  }
+]`,
+        expect: "The save succeeds. A failing test shows an error and leaves the old policy in place." },
       `On the <a href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">Machines</a> page, open the VPS's <strong>⋯</strong> menu › <strong>Edit ACL tags</strong>, add <code>tag:agent-vps</code>, and save. Tagging also turns off key expiry for the VPS. The recommended choice is to leave it off and rely on the narrow grant plus your account MFA. Write that choice down.`,
       { group: "Switch the Mac to Tailscale" },
       { run: "Mac · Terminal", say: "Point the aliases at Tailscale. This rewrites <code>~/.ssh/config.d/hetzner</code> and drops <code>hetzner-root</code>, which stopped working in stage 6. While public SSH is still open, you can reach the public IP with <code>ssh -o HostName={{PUBLIC_IPV4}} hetzner-admin</code>.",
         code: writeAliases("Tailscale phase", [userAlias("admin", "{{TAILSCALE_NAME}}"), userAlias("coder", "{{TAILSCALE_NAME}}")]),
         expect: "No <code>STOP</code> line, and <code>hostname</code> now shows the Tailscale name." },
       { run: "Mac · new terminal", code: "tailscale ping --c 3 {{TAILSCALE_NAME}}", expect: "<code>pong from …</code> lines." },
-      { ...TAILSCALE_TESTS, say: "The first connection asks you to trust a new host name. Type <code>yes</code> only if the <code>ED25519</code> fingerprint it shows matches stage 2." },
+      { run: "Mac · Terminal", say: "Trust the Tailscale name once. The tests below use <code>BatchMode</code>, which fails with <code>Host key verification failed</code> instead of asking.",
+        code: R`ssh-keygen -lF {{PUBLIC_IPV4}}
+ssh hetzner-admin true`,
+        expect: "The first line prints the <code>ED25519</code> fingerprint you already trust. Type <code>yes</code> at the prompt only if its fingerprint matches exactly. Both aliases share the host name, so one <code>yes</code> covers both." },
+      TAILSCALE_TESTS,
       { group: "Add your phone" },
       "The server is meant to keep running while the Mac is off, so the phone needs its own way in. In Termius on the phone, generate an Ed25519 key and copy its public key. With Universal Clipboard (same Apple ID, Handoff on), it lands on the Mac's clipboard.",
       { run: "Mac · Terminal", code: saveKey("phone"),
@@ -537,7 +555,7 @@ done`,
         expect: "Two fingerprint lists, one per user, each including the phone's fingerprint next to the Mac key's." },
       { run: "Mac · Terminal", code: "tailscale status",
         expect: "One line per device. Enter the phone's <code>100.x.y.z</code> address here:{{input:PHONE_TAILSCALE_IPV4}}" },
-      "In the policy file, replace the grant you added earlier with this one, which lists both devices. Save, then check <strong>Preview rules</strong> again.",
+      "In the policy file, replace the grant you added earlier with this one, which lists both devices. Add <code>&quot;phone&quot;: &quot;{{PHONE_TAILSCALE_IPV4}}&quot;</code> to <code>hosts</code> and a matching test with <code>&quot;src&quot;: &quot;phone&quot;</code>, then save.",
       { run: "Tailscale policy file · replace the earlier grant", code: `{
   "src": ["{{MAC_TAILSCALE_IPV4}}/32", "{{PHONE_TAILSCALE_IPV4}}/32"],
   "dst": ["tag:agent-vps"],
@@ -549,7 +567,7 @@ done`,
       "Both users connect from the Mac and the phone over Tailscale.",
       "The OK lines show a <code>100.x</code> server address.",
       "The VPS shows <code>tag:agent-vps</code> on the Machines page.",
-      "Preview rules shows that TCP 22 is open only to your Mac and phone, with no broader rule.",
+      "The policy saves with passing tests for the Mac and phone, and no broader rule reaches the VPS.",
       "The key-expiry choice is recorded.",
       "No inbound Tailscale UDP port was opened as an optimization.",
     ],

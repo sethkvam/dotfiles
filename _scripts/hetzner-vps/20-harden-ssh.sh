@@ -102,21 +102,33 @@ fi
 
 check_effective_for_user() {
   local user=$1
-  local effective host
+  local effective host expected
   host=$(hostname -f 2>/dev/null || hostname)
   effective=$(sshd -T -C "user=${user},host=${host},addr=127.0.0.1")
 
-  grep -qx 'pubkeyauthentication yes' <<<"${effective}" || return 1
-  grep -qx 'passwordauthentication no' <<<"${effective}" || return 1
-  grep -qx 'kbdinteractiveauthentication no' <<<"${effective}" || return 1
-  grep -qx 'permitrootlogin no' <<<"${effective}" || return 1
-  grep -qx 'x11forwarding no' <<<"${effective}" || return 1
-  grep -qx 'allowagentforwarding no' <<<"${effective}" || return 1
-  grep -qx 'allowtcpforwarding yes' <<<"${effective}" || return 1
-  grep -qx 'gatewayports no' <<<"${effective}" || return 1
-  grep -qx 'permittunnel no' <<<"${effective}" || return 1
-  grep -qx 'permituserenvironment no' <<<"${effective}" || return 1
-  grep -qx "allowusers ${ADMIN_USER} ${CODER_USER}" <<<"${effective}" || return 1
+  for expected in \
+    'pubkeyauthentication yes' \
+    'passwordauthentication no' \
+    'kbdinteractiveauthentication no' \
+    'permitrootlogin no' \
+    'x11forwarding no' \
+    'allowagentforwarding no' \
+    'allowtcpforwarding yes' \
+    'gatewayports no' \
+    'permittunnel no' \
+    'permituserenvironment no' \
+    "allowusers ${ADMIN_USER}" \
+    "allowusers ${CODER_USER}"; do
+    grep -qx "${expected}" <<<"${effective}" || {
+      warn "Effective sshd setting for ${user} lacks: ${expected}"
+      return 1
+    }
+  done
+  # sshd -T prints one "allowusers" line per entry; anything beyond our two widens access.
+  [[ $(grep -c '^allowusers ' <<<"${effective}") == 2 ]] || {
+    warn "Effective sshd AllowUsers for ${user} has entries beyond ${ADMIN_USER} and ${CODER_USER}"
+    return 1
+  }
 }
 
 if ! check_effective_for_user "${ADMIN_USER}" || ! check_effective_for_user "${CODER_USER}"; then

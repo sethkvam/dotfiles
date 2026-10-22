@@ -472,7 +472,7 @@ while true; do
       stage_at 1 "Provider safeguards and untouched-host audit" 10
       open_url "https://console.hetzner.cloud/"
       step "In your local browser, enable server deletion protection and daily backups."
-      step "Restrict Hetzner Cloud Firewall TCP 22 to your current trusted /32 and optional /128."
+      step "Allow Hetzner Cloud Firewall TCP 22 only from your trusted /32, or temporarily 0.0.0.0/0 if your address changes."
       step "Keep the browser console or Rescue System ready and verify the SSH host fingerprint."
       confirm "Are provider recovery, backups, deletion protection, and restricted SSH ready?" || exit 1
 
