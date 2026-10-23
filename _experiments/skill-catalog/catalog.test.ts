@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -28,8 +29,12 @@ import {
   applyActivation,
   undoActivation,
   saveProjectRoots,
+  currentSetup,
+  snapshotProfile,
+  resetTargetId,
 } from "./catalog";
 import { folderHash, gitTreeHash } from "./versions";
+import { configInventory, saveConfig, readConfig } from "./configs";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -864,7 +869,7 @@ test("schema migration retains saved profiles and groups and protects private ba
     before = catalogState(f.db),
     path = join(f.base, "data/catalog.sqlite3");
   f.db.run(
-    "DROP TABLE activation_runs; DROP TABLE upstream_status; ALTER TABLE skills DROP COLUMN customization; ALTER TABLE skills DROP COLUMN upstream_key; PRAGMA user_version=1;",
+    "DROP TABLE activation_runs; DROP TABLE upstream_status; ALTER TABLE skills DROP COLUMN customization; ALTER TABLE skills DROP COLUMN upstream_key; ALTER TABLE skills DROP COLUMN folder_hash; ALTER TABLE skills DROP COLUMN superseded_by; PRAGMA user_version=1;",
   );
   const reopened = openCatalog(path);
   try {
@@ -874,8 +879,9 @@ test("schema migration retains saved profiles and groups and protects private ba
     expect(after.group_skills).toEqual(before.group_skills);
     expect(
       (reopened.query("PRAGMA user_version").get() as any).user_version,
-    ).toBe(4);
+    ).toBe(5);
     expect((after.skills as any[]).every((s) => s.customization)).toBe(true);
+    expect(after.skills.every((s: any) => "superseded_by" in s)).toBe(true);
     for (const file of [path, path + "-wal", path + "-shm"])
       if (existsSync(file)) expect(statSync(file).mode & 0o777).toBe(0o600);
   } finally {
@@ -1091,4 +1097,183 @@ test("HTTPS proxy uses the forwarded protocol only for its exact configured host
       )
     ).status,
   ).toBe(403);
+});
+
+const skillRow = (f: ReturnType<typeof fixture>, path: string) =>
+  f.db
+    .query("SELECT * FROM skills WHERE path=?")
+    .get(realpathSync(path)) as any;
+
+test("copies of one skill fold into the newest copy unless they carry local edits", () => {
+  const f = fixture(),
+    project = join(f.base, "repos/app");
+  cpSync(join(f.shared, "useful-tests"), join(project, ".claude/skills/useful-tests"), {
+    recursive: true,
+  });
+  f.add("useful-tests", "", "My own changes.", join(project, ".agents/skills"));
+  const plugin = (version: string) =>
+    f.add("tool", "", version, join(f.home, `.codex/plugins/cache/mkt/plug/${version}/skills`));
+  plugin("1.0.0");
+  plugin("1.2.0");
+  saveProjectRoots(f.db, [join(f.base, "repos")], f.home);
+  scanCatalog(f.db, f.repo, f.home);
+  const shared = skillRow(f, join(f.shared, "useful-tests/SKILL.md"));
+  const identical = skillRow(f, join(project, ".claude/skills/useful-tests/SKILL.md"));
+  const edited = skillRow(f, join(project, ".agents/skills/useful-tests/SKILL.md"));
+  expect(shared.superseded_by).toBeNull();
+  expect(identical.superseded_by).toBe(shared.id);
+  expect(identical.superseded_basis).toContain("Same files");
+  // Without evidence that it is an older upstream copy, a differing copy stays listed.
+  expect(edited.superseded_by).toBeNull();
+  expect([edited.family, identical.family]).toEqual([shared.family, shared.family]);
+  const old = skillRow(f, join(f.home, ".codex/plugins/cache/mkt/plug/1.0.0/skills/tool/SKILL.md"));
+  const latest = skillRow(f, join(f.home, ".codex/plugins/cache/mkt/plug/1.2.0/skills/tool/SKILL.md"));
+  expect(old.superseded_by).toBe(latest.id);
+  expect(old.superseded_basis).toContain("plugin package version");
+});
+
+test("update check proves an unrecorded copy is an older upstream revision and folds it", async () => {
+  const f = fixture(),
+    project = join(f.base, "repos/app"),
+    copy = join(project, ".claude/skills/useful-tests");
+  lockSkills(f, {
+    "useful-tests": {
+      source: "vendor/tools",
+      sourceType: "github",
+      ref: "commitB",
+      skillPath: "skills/useful-tests/SKILL.md",
+      computedHash: folderHash(join(f.shared, "useful-tests")),
+    },
+  });
+  f.add("useful-tests", "", "Older instructions.", join(project, ".claude/skills"));
+  saveProjectRoots(f.db, [join(f.base, "repos")], f.home);
+  const head = gitTreeHash(join(f.shared, "useful-tests"))!,
+    older = gitTreeHash(copy)!;
+  const tree = (sha: string) => ({
+    sha: "root",
+    tree: [{ path: "skills/useful-tests", sha, type: "tree" }],
+  });
+  const replies: Record<string, any> = {
+    "repos/vendor/tools/git/trees/HEAD?recursive=1": tree(head),
+    "repos/vendor/tools/git/trees/commitB?recursive=1": tree(head),
+    "repos/vendor/tools/git/trees/c2?recursive=1": tree(head),
+    "repos/vendor/tools/git/trees/c1?recursive=1": tree(older),
+    "repos/vendor/tools/commits?path=skills%2Fuseful-tests&per_page=20": [
+      { sha: "c2", commit: { committer: { date: "2026-10-02T00:00:00Z" } } },
+      { sha: "c1", commit: { committer: { date: "2026-09-01T00:00:00Z" } } },
+    ],
+  };
+  const handler = createHandler(f.db, f.repo, f.home, "", async (e) => replies[e] ?? null);
+  const response = await handler(
+    new Request("http://127.0.0.1:4317/api/updates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Skill-Catalog": "1" },
+      body: "{}",
+    }),
+  );
+  expect(response.status).toBe(200);
+  const row = skillRow(f, join(copy, "SKILL.md"));
+  const status = (catalogState(f.db).upstream as any[]).find((u) => u.skill_id === row.id);
+  expect([row.customization, status.state, status.exact]).toEqual(["unknown", "update", 1]);
+  expect(status.basis).toContain("c1");
+  expect(row.superseded_by).toBe(skillRow(f, join(f.shared, "useful-tests/SKILL.md")).id);
+  // Editing the copy invalidates the match, so it is listed again after a rescan.
+  writeFileSync(join(copy, "SKILL.md"), readFileSync(join(copy, "SKILL.md"), "utf8") + "edit\n");
+  scanCatalog(f.db, f.repo, f.home);
+  expect(skillRow(f, join(copy, "SKILL.md")).superseded_by).toBeNull();
+});
+
+test("saving the current setup, turning everything off, and applying the snapshot restores it exactly", () => {
+  const f = fixture(),
+    file = join(f.home, ".claude/settings.json");
+  for (const name of ["local-one", "local-two", "already-off"])
+    f.add(name, "", "", join(f.home, ".claude/skills"));
+  const before = JSON.stringify({
+    hooks: { keep: true },
+    skillOverrides: { "already-off": "off", "local-two": "name-only" },
+  });
+  f.write(file, before);
+  scanCatalog(f.db, f.repo, f.home);
+  const on = () =>
+    currentSetup(f.db, "claude", null)
+      .skills.filter((e: any) => !e.managed && e.state !== "off")
+      .map((e: any) => (catalogState(f.db).skills as any[]).find((s) => s.id === e.skill_id).name)
+      .sort();
+  expect(on()).toEqual(["local-one", "local-two"]);
+  const snap = snapshotProfile(f.db, { name: "Snapshot", agent: "claude" });
+  expect(snap.count).toBe(2);
+  const reset = applyActivation(
+    f.db,
+    prepareActivation(f.db, resetTargetId("claude", null), f.repo, f.home),
+    f.repo,
+    f.home,
+  );
+  expect(on()).toEqual([]);
+  // Provider-managed skills keep their overrides; folders stay in place.
+  expect(JSON.parse(readFileSync(file, "utf8")).hooks).toEqual({ keep: true });
+  expect(existsSync(join(f.home, ".claude/skills/local-one/SKILL.md"))).toBe(true);
+  const restore = applyActivation(
+    f.db,
+    prepareActivation(f.db, snap.id, f.repo, f.home),
+    f.repo,
+    f.home,
+  );
+  expect(on()).toEqual(["local-one", "local-two"]);
+  const settings = JSON.parse(readFileSync(file, "utf8"));
+  expect(settings.skillOverrides["local-two"]).toBe("name-only");
+  expect(settings.skillOverrides["already-off"]).toBe("off");
+  undoActivation(f.db, restore.id!);
+  undoActivation(f.db, reset.id!);
+  expect(readFileSync(file, "utf8")).toBe(before);
+  expect(() => prepareActivation(f.db, "reset:claude:project:/nowhere", f.repo, f.home)).toThrow();
+});
+
+test("instruction files show which agent reads them, follow imports, and save through Stow links with Undo", () => {
+  const f = fixture(),
+    project = join(f.base, "app"),
+    tracked = join(f.repo, "STOWED/agents/.claude/CLAUDE.md");
+  f.write(tracked, "@~/.agents/AGENTS.md\nSee `@ignored.md` for nothing.\n");
+  symlinkSync(tracked, join(f.home, ".claude/CLAUDE.md"));
+  f.write(join(f.home, ".agents/AGENTS.md"), "Shared rules.\n");
+  f.write(join(f.home, ".codex/AGENTS.md"), "Codex rules.\n");
+  f.write(join(f.home, ".codex/AGENTS.override.md"), "Temporary.\n");
+  f.write(join(project, "AGENTS.md"), "Project rules.\n");
+  f.write(join(project, "CLAUDE.md"), "Claude project rules.\n");
+  saveProfile(f.db, { name: "app", agent: "claude", scope: "project", project_path: project, skill_ids: [] });
+  scanCatalog(f.db, f.repo, f.home);
+  const inventory = configInventory(f.db, f.home, f.repo);
+  const file = (location: string, path: string) =>
+    inventory.locations.find((l) => l.id === location)!.files.find((x) => x.path === path)!;
+  const reader = (x: any, agent: string) => x.readers.find((r: any) => r.agent === agent)?.status;
+  expect(reader(file("global", join(f.home, ".codex/AGENTS.md")), "codex")).toBe("ignored");
+  expect(reader(file("global", join(f.home, ".codex/AGENTS.override.md")), "codex")).toBe("read");
+  expect(reader(file("global", join(f.home, ".agents/AGENTS.md")), "claude")).toBe("imported");
+  const personal = file("global", join(f.home, ".claude/CLAUDE.md"));
+  expect([personal.link, personal.tracked]).toEqual([true, "STOWED/agents/.claude/CLAUDE.md"]);
+  expect(personal.imports.map((i) => i.raw)).toEqual(["~/.agents/AGENTS.md"]);
+  expect(reader(file(project, join(project, "AGENTS.md")), "claude")).toBe("ignored");
+  expect(reader(file(project, join(project, "AGENTS.md")), "codex")).toBe("read");
+
+  const path = join(f.home, ".claude/CLAUDE.md");
+  const doc = readConfig(f.db, f.home, f.repo, path);
+  const run = saveConfig(f.db, f.home, f.repo, { path, content: "New.\n", base_hash: doc.hash });
+  expect(readFileSync(tracked, "utf8")).toBe("New.\n");
+  expect(lstatSync(path).isSymbolicLink()).toBe(true);
+  expect(() => saveConfig(f.db, f.home, f.repo, { path, content: "x", base_hash: doc.hash })).toThrow(/changed since/);
+  undoActivation(f.db, run.id!);
+  expect(readFileSync(tracked, "utf8")).toBe(doc.content);
+
+  const toml = join(f.home, ".codex/config.toml");
+  expect(() =>
+    saveConfig(f.db, f.home, f.repo, { path: toml, content: "a = [", base_hash: readConfig(f.db, f.home, f.repo, toml).hash }),
+  ).toThrow(/invalid TOML/);
+  expect(() => saveConfig(f.db, f.home, f.repo, { path: join(f.home, ".ssh/config"), content: "", base_hash: "absent" })).toThrow(
+    /not one of the listed/,
+  );
+  // Creating a missing file is journaled too; Undo removes it.
+  const local = join(project, "CLAUDE.local.md");
+  const created = saveConfig(f.db, f.home, f.repo, { path: local, content: "Mine.\n", base_hash: "absent" });
+  expect(readFileSync(local, "utf8")).toBe("Mine.\n");
+  undoActivation(f.db, created.id!);
+  expect(existsSync(local)).toBe(false);
 });

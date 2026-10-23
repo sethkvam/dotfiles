@@ -28,6 +28,8 @@ import {
 } from "node:path";
 import { homedir } from "node:os";
 import { createConsideration, ConsiderationConflict } from "./consideration";
+import { assignFamilies } from "./families";
+import { configInventory, readConfig, saveConfig } from "./configs";
 import {
   checkUpstream,
   folderHash,
@@ -60,20 +62,30 @@ export function openCatalog(path: string) {
     "PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA busy_timeout = 5000;",
   );
   const version = (db.query("PRAGMA user_version").get() as Row).user_version;
-  if (version > 4) throw new Error("This catalog uses a newer schema.");
+  if (version > 5) throw new Error("This catalog uses a newer schema.");
   db.run(readFileSync(join(HERE, "schema.sql"), "utf8"));
-  // Version 4 adds customization and update-check columns to existing catalogs.
-  const columns = new Set(
-    (db.query("PRAGMA table_info(skills)").all() as Row[]).map((c) => c.name),
-  );
-  for (const [name, type] of [
-    ["customization", "TEXT NOT NULL DEFAULT 'unknown'"],
-    ["customization_basis", "TEXT NOT NULL DEFAULT ''"],
-    ["upstream_path", "TEXT"],
-    ["upstream_key", "TEXT"],
-  ])
-    if (!columns.has(name))
-      db.run(`ALTER TABLE skills ADD COLUMN ${name} ${type}`);
+  // Versions 4 and 5 add customization, update-check, and family columns.
+  const added: [string, string, string][] = [
+    ["skills", "customization", "TEXT NOT NULL DEFAULT 'unknown'"],
+    ["skills", "customization_basis", "TEXT NOT NULL DEFAULT ''"],
+    ["skills", "upstream_path", "TEXT"],
+    ["skills", "upstream_key", "TEXT"],
+    ["skills", "folder_hash", "TEXT"],
+    ["skills", "family", "TEXT"],
+    ["skills", "family_source", "TEXT"],
+    ["skills", "family_path", "TEXT"],
+    ["skills", "superseded_by", "TEXT"],
+    ["skills", "superseded_basis", "TEXT"],
+    ["upstream_status", "exact", "INTEGER NOT NULL DEFAULT 0"],
+    ["profile_skills", "mode", "TEXT"],
+  ];
+  for (const [table, name, type] of added)
+    if (
+      !(db.query(`PRAGMA table_info(${table})`).all() as Row[]).some(
+        (c) => c.name === name,
+      )
+    )
+      db.run(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);
   // Activation backups can include private host settings.
   if (path !== ":memory:")
     for (const file of [path, path + "-wal", path + "-shm"])
@@ -447,6 +459,7 @@ export function scanCatalog(
           const provenanceUrl = upstream.match(
             /Repository:\s*(https:\/\/github\.com\/[^\s]+)/,
           )?.[1];
+          const filesHash = folderHash(dirname(path));
           let customization = "unknown",
             customizationBasis = "No lockfile entry or upstream record.";
           if (external) {
@@ -454,7 +467,7 @@ export function scanCatalog(
             customizationBasis =
               "The provider owns this skill's contents and updates.";
           } else if (typeof locked.computedHash === "string") {
-            const same = folderHash(dirname(path)) === locked.computedHash;
+            const same = filesHash === locked.computedHash;
             customization = same ? "upstream" : "modified";
             customizationBasis = same
               ? `Matches the install hash in ${lockLabel}.`
@@ -465,7 +478,7 @@ export function scanCatalog(
               ? "UPSTREAM.md records the source; there is no install hash to compare."
               : `${lockLabel} records the source without an install hash.`;
           } else {
-            const match = lockedHashes.get(folderHash(dirname(path)));
+            const match = lockedHashes.get(filesHash);
             if (match) {
               locked = match.entry;
               customization = "upstream";
@@ -598,6 +611,7 @@ export function scanCatalog(
             customization_basis: customizationBasis,
             upstream_path: upstreamSkillPath,
             upstream_key: upstreamKey,
+            folder_hash: filesHash,
           });
         }
         // Codex plugins count as installed only when its configuration lists them.
@@ -751,6 +765,7 @@ export function scanCatalog(
     setMeta.run("warnings", JSON.stringify(allWarnings));
     seedCatalog(db);
   })();
+  assignFamilies(db);
   return {
     skills: skills.size,
     exposures: exposures.length,
@@ -894,7 +909,7 @@ function seedCatalog(db: Database) {
     );
     for (const name of starter)
       if (find(name))
-        db.query("INSERT INTO profile_skills VALUES (?,?)").run(
+        db.query("INSERT INTO profile_skills VALUES (?,?,NULL)").run(
           id,
           find(name)!.id,
         );
@@ -912,7 +927,7 @@ export function catalogState(db: Database) {
   return {
     skills: db
       .query(
-        "SELECT id,name,description,author,author_basis,source,source_url,version,revision,package_version,updated_at,updated_basis,content_hash,path,origin,external,available,customization,customization_basis FROM skills ORDER BY name,origin,path",
+        "SELECT id,name,description,author,author_basis,source,source_url,version,revision,package_version,updated_at,updated_basis,content_hash,path,origin,external,available,customization,customization_basis,family,superseded_by,superseded_basis FROM skills ORDER BY name,origin,path",
       )
       .all(),
     exposures: db.query("SELECT * FROM exposures").all(),
@@ -985,11 +1000,148 @@ export function saveProfile(db: Database, input: Row) {
       project ? realpathSync(project) : null,
       now(),
     );
+    // Keep each retained skill's recorded Claude listing mode.
+    const modes = new Map(
+      (
+        db
+          .query("SELECT skill_id,mode FROM profile_skills WHERE profile_id=?")
+          .all(id) as Row[]
+      ).map((m) => [m.skill_id, m.mode]),
+    );
+    if (input.modes && typeof input.modes === "object")
+      for (const [skill, mode] of Object.entries(input.modes))
+        if (LISTING_MODES.includes(mode as string)) modes.set(skill, mode);
     db.query("DELETE FROM profile_skills WHERE profile_id=?").run(id);
     for (const skill of members)
-      db.query("INSERT INTO profile_skills VALUES (?,?)").run(id, skill);
+      db.query("INSERT INTO profile_skills VALUES (?,?,?)").run(
+        id,
+        skill,
+        modes.get(skill) ?? null,
+      );
   })();
   return { id };
+}
+const LISTING_MODES = ["name-only", "user-invocable-only"];
+
+export function deleteProfile(db: Database, id: unknown) {
+  const profile = requiredString(id, "a profile");
+  if (!db.query("DELETE FROM profiles WHERE id=?").run(profile).changes)
+    throw new Error("Unknown profile");
+  return { deleted: true };
+}
+
+function projectOf(db: Database, project: unknown): string | null {
+  if (project === null || project === undefined || project === "global")
+    return null;
+  const path = requiredString(project, "a project");
+  const known = JSON.parse(
+    (db.query("SELECT value FROM meta WHERE key='projects'").get() as Row)
+      ?.value ?? "[]",
+  ).map((p: Row) => p.path);
+  if (!known.includes(path)) throw new Error("Unknown project");
+  return path;
+}
+
+// What one agent can see now, globally or in a project. Project settings refine
+// globally exposed local skills there, as an activation plan would.
+export function currentSetup(db: Database, agent: unknown, project: unknown) {
+  if (agent !== "codex" && agent !== "claude")
+    throw new Error("Choose Codex or Claude");
+  const place = projectOf(db, project);
+  const rows = (
+    db.query("SELECT * FROM exposures WHERE agent=?").all(agent) as Row[]
+  ).filter((e) => e.scope === "global" || e.scope === place);
+  const skills = new Map(
+    (
+      db
+        .query(
+          "SELECT id,name,path,external,superseded_by FROM skills WHERE available=1",
+        )
+        .all() as Row[]
+    ).map((s) => [s.id, s]),
+  );
+  const ignore: string[] = [];
+  const claude = place
+    ? {
+        ...readObject(join(place, ".claude/settings.json"), ignore)
+          .skillOverrides,
+        ...readObject(join(place, ".claude/settings.local.json"), ignore)
+          .skillOverrides,
+      }
+    : {};
+  const codex = place
+    ? (readObject(join(place, ".codex/config.toml"), ignore, true).skills
+        ?.config ?? [])
+    : [];
+  const result = new Map<string, Row>();
+  for (const e of rows) {
+    const s = skills.get(e.skill_id);
+    if (!s) continue;
+    const entry = result.get(s.id) ?? {
+      skill_id: s.id,
+      state: e.state,
+      scopes: [] as string[],
+      paths: [] as string[],
+      managed: !!s.external,
+    };
+    entry.scopes = [...new Set([...entry.scopes, e.scope])];
+    entry.paths.push(e.path);
+    if (e.scope !== "global") entry.state = e.state;
+    result.set(s.id, entry);
+  }
+  for (const entry of result.values()) {
+    const s = skills.get(entry.skill_id)!;
+    if (!place || entry.managed || entry.scopes.includes(place)) continue;
+    if (agent === "claude" && typeof claude[s.name] === "string")
+      entry.state = claude[s.name];
+    if (agent === "codex" && Array.isArray(codex))
+      for (const c of codex)
+        if (
+          [s.path, dirname(s.path), ...entry.paths].includes(c?.path) &&
+          typeof c.enabled === "boolean"
+        )
+          entry.state = c.enabled ? "on" : "off";
+  }
+  return {
+    agent,
+    project: place,
+    target: resetTargetId(agent, place),
+    skills: [...result.values()],
+  };
+}
+
+// Saves what is on now as a profile so it can be applied again after a reset.
+export function snapshotProfile(db: Database, input: Row) {
+  const setup = currentSetup(db, input.agent, input.project);
+  const names = new Set<string>(),
+    skillIds: string[] = [],
+    modes: Record<string, string> = {};
+  const rows = setup.skills
+    .filter((e) => !e.managed && e.state !== "off")
+    .map((e) => ({
+      e,
+      s: db
+        .query("SELECT name,superseded_by FROM skills WHERE id=?")
+        .get(e.skill_id) as Row,
+    }))
+    .sort((a, b) => Number(!!a.s.superseded_by) - Number(!!b.s.superseded_by));
+  for (const { e, s } of rows)
+    if (!names.has(s.name)) {
+      names.add(s.name);
+      skillIds.push(e.skill_id);
+      if (LISTING_MODES.includes(e.state)) modes[e.skill_id] = e.state;
+    }
+  return {
+    ...saveProfile(db, {
+      name: input.name,
+      agent: setup.agent,
+      scope: setup.project ? "project" : "global",
+      project_path: setup.project,
+      skill_ids: skillIds,
+      modes,
+    }),
+    count: skillIds.length,
+  };
 }
 
 function validateMembers(db: Database, members: any): string[] {
@@ -1022,10 +1174,37 @@ export function saveGroup(db: Database, input: Row) {
   return { id };
 }
 
+const AGENT_NAMES: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+};
+// A reset target turns every exposed local skill off for one agent and place.
+export const resetTargetId = (agent: string, project: string | null) =>
+  `reset:${agent}:${project ? "project:" + project : "global"}`;
+
+function resolveTarget(db: Database, id: string): Row {
+  const reset = id.match(/^reset:(codex|claude):(?:global|project:(\/.+))$/);
+  if (!reset) return db.query("SELECT * FROM profiles WHERE id=?").get(id) as Row;
+  const project = reset[2] ?? null;
+  if (
+    project &&
+    (!existsSync(project) ||
+      !statSync(project).isDirectory() ||
+      realpathSync(project) !== project)
+  )
+    throw new Error("Project must be an existing canonical directory");
+  return {
+    id,
+    name: `All skills off · ${AGENT_NAMES[reset[1]]} · ${project ? basename(project) : "Global"}`,
+    agent: reset[1],
+    scope: project ? "project" : "global",
+    project_path: project,
+    reset: true,
+  };
+}
+
 export function activationPlan(db: Database, profileId: string) {
-  const profile = db
-    .query("SELECT * FROM profiles WHERE id=?")
-    .get(profileId) as Row;
+  const profile = resolveTarget(db, profileId);
   if (!profile) throw new Error("Unknown profile");
   const home = (
     db.query("SELECT value FROM meta WHERE key='home'").get() as Row
@@ -1038,13 +1217,14 @@ export function activationPlan(db: Database, profileId: string) {
   const skills = db
     .query("SELECT * FROM skills WHERE external=0")
     .all() as Row[];
-  const selected = new Set(
+  const modes = new Map(
     (
       db
-        .query("SELECT skill_id FROM profile_skills WHERE profile_id=?")
+        .query("SELECT skill_id,mode FROM profile_skills WHERE profile_id=?")
         .all(profileId) as Row[]
-    ).map((s) => s.skill_id),
+    ).map((s) => [s.skill_id, s.mode]),
   );
+  const selected = new Set(modes.keys());
   const allSelected = db
     .query(
       "SELECT s.* FROM skills s JOIN profile_skills p ON p.skill_id=s.id WHERE p.profile_id=?",
@@ -1144,10 +1324,10 @@ export function activationPlan(db: Database, profileId: string) {
     } else {
       // A selected skill keeps a reduced listing mode; deselection always turns it off.
       const current = overrides[s.name];
-      const listed = ["name-only", "user-invocable-only"].includes(current);
+      const listed = LISTING_MODES.includes(current);
       settings.push({
         name: s.name,
-        state: !wanted ? "off" : listed ? current : "on",
+        state: !wanted ? "off" : (modes.get(s.id) ?? (listed ? current : "on")),
       });
     }
   }
@@ -1186,6 +1366,11 @@ export function activationPlan(db: Database, profileId: string) {
     warnings: [...new Set(warnings)],
     blockers: [...new Set(blockers)],
     notes: [
+      ...(profile.reset
+        ? [
+            "Every exposed local skill is set to off. Skill folders and links stay in place, so applying a saved profile turns them back on.",
+          ]
+        : []),
       "Preview only. No agent settings or skill files have been changed.",
       "Apply merges these visibility values into existing settings and preserves unrelated values. Existing skill folders and links are retained.",
       "This profile selects local skills only. Bundled, synced, plugin, and admin skills remain provider-managed.",
@@ -1288,6 +1473,25 @@ export function createHandler(
         return json(consideration.state(url.searchParams.get("source")));
       if (request.method === "GET" && url.pathname === "/api/catalog")
         return json(catalogState(db));
+      if (request.method === "GET" && url.pathname === "/api/setup")
+        return json(
+          currentSetup(
+            db,
+            url.searchParams.get("agent"),
+            url.searchParams.get("project"),
+          ),
+        );
+      if (request.method === "GET" && url.pathname === "/api/configs")
+        return json(configInventory(db, realpathSync(home), realpathSync(repo)));
+      if (request.method === "GET" && url.pathname === "/api/config")
+        return json(
+          readConfig(
+            db,
+            realpathSync(home),
+            realpathSync(repo),
+            url.searchParams.get("path"),
+          ),
+        );
       if (request.method === "GET" && url.pathname === "/api/skill") {
         const row = db
           .query("SELECT * FROM skills WHERE id=?")
@@ -1374,6 +1578,14 @@ export function createHandler(
         }
         if (url.pathname === "/api/profile")
           return json(saveProfile(db, input));
+        if (url.pathname === "/api/profile/delete")
+          return json(deleteProfile(db, input.id));
+        if (url.pathname === "/api/snapshot")
+          return json(snapshotProfile(db, input));
+        if (url.pathname === "/api/config")
+          return json(
+            saveConfig(db, realpathSync(home), realpathSync(repo), input),
+          );
         if (url.pathname === "/api/group") return json(saveGroup(db, input));
         if (url.pathname === "/api/relationship") {
           if (

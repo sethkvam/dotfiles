@@ -23,7 +23,13 @@ CREATE TABLE IF NOT EXISTS skills (
   customization TEXT NOT NULL DEFAULT 'unknown',
   customization_basis TEXT NOT NULL DEFAULT '',
   upstream_path TEXT,
-  upstream_key TEXT
+  upstream_key TEXT,
+  folder_hash TEXT,
+  family TEXT,
+  family_source TEXT,
+  family_path TEXT,
+  superseded_by TEXT,
+  superseded_basis TEXT
 );
 CREATE TABLE IF NOT EXISTS exposures (
   skill_id TEXT NOT NULL REFERENCES skills(id),
@@ -64,6 +70,7 @@ CREATE TABLE IF NOT EXISTS profiles (
 CREATE TABLE IF NOT EXISTS profile_skills (
   profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
   skill_id TEXT NOT NULL REFERENCES skills(id),
+  mode TEXT,
   PRIMARY KEY (profile_id,skill_id)
 );
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY,value TEXT NOT NULL);
@@ -122,6 +129,7 @@ CREATE TABLE IF NOT EXISTS upstream_status (
   latest_version TEXT,
   latest_release TEXT,
   basis TEXT NOT NULL,
-  checked_at TEXT NOT NULL
+  checked_at TEXT NOT NULL,
+  exact INTEGER NOT NULL DEFAULT 0
 );
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;

@@ -1,8 +1,10 @@
 # Skill cabinet experiment
 
-A local SQLite catalog and loopback web UI for choosing skill working sets for
-Codex and Claude. This is the experiment associated with
-[Claude setup issue 03](../../.scratch/claude-setup/issues/03-starter-skills.md).
+A local SQLite catalog and loopback web UI for seeing, saving, resetting, and
+reapplying the skills Codex and Claude Code load, and for reading and editing
+their instruction and configuration files. This is the experiment associated
+with [Claude setup issue 03](../../.scratch/claude-setup/issues/03-starter-skills.md);
+the current layout comes from [skill cabinet issue 04](../../.scratch/skill-cabinet/issues/04-ux-overhaul-and-config-files.md).
 
 The separate **For consideration** page imports selected Later links as review
 candidates. See the [integration design](../../.scratch/skill-cabinet/spec.md).
@@ -56,27 +58,35 @@ is running, or stop the server before copying the directory.
 
 ## Try it
 
-1. Open **Five starter skills**. Both starter profiles contain `i-have-adhd`,
-   `diagnosing-bugs`, `pr-writing`, `progress-check`, and `useful-tests`.
-2. Choose a profile, tick skills, or select/deselect a visible batch. Author,
-   source, and text filters narrow the batch. **Save selections** persists the
-   profile in SQLite.
-3. Choose a skill to read its description, instructions, provenance, observed
-   exposure, groups, and associated skills.
-4. Edit suggested groups or create your own. Group membership is independent
-   of profile selection. Add `complements`, `alternative`, or `requires`
-   relationships with a reason. An unsatisfied explicit requirement blocks a
-   clean activation preview; it does not silently select another skill.
-5. Create another profile for Codex or Claude, globally or for an existing
-   absolute project directory. A rescan imports that project's skill folders.
-6. **Preview changes** saves the current selection and displays proposed links,
-   a settings fragment to merge, and any conflicts. Download the JSON plan if
-   useful.
-7. **Apply profile** in the preview creates the reviewed links and merges visibility
-   settings. It rechecks the profile, sources, and target files before writing.
-   Changes after the preview require a new preview; previews expire after ten minutes.
-8. Restart Codex, or check `/skills` in a fresh Claude session. **Apply history and
-   undo** restores a prior apply when its files still match what the cabinet wrote.
+The cabinet has five tabs.
+
+1. **Installed** shows what one agent sees now, globally or in one project:
+   local skills that are on, local skills that are off, and skills from plugins
+   and providers. Choose **Claude Code** or **Codex** and a place.
+2. **Save as profile** records the local skills that are on as a profile
+   (including Claude's `name-only` and `user-invocable-only` modes).
+3. **Turn all off…** offers to save that profile first, then previews one
+   settings change that sets every exposed local skill to off. Skill folders
+   and links stay in place; plugins and synced skills stay with their provider.
+4. To bring skills back, choose a saved profile in **Apply profile** (or in the
+   callout shown when nothing is on) and apply it. **Undo** reverses the latest
+   change for that agent and place.
+5. **Library** lists one row per skill (see [copies](#copies-and-outdated-versions)).
+   Choose a skill for its instructions, copies, provenance, updates, groups,
+   and connections. By default it hides cached plugin files that no agent
+   has installed; **Show** → **Everything** includes them.
+6. **Profiles** groups saved profiles by agent and place. **Choose skills**
+   opens the Library in edit mode with checkboxes and a sticky Save bar;
+   **Preview and apply**, **Rename**, and **Delete** act on the profile.
+   **New profile** can start from what is on now.
+7. **Instructions & config** lists the AGENTS.md, CLAUDE.md, and settings files
+   for each place and which agent reads each one. See
+   [Instructions and configuration files](#instructions-and-configuration-files).
+8. **History** lists every apply, reset, and file edit with **Undo**.
+
+Every write is previewed (skills) or explicit (files), journaled in SQLite
+before it happens, and undoable. Restart Codex or start a new Claude Code
+session to load changes.
 
 ## Versions, customization, and where skills are installed
 
@@ -97,11 +107,12 @@ The install hash uses the skills CLI's own algorithm (sorted relative paths and
 file bytes), so the comparison works offline. A project's own
 `skills-lock.json` is used for skills in that project.
 
-**Installed for** separates Claude Code from Codex. **Locations** separates the
+The **Installed** tab and the Library's **Show** filter separate Claude Code
+from Codex; the place selector and the Library's location filter separate the
 global scope (`~/.claude/skills`, `~/.agents/skills`, `~/.codex/skills`, and
 installed plugins) from each project. Projects come from Codex trusted projects
 in `~/.codex/config.toml`, the project keys in `~/.claude.json`, project working
-sets, and search folders. Choose **+** beside Locations to add search folders
+sets, and search folders. Choose **Find more projects…** on the Installed tab to add search folders
 such as `~/__projects`. The search looks up to four folders deep for
 `.claude/skills` and `.agents/skills`, skips hidden and dependency folders, and
 stops after 20,000 folders per search folder. Only directories that contain skill folders are listed.
@@ -133,7 +144,7 @@ reinstall, the earlier result is hidden until the next check.
 ## Bring skill discoveries from Later
 
 1. In Later, assign skill-related links to a category such as **Agent skills to
-   consider**. Open **For consideration** from the cabinet collection sidebar.
+   consider**. Open **For consideration** from the cabinet's header tabs.
 2. Choose **Connect Later**. Check the Mac library folder (normally
    `~/Library/Application Support/LaterLocal`, entered as an absolute path) and
    Later web address. The collector on the same Mac must be running. The defaults
@@ -173,10 +184,58 @@ If they changed, refresh the preview. Unavailable collectors leave saved reviews
 intact. Concurrent review changes require reloading the saved review; unsaved
 notes remain in the dialog until you explicitly replace them.
 
+### Copies and outdated versions
+
+Copies of one skill form a family: the same name from the same source, or a
+copy with no recorded provenance whose name matches exactly one sourced skill.
+The Library shows one row per family. A copy is folded into another copy when
+
+- it has the same files (any copy, customized or not), or
+- it has no local edits and the other copy is provably newer: a higher declared
+  or plugin package version, or an update check that found the other copy
+  matches upstream while this one is behind.
+
+"No local edits" means it matches its lockfile install hash, is provider
+content, or an update check matched it byte-for-byte to an upstream revision.
+For copies with no recorded provenance, the update check compares their Git
+tree with the folder at upstream HEAD and its last 20 commits. Modified and
+custom copies, and copies that cannot be proven unmodified, keep their own row.
+Folding only changes the listing: no files are removed. **Show older copies**
+lists folded copies; each skill's details list every copy and why it is folded.
+
 Schema version 3 adds `later_sources` and `skill_candidates` while retaining
 existing profiles, groups, and apply history. Version 4 adds customization
-columns and `upstream_status`. Back up the database with the server stopped
+columns and `upstream_status`. Version 5 adds family columns, the update
+check's exact-match flag, and per-skill listing modes in profiles. Back up the database with the server stopped
 before switching versions; older cabinet code rejects a newer schema.
+
+## Instructions and configuration files
+
+The **Instructions & config** tab lists these files for the global place and
+each project the cabinet knows (projects with skills and Codex trusted
+projects), and states which agent reads each:
+
+| Place   | Claude Code                                                                                           | Codex                                                               |
+| ------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Global  | `~/.claude/CLAUDE.md`, `~/.claude/rules/*.md`, `~/.claude/settings.json`                              | `~/.codex/AGENTS.override.md` or else `~/.codex/AGENTS.md`, `~/.codex/config.toml` |
+| Project | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/settings.json`, `.claude/settings.local.json`, and `AGENTS.md` when no CLAUDE file is present | `AGENTS.override.md` or else `AGENTS.md`, `.codex/config.toml` (trusted projects) |
+
+Claude's `AGENTS.md` rule follows the **Project instructions** setting
+(`pluginConfigs` → `cc-plugin-agents-md@builtin` in `~/.claude/settings.json`).
+`@path` imports in files Claude reads are listed and followed up to four hops,
+skipping code spans and fenced blocks, so a shared `~/.agents/AGENTS.md`
+imported by `~/.claude/CLAUDE.md` appears as imported. Only the project root
+is checked; nested and parent-directory instruction files are not listed. See
+[Codex AGENTS.md](https://developers.openai.com/codex/guides/agents-md) and
+[Claude Code memory](https://code.claude.com/docs/en/memory).
+
+Saving a file is a journaled write like Apply. The server accepts only a path
+from that list, rejects invalid JSON or TOML, and refuses the write if the file
+changed since it was opened. A Stow link is written at its resolved path in
+this repository (commit to keep the change) and stays a link. A missing file is
+created; Undo in **History** restores the exact earlier bytes or removes the
+created file. `~/.claude.json`, credentials, and files outside the list are
+never read or written.
 
 ## Activation and recovery
 
@@ -192,7 +251,7 @@ Existing skill folders and links are never replaced or removed by Apply. Unselec
 exposed local skills are disabled through settings. Undo removes only links that
 the selected apply created, restores settings exactly, and removes empty directories
 it created. Provider-managed skills and Claude's `synced` folder stay with the provider.
-Switching the profile dropdown edits a draft; only Apply changes the target agent.
+Choosing skills for a profile edits the saved profile only; only Apply changes the target agent.
 
 Codex entries are merged by exact path, including observed aliases. Unrelated
 settings values and Claude hooks/permissions are preserved. Bun's supported TOML
@@ -245,11 +304,11 @@ against this cabinet's skills and tasks.
 
 The experiment defaults to a dark palette. **Dark mode** in the header toggles
 between dark and light; the choice is saved in this browser when local storage
-is available. Keyboard users can open a
-skill with Enter; narrow layouts move focus into its details, and **Back to
-collection** returns to the originating skill. Form errors stay in the form,
-and loading failures offer a retry. Touch layouts use larger controls and
-wrapping action rows to accommodate enlarged text.
+is available. Tabs are URL fragments (`#overview`, `#library`, `#profiles`,
+`#configs`, `#history`), so Back and reload keep the place. Skill details open
+in a modal side panel; closing it returns focus to the originating row. Form
+errors stay in the form, and loading failures offer a retry. Touch layouts use
+larger controls and wrapping action rows to accommodate enlarged text.
 
 iPhone layouts reserve safe areas, use dynamic viewport heights, and keep text
 fields at least 16px to avoid Safari focus zoom. Hover effects apply to precise
@@ -257,7 +316,7 @@ hovering pointers; buttons retain press feedback on touch screens. Browser
 chrome follows the selected header theme. Physical iPhone keyboard, landscape,
 and Home Screen checks still require a device.
 
-The [accessibility fixes and re-audit](.context/audit-2026-09-29.md) include
+The [accessibility fixes and re-audit](.context/audit-2026-09-29.md) of the pre-tab layout include
 measurements and screenshots. The [original audit](.context/audit-2026-09-29-before.md)
 is preserved for comparison. VoiceOver, native browser zoom, and physical
 touch-device verification remain untested.
@@ -278,8 +337,8 @@ See [schema.sql](schema.sql) for the complete relational model.
 | `exposures`                  | Observed Codex/Claude paths, scope, and visibility settings           |
 | `groups`, `group_skills`     | Editable many-to-many skill batches                                   |
 | `relationships`              | Directed typed relationships with evidence                            |
-| `profiles`, `profile_skills` | Agent + global/project target and selected definitions                |
-| `activation_runs`            | Durable apply/undo history and private file backups                   |
+| `profiles`, `profile_skills` | Agent + global/project target, selected definitions, listing modes    |
+| `activation_runs`            | Durable apply, reset, file edit, and undo history with private backups |
 | `upstream_status`            | Latest upstream state per skill from the last update check            |
 | `later_sources`              | Explicit library/account/category connections for candidate imports   |
 | `skill_candidates`           | Imported link provenance, review notes/status, and verified local links |

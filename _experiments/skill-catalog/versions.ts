@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, readlinkSync, statSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
+import { assignFamilies } from "./families";
 
 type Row = Record<string, any>;
 
@@ -126,6 +127,7 @@ export function githubTransport(env = process.env): GitHubGet {
   };
 }
 
+const HISTORY_DEPTH = 20;
 type Tree = { trees: Map<string, string>; blobs: string[]; truncated: boolean };
 const skillFolder = (path: string) => path.replace(/\/?SKILL\.md$/i, "");
 const encodePath = (path: string) =>
@@ -166,7 +168,8 @@ export async function checkUpstream(db: Database, get: GitHubGet) {
     checkedAt = new Date().toISOString();
   const rows = db
     .query(
-      "SELECT id,name,path,source,revision,upstream_path,customization,upstream_key FROM skills WHERE available=1 AND external=0 AND customization IN ('upstream','modified','unverified') AND source IS NOT NULL ORDER BY source,name",
+      // Copies without provenance are checked against the family's inferred upstream.
+      "SELECT id,name,path,COALESCE(source,family_source) AS source,revision,COALESCE(upstream_path,family_path) AS upstream_path,customization,upstream_key FROM skills WHERE available=1 AND external=0 AND ((customization IN ('upstream','modified','unverified') AND source IS NOT NULL) OR (customization='unknown' AND family_source IS NOT NULL)) ORDER BY source,name",
     )
     .all() as Row[];
   const bySource = new Map<string, Row[]>();
@@ -209,8 +212,38 @@ export async function checkUpstream(db: Database, get: GitHubGet) {
         latest_version: null,
         latest_release: null,
         checked_at: checkedAt,
+        exact: s.customization === "upstream" ? 1 : 0,
         ...values,
       });
+    // An unrecorded copy is an unmodified upstream copy when its Git tree matches
+    // the folder at HEAD or at one of the folder's recent commits.
+    const matchHistory = async (s: Row, folder: string, latestSha: string) => {
+      const local = gitTreeHash(dirname(s.path));
+      if (local === latestSha)
+        return {
+          state: "current",
+          exact: 1,
+          basis: "These files are identical to the skill folder at upstream HEAD.",
+        };
+      const commits =
+        (await get(
+          `repos/${source}/commits?path=${encodeURIComponent(folder)}&per_page=${HISTORY_DEPTH}`,
+        )) ?? [];
+      for (const commit of commits as Row[]) {
+        if ((await tree(commit.sha))?.trees.get(folder) !== local) continue;
+        return {
+          state: "update",
+          exact: 1,
+          latest_revision: commits[0]?.sha ?? null,
+          latest_date: commits[0]?.commit?.committer?.date ?? null,
+          basis: `These files match upstream revision ${commit.sha.slice(0, 8)} (${commit.commit?.committer?.date?.slice(0, 10) ?? "date unknown"}); the folder changed upstream since.`,
+        };
+      }
+      return {
+        state: "unknown",
+        basis: `No provenance is recorded, and these files differ from the latest ${HISTORY_DEPTH} upstream revisions of ${source}/${folder}. They may include local edits.`,
+      };
+    };
     try {
       const head = await tree("HEAD");
       if (!head) {
@@ -264,6 +297,13 @@ export async function checkUpstream(db: Database, get: GitHubGet) {
             basis: head.truncated
               ? "GitHub truncated this repository's file tree; check the skill manually."
               : "The skill folder was not found at upstream HEAD. It may have moved or been removed.",
+          });
+          continue;
+        }
+        if (s.customization === "unknown") {
+          record(s, {
+            ...shared,
+            ...(await matchHistory(s, folder, latestSha)),
           });
           continue;
         }
@@ -323,6 +363,7 @@ export async function checkUpstream(db: Database, get: GitHubGet) {
     setMeta.run("updates_checked_at", checkedAt);
     setMeta.run("updates_warnings", JSON.stringify(warnings));
   })();
+  assignFamilies(db);
   return {
     checked: results.length,
     updates: results.filter((r) => r.state === "update").length,
