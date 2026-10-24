@@ -26,6 +26,14 @@ worktree, copy credentials into it, add secrets to `.worktreeinclude`, enable
 broad network access, or use Full access or bypass mode merely to make GitHub
 commands succeed.
 
+One exception runs unattended. Overnight workers that a scheduled dispatcher
+launches (Skiattle's `docs/OVERNIGHT.md`) push their own `night/<task>` branch
+and run `gh pr create` and `gh pr comment` without asking, because nobody is
+awake to approve them. The owner's `~/.claude/settings.json` allows exactly
+those commands and denies a push that names `main`; Skiattle's
+`tools/overnight_permissions.py` sets them. Any other push or `gh` write still
+asks.
+
 Treat one-time repository creation as a manual host action under the current
 hardening policy. After the repository exists, return to connector-first or
 exact-command approval for routine issue and pull-request operations.
