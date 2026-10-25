@@ -11,6 +11,7 @@ Local Markdown is canonical for repository issues and specs. See
 - [browser-automation](browser-automation/README.md).
 - [claude-setup](claude-setup/README.md).
 - [cloudflare-week-2026-10-01](cloudflare-week-2026-10-01/README.md).
+- [context-stack](context-stack/README.md).
 - [docker-workflows](docker-workflows/README.md).
 - [emacs](emacs/README.md).
 - [hetzner-vps](hetzner-vps/README.md).
