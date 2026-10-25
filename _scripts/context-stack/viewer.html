@@ -145,6 +145,24 @@ pre.text { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-
 .tl .b:hover { filter: brightness(1.15); }
 .tl .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
 .tl .l .c { color: var(--muted); font-family: var(--mono); font-size: 11px; margin-left: 6px; }
+/* session growth */
+.growth { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.growth h4 { margin: 0 0 6px; font-size: 13px; }
+.growth svg { width: 100%; height: auto; display: block; overflow: visible; }
+.growth .area { opacity: .12; pointer-events: none; }
+.growth .linepath { fill: none; stroke-width: 1.6; stroke-linejoin: round; pointer-events: none; }
+.growth .win { stroke: var(--muted); stroke-dasharray: 5 4; stroke-width: 1; pointer-events: none; }
+.growth .grid { stroke: var(--line); stroke-width: 1; }
+.growth .tick { fill: var(--muted); font: 10px var(--sans); }
+.growth .comp { stroke: var(--disabled); stroke-dasharray: 2 3; stroke-width: 1.2; pointer-events: none; }
+.growth .hit { fill: transparent; }
+.growth .hit:hover { fill: color-mix(in srgb, var(--accent) 12%, transparent); }
+.growth .jump { cursor: pointer; }
+.growth .jump text { font: 10.5px var(--sans); fill: var(--fg); paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
+.growth .jump:hover text { fill: var(--accent); }
+.growth .readout { min-height: 34px; font-size: 12px; margin: 4px 0 6px; font-variant-numeric: tabular-nums; }
+.growth .key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+@media (max-width: 980px) { .growth { grid-template-columns: 1fr; } }
 .warn { background: color-mix(in srgb, var(--absent) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--absent) 50%, var(--line)); border-radius: 8px; padding: 8px 12px; margin: 10px 22px; font-size: 12.5px; }
 .empty-inspector { color: var(--muted); padding: 30px 10px; text-align: center; }
 kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
@@ -204,6 +222,11 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
 <section class="block">
   <h2>Order of assembly <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">· each block as it appears in the first request, with cumulative tokens</span></h2>
   <div class="timeline" id="timeline"></div>
+</section>
+<section class="block" id="growthBlock">
+  <h2>Session growth <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">· context size of every model call in the recorded session, from the agents' usage records</span></h2>
+  <div class="growth" id="growth"></div>
+  <p class="small muted" style="margin:10px 0 0">Sizes are measured, so they carry no ≈. The cause is a heuristic: the largest item that entered context between two calls (a tool call with its result, a prompt, an attachment); a compaction always wins. Call 1 is the first request, broken down at the top of the page.</p>
 </section>
 <section class="block small muted" id="about"></section>
 
@@ -670,6 +693,117 @@ function renderTimeline() {
   }
 }
 
+// ---------------------------------------------------------------- session growth
+const svgEl = (tag, attrs = {}, ...kids) => {
+  const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [k, v] of Object.entries(attrs)) { if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else if (v !== null && v !== undefined) n.setAttribute(k, v); }
+  for (const k of kids) if (k !== null && k !== undefined) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return n;
+};
+const growthKind = c => c.startsWith('tool:') ? 'tools' : c === 'user prompt' || c === 'slash command' ? 'user' : c === 'subagent result' ? 'agents' : c === 'harness' ? 'harness' : 'other';
+const shortCause = c => c.replace(/^tool:mcp__.+?__/, 'tool:');
+const shortDetail = d => !d ? '' : /^[~\/.]/.test(d) && !d.includes(' ') ? d.split('/').slice(-2).join('/') : d.length > 24 ? d.slice(0, 23) + '…' : d;
+const exact = n => n == null ? '—' : n.toLocaleString();
+function niceStep(max) { const p = Math.pow(10, Math.floor(Math.log10(max || 1)) - 1); return [1, 2, 2.5, 5, 10, 20, 25, 50, 100].map(m => m * p).find(s => max / s <= 5); }
+function growthWindow(a, g) {
+  if (g.window) return { value: g.window, source: g.windowSource };
+  if (a === 'claude' && state.report?.window) return { value: state.report.window, source: 'pasted /context report' };
+  return null;
+}
+function growthReadout(a, g, t) {
+  if (!t) return [el('div', { class: 'muted' }, `Hover a call for its numbers; click a labelled jump to open the record that caused it.`)];
+  const when = t.timestamp ? new Date(t.timestamp).toLocaleString() : 'no timestamp';
+  return [
+    el('div', {}, el('b', {}, `Call ${t.n}`), ` · ${exact(t.input)} tokens in context`, t.cached ? ` (${exact(t.cached)} cached)` : '', t.delta == null ? '' : ` · ${t.delta >= 0 ? '+' : ''}${exact(t.delta)} vs call ${t.n - 1}`, ` · output ${exact(t.output)}`),
+    el('div', { class: 'muted' }, `${t.compaction ? 'Compaction' + (t.compactionNote ? ' (' + t.compactionNote + ')' : '') + ' · ' : ''}${t.cause}${t.causeDetail ? ' ' + t.causeDetail : ''}${t.causeRecord ? ' (line ' + t.causeRecord + ')' : ''} · usage record line ${t.record} · ${when}${t.model ? ' · ' + t.model : ''}`),
+  ];
+}
+function openGrowthCause(a, t) {
+  const text = t.causeText || '(The record text was not kept for this call.)';
+  const seg = { id: `${a}-turn-${t.n}`, agent: a, order: t.n, role: 'model call', kind: growthKind(t.cause), chars: text.length, tokens: Math.round(text.length / 4), text, record: t.causeRecord,
+    label: `+${fmt(t.delta)} tokens · ${t.cause}${t.causeDetail ? ' ' + t.causeDetail : ''}`,
+    meta: { note: `measured ${exact(t.input)} tokens at call ${t.n} (usage record line ${t.record}), +${exact(t.delta)} vs call ${t.n - 1}; the cause is a heuristic` } };
+  const box = $('#inspector'); box.innerHTML = '';
+  box.append(el('button', { id: 'closeInspector', onclick: () => box.classList.remove('open') }, 'Close'), el('div', { id: 'segtarget' }));
+  showSegment(seg); box.classList.add('open');
+}
+function growthChart(a, g, readout) {
+  const W = 640, H = 220, L = 42, R = 14, T = 34, B = 20;
+  const turns = g.turns, N = turns.length, win = growthWindow(a, g);
+  const ymax = Math.max(g.peak, win?.value || 0) * 1.04 || 1;
+  const x = i => L + (N === 1 ? (W - L - R) / 2 : i / (N - 1) * (W - L - R));
+  const y = v => T + (1 - v / ymax) * (H - T - B);
+  const color = `var(--${a})`;
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': `${AGENT_LABEL[a]}: context size of ${N} model calls`, 'data-agent': a });
+  const step = niceStep(ymax);
+  for (let v = 0; v <= ymax; v += step) svg.append(svgEl('line', { class: 'grid', x1: L, x2: W - R, y1: y(v), y2: y(v) }), svgEl('text', { class: 'tick', x: L - 6, y: y(v) + 3, 'text-anchor': 'end' }, fmt(v)));
+  svg.append(svgEl('text', { class: 'tick', x: L, y: H - 4 }, 'call 1'), svgEl('text', { class: 'tick', x: W - R, y: H - 4, 'text-anchor': 'end' }, `call ${N}`));
+  // hover bands first, so the jump labels drawn later stay clickable
+  const band = Math.max(2, (W - L - R) / Math.max(N - 1, 1));
+  const hover = svgEl('circle', { r: 3.2, fill: color, cx: -10, cy: -10, 'pointer-events': 'none' });
+  const show = t => { readout.replaceChildren(...growthReadout(a, g, t)); hover.setAttribute('cx', x(t.n - 1)); hover.setAttribute('cy', y(t.input)); };
+  turns.forEach((t, i) => svg.append(svgEl('rect', { class: 'hit', 'data-n': t.n, x: x(i) - band / 2, y: T, width: band, height: H - T - B, onmouseenter: () => show(t) },
+    svgEl('title', {}, `call ${t.n}: ${exact(t.input)} tokens${t.delta == null ? '' : ` (${t.delta >= 0 ? '+' : ''}${exact(t.delta)})`} · ${t.cause} · line ${t.record}`))));
+  const pts = turns.map((t, i) => `${x(i).toFixed(1)},${y(t.input).toFixed(1)}`);
+  svg.append(svgEl('path', { class: 'area', fill: color, d: `M${x(0).toFixed(1)},${y(0)} L${pts.join(' L')} L${x(N - 1).toFixed(1)},${y(0)} Z` }),
+    svgEl('polyline', { class: 'linepath', stroke: color, points: pts.join(' ') }));
+  if (win) svg.append(svgEl('line', { class: 'win', x1: L, x2: W - R, y1: y(win.value), y2: y(win.value) }),
+    svgEl('text', { class: 'tick', x: W - R, y: y(win.value) - 4, 'text-anchor': 'end' }, `window ${fmt(win.value)}`));
+  turns.forEach((t, i) => {
+    if (!t.compaction) return;
+    svg.append(svgEl('line', { class: 'comp', x1: x(i), x2: x(i), y1: T, y2: H - B }),
+      svgEl('circle', { class: 'compmark', r: 3.5, cx: x(i), cy: y(t.input), fill: 'var(--disabled)', onmouseenter: () => show(t) }, svgEl('title', {}, `compaction before call ${t.n}${t.compactionNote ? ': ' + t.compactionNote : ''}`)));
+  });
+  // the largest jumps: a bar from the previous size, a dot and a label that opens the causing record
+  const placed = [];
+  for (const n of [...g.top].sort((p, q) => p - q)) {
+    const t = turns[n - 1], i = n - 1, px = x(i), py = y(t.input);
+    let text = `+${fmt(t.delta)} ${shortCause(t.cause)}${t.causeDetail ? ' ' + shortDetail(t.causeDetail) : ''}`;
+    if (text.length > 44) text = text.slice(0, 43) + '…';
+    const w = text.length * 5.6, anchor = px > W * 0.62 ? 'end' : 'start';
+    const x0 = anchor === 'end' ? px - w : px;
+    // first free slot above the point, then below it
+    const slots = [0, 1, 2, 3, 4].map(k => py - 8 - 12 * k).filter(v => v >= 10).concat([0, 1, 2, 3].map(k => py + 16 + 12 * k).filter(v => v <= H - B - 2));
+    const ly = slots.find(v => !placed.some(b => x0 < b.x1 && x0 + w > b.x0 && Math.abs(v - b.y) < 12)) ?? slots[0] ?? py - 8;
+    placed.push({ x0, x1: x0 + w, y: ly });
+    svg.append(svgEl('g', { class: 'jump', 'data-n': n, tabindex: 0, onclick: () => openGrowthCause(a, t), onmouseenter: () => show(t), onkeydown: e => { if (e.key === 'Enter') openGrowthCause(a, t); } },
+      svgEl('line', { x1: px, x2: px, y1: y(t.input - t.delta), y2: py, stroke: color, 'stroke-width': 3, 'stroke-linecap': 'round' }),
+      svgEl('circle', { r: 3.5, cx: px, cy: py, fill: color }),
+      svgEl('text', { x: anchor === 'end' ? px - 4 : px + 4, y: ly, 'text-anchor': anchor }, text),
+      svgEl('title', {}, `call ${n}: +${exact(t.delta)} tokens · ${t.cause}${t.causeDetail ? ' ' + t.causeDetail : ''} · click to open line ${t.causeRecord}`)));
+  }
+  svg.append(hover);
+  return { svg, win };
+}
+function growthCauses(g) {
+  if (!g.causes.length) return el('div', { class: 'muted small' }, 'No call grew the context after the first request.');
+  const t = el('table', { class: 'compare growthcauses', title: 'Sum of the positive steps between consecutive calls, grouped by cause label (call 1 excluded)' },
+    el('tr', {}, el('th', {}, 'Cause'), el('th', {}, 'Added'), el('th', {}, 'Calls'), el('th', {}, 'Largest step')));
+  for (const c of g.causes) t.append(el('tr', {}, el('td', { title: c.cause }, shortCause(c.cause)), el('td', {}, fmt(c.tokens)), el('td', {}, c.calls), el('td', {}, fmt(c.largest))));
+  return t;
+}
+function renderGrowth() {
+  const root = $('#growth'); root.innerHTML = '';
+  for (const a of AGENTS) {
+    const ev = D.evidence[a], g = ev?.turns, col = el('div');
+    col.append(el('h4', { style: 'color:var(--' + a + ')' }, AGENT_LABEL[a], g?.turns?.length ? el('span', { class: 'muted small', style: 'font-weight:400;margin-left:8px' },
+      `${g.turns.length} model calls · peak ${fmt(g.peak)} · ${g.compactions} compaction${g.compactions === 1 ? '' : 's'} · ${ev.path.split('/').pop()}`) : ''));
+    if (!ev) { col.append(el('div', { class: 'muted small' }, 'No recorded session for this repository, so there is nothing to plot.')); root.append(col); continue; }
+    if (!g?.turns?.length) { col.append(el('div', { class: 'muted small' }, 'The recorded session has no usage records, so there is nothing to plot.')); root.append(col); continue; }
+    const readout = el('div', { class: 'readout' }, ...growthReadout(a, g, null));
+    const { svg, win } = growthChart(a, g, readout);
+    col.append(svg, readout);
+    col.append(el('div', { class: 'key' },
+      el('span', {}, el('span', { style: `color:var(--${a})` }, '━'), ' context per call'),
+      el('span', {}, '╌ ', win ? `window ${fmt(win.value)} (${win.source})` : 'window not recorded in this session; paste a /context report to draw it'),
+      el('span', {}, el('span', { style: 'color:var(--disabled)' }, '┆'), ` compaction (${g.compactions})`),
+      el('span', {}, `● largest ${g.top.length} jumps, click to open`)));
+    col.append(el('div', { class: 'muted small', style: 'margin-bottom:6px' }, `Source: ${g.source}. Read in ${g.ms} ms.`));
+    col.append(growthCauses(g));
+    root.append(col);
+  }
+}
+
 // ---------------------------------------------------------------- header, warnings, about
 function renderHeader() {
   $('#where').textContent = `${D.repoName} · ${D.branch} · ${D.cwd}`;
@@ -796,7 +930,8 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#inspecto
 
 if (D.contextReport && !state.report) { const rep = parseReport(D.contextReport); if (rep) { state.report = rep; $('#reportText').value = D.contextReport; } }
 ROWS = buildRows();
-renderHeader(); renderWarnings(); renderComposition(); renderStack(); renderInspector(); renderTimeline(); renderAbout();
+renderHeader(); renderWarnings(); renderComposition(); renderStack(); renderInspector(); renderTimeline(); renderGrowth(); renderAbout();
+$('#reportApply').addEventListener('click', renderGrowth); $('#reportClear').addEventListener('click', renderGrowth); // a pasted report can supply Claude's window
 console.log('context-stack ready', { sources: D.sources.length, pairs: D.pairs.length, rows: ROWS.length });
 })();
 </script>

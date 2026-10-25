@@ -79,13 +79,13 @@ logs), and nothing shows that today.
 
 ## Acceptance criteria
 
-- [ ] Both agents show a sparkline of context size per model call with the
+- [x] Both agents show a sparkline of context size per model call with the
       window line and compaction markers.
-- [ ] The five largest jumps are labelled with a cause and open the causing
+- [x] The five largest jumps are labelled with a cause and open the causing
       record in the inspector.
-- [ ] The causes table sums added tokens per cause label.
-- [ ] A 10 MB transcript renders in under 3 s on this machine.
-- [ ] Tests pass under `make context-stack-test`.
+- [x] The causes table sums added tokens per cause label.
+- [x] A 10 MB transcript renders in under 3 s on this machine.
+- [x] Tests pass under `make context-stack-test`.
 
 ## Out of scope
 
@@ -102,3 +102,103 @@ for the real-data smoke test on the largest transcript in
 `~/.claude/projects/-Users-kvams--dotfiles/`.
 
 ## Comments
+
+### 2026-10-25 — implementation (issue 05 agent)
+
+**Built.** `read_turns(path, agent)` in a new block after
+`read_claude_transcript`: one streaming pass per transcript, a byte offset per
+item, and a seek back to re-read only the records behind the five largest jumps
+(scrubbed, cut to 20 000 chars as `causeText`). Returns `turns[]` (`n`,
+`record`, `timestamp`, `model`, `input`, `cached`, `output`, `delta`, `cause`,
+`causeDetail`, `causeRecord`, `window`, `compaction`, `compactionNote`), plus
+`top` (call numbers of the five largest positive deltas), `causes` (top ten
+labels with `tokens`, `calls`, `largest`), `window`, `windowSource`,
+`compactions`, `peak`, `records`, `ms`, `source`, `warnings`. The cause rules
+are the `CAUSES` table; per-format extraction is `_claude_parts` /
+`_codex_parts`, used for both the streaming pass and the re-read. `collect()`
+gains one loop that attaches `evidence.<agent>.turns`; `lighten()` also trims
+`causeText`. Viewer: one "Session growth" section after the timeline, CSS under
+`/* session growth */`, script under `// ---- session growth`
+(`renderGrowth`, `growthChart`, `growthCauses`, `openGrowthCause`, which builds
+a segment and calls `showSegment`). `renderGrowth()` joins the init line, plus
+one listener line so a pasted `/context` report can supply Claude's window.
+Fixture: five more calls per agent (streamed duplicates, an 84 KB tool result
+holding the test secret, a repeated `token_count`, a zero reset, a compaction).
+Two tests: `test_session_growth`, `test_session_growth_streams_large_transcripts`.
+The architecture overview is unchanged: same inputs, no new boundary or target.
+
+**Corrections to the Facts**, from structure-only probes of the largest Claude
+transcript (`1877a03a…`, 8.9 MB) and the Codex rollout
+`rollout-2026-10-24T23-45-49-…` (12.4 MB):
+
+- Claude: the 194 assistant records are **87 model calls**. Each content block
+  (thinking, text, every `tool_use`) is its own record with the same
+  `message.id` and identical usage, so `tool_use` blocks of one call are spread
+  over several records. The spec's "one assistant record per model call" is
+  wrong. Each `tool_result` arrives in its own `user` record.
+- Claude compaction is a `system` record `subtype: compact_boundary` with
+  `compactMetadata` (`trigger`, `preTokens`, `postTokens`), then the
+  `isCompactSummary` user record whose text starts "This session is being
+  continued…" (confirmed). The compaction call has no assistant record.
+- Claude transcripts record no context window. `cost-state.modelUsage` keys
+  carry the `[1m]` suffix (`claude-opus-5-5[1m]`); `message.model` never does.
+  The window is set to 1M only when the main model appears solely with `[1m]`
+  (true for `…fdb01df8`, false for the largest session, which also lists the
+  plain model). Otherwise the chart says "window not recorded" and draws it
+  from a pasted `/context` report. This is the one condition on the first
+  acceptance criterion: Codex always has its line; Claude has it when either
+  source exists.
+- Claude `hook_success` attachments carry the hook command (about 3 000 chars)
+  but add nothing to context; only content fields (`content`, `text`,
+  `snippet`, `addedLines`, `addedBlocks`) count as attachment size.
+- Codex: `cached_input_tokens` is part of `input_tokens` (a call of 58 013 with
+  47 616 cached follows one of 47 617), so context size is `input_tokens`, not
+  input plus cached.
+- Codex: a call's `token_count` is written after that call's own tool output
+  (`custom_tool_call` → `token_usage_record` → `custom_tool_call_output` →
+  `token_count`). The records just before a `token_count` are therefore input
+  to the next call. The boundary used is the first response item after new
+  input; the inputs between two boundaries belong to the later call.
+- Codex compaction is an explicit `compacted` record (`replacement_history`,
+  `window_number`), followed by `turn_context` and a `token_count` with
+  `input_tokens: 0` (a reset, skipped). One exact repeat event is also
+  skipped: 287 events → 284 calls. Newer CLIs also write a
+  `token_usage_record` per call, including the compaction call; not used,
+  because older rollouts lack it.
+- Codex code mode: nearly every call is a `custom_tool_call` named `exec`
+  whose input is a script calling `tools.exec_command(…)`,
+  `tools.apply_patch(…)` or `tools.mcp__…(…)`; the cause names the first inner
+  tool and reads the detail from its arguments.
+- "280 `token_count` events in the newest rollout": the newest file by
+  modification time (`…23-55-16…`) has 27; the 287-event file is `…23-45-49…`.
+
+**Commands and timings** (this machine):
+
+- Real-data smoke test, `python3 -B _scripts/context-stack/context_stack.py
+  --cwd /Users/kvams/.dotfiles --output "$TMPDIR/cs.html"`: before 1.32 s,
+  1.04 s, 1.01 s; after 1.13 s, 1.01 s, 1.01 s.
+- Same with `--claude-session` on the 8.9 MB transcript and `--codex-session`
+  on the 12.4 MB rollout: before 1.49 s, 1.40 s; after 1.57 s, 1.55 s. Browser
+  render of that 4.9 MB page: DOMContentLoaded at 76 ms. Page size
+  +326 KB (+140 KB for the default sessions).
+- `read_turns` alone: Claude 8.9 MB, 87 calls, 20–27 ms; Codex 12.4 MB,
+  284 calls, 38–40 ms.
+- Synthetic: Claude 5.7 MB / 2 000 calls 28 ms, Codex 5.8 MB 32 ms;
+  Claude 11.5 MB / 4 000 calls 54 ms, Codex 11.7 MB 65 ms.
+- `make context-stack-test`: 10 tests OK in 0.17–0.23 s. Mutation check:
+  disabling the `message.id` dedupe fails `test_session_growth`.
+- DOM checks with `preview_evaluate` over a loopback `http.server`: fixture
+  page (6 points per agent, window line for Codex, one compaction marker
+  each, four labels, inspector opens on the cause record) and a trimmed
+  real-data page (284 and 87 points, five labels each, 2 and 1 compaction
+  markers, 10 cause rows, labels stacked without overlap; a pasted `/context`
+  report adds Claude's window line and Clear removes it).
+- `git diff --check`: clean.
+
+**Merge notes for 01 and 02.** Python: one new block between
+`read_claude_transcript` and `_norm`, one loop in `collect()` after the two
+session reads, three lines inside `lighten()`'s evidence loop. `main()`,
+`find_*` and `Handler` are untouched. Viewer: one CSS block after the timeline
+CSS, one `<section id="growthBlock">` after the timeline section, one function
+block after `renderTimeline`, `renderGrowth()` added to the init line and one
+listener line after it.

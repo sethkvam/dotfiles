@@ -20,6 +20,15 @@ import context_stack as cs  # noqa: E402
 
 SECRET = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 BASE_PROMPT = "You are Codex, an agent based on GPT-6. Collaborate with the user until the goal is handled.\n" * 3
+BIG_LOG = f"token={SECRET}\n" + "build step ok\n" * 6000   # the large tool result in both sessions
+
+
+def claude_usage(total):
+    return {"input_tokens": 2, "cache_creation_input_tokens": 100, "cache_read_input_tokens": total - 102, "output_tokens": 50}
+
+
+def codex_usage(total):
+    return {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": total, "cached_input_tokens": total // 2, "output_tokens": 40}, "model_context_window": 475000}}}
 
 
 def jsonl(path: Path, records):
@@ -71,6 +80,29 @@ def make_fixture(root: Path):
         {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Sure."}]}},
         {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 12345, "cached_input_tokens": 0}, "model_context_window": 475000}}},
         {"type": "event_msg", "payload": {"type": "task_complete"}},
+        # second task: five more calls, as Codex writes them (token_count after the call's tool output)
+        {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "t2"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Read the build log and tell me what failed."}]}},
+        {"type": "response_item", "payload": {"type": "reasoning", "summary": []}},
+        {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c1", "input": 'text(await tools.exec_command({cmd: "cat build.log"}))'}},
+        codex_usage(13000),
+        {"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "c1", "output": [{"type": "input_text", "text": BIG_LOG}]}},
+        {"type": "response_item", "payload": {"type": "reasoning", "summary": []}},
+        {"type": "response_item", "payload": {"type": "custom_tool_call", "name": "exec", "call_id": "c2", "input": 'text(await tools.exec_command({cmd: "git status"}))'}},
+        {"type": "response_item", "payload": {"type": "custom_tool_call_output", "call_id": "c2", "output": [{"type": "input_text", "text": "nothing to commit"}]}},
+        codex_usage(28500),
+        codex_usage(28500),
+        {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Build passes."}]}},
+        codex_usage(29200),
+        {"type": "compacted", "payload": {"message": "", "replacement_history": [{"type": "message", "role": "user", "content": []}]}},
+        {"type": "turn_context", "payload": {"model": "gpt-6"}},
+        codex_usage(0),
+        {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Continuing."}]}},
+        codex_usage(6000),
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Please also check the deploy script for errors."}]}},
+        {"type": "response_item", "payload": {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Done."}]}},
+        codex_usage(6400),
+        {"type": "event_msg", "payload": {"type": "task_complete"}},
     ])
     # Claude transcript
     slug = cs.claude_project_slug(repo)
@@ -95,6 +127,19 @@ def make_fixture(root: Path):
         {"type": "api-request-blob", "hash": "b2", "message": {"role": "system", "content": [{"type": "text", "text": sys_msg}]}},
         {"type": "api-request", "sessionId": "s1", "timestamp": "2026-10-24T10:00:00Z", "version": "2.1.309", "querySource": "sdk", "shapeHash": "h1", "params": {"model": "claude-fable-5-1", "output_config": {"effort": "medium"}, "max_tokens": 64000, "betas": ["x"]}, "keep": 0, "tail": ["b1", "b2"]},
         {"type": "assistant", "message": {"model": "claude-fable-5-1", "usage": {"input_tokens": 2, "cache_creation_input_tokens": 20000, "cache_read_input_tokens": 5000}}},
+        # five more calls; streamed content blocks of one call share message.id and usage
+        {"type": "user", "message": {"role": "user", "content": "Look at the build log and tell me what failed."}},
+        {"type": "assistant", "timestamp": "2026-10-24T10:01:05Z", "message": {"id": "m2", "model": "claude-fable-5-1", "usage": claude_usage(25600), "content": [{"type": "text", "text": "Reading it."}]}},
+        {"type": "assistant", "timestamp": "2026-10-24T10:01:05Z", "message": {"id": "m2", "model": "claude-fable-5-1", "usage": claude_usage(25600), "content": [{"type": "tool_use", "id": "tu1", "name": "Read", "input": {"file_path": str(repo / "build.log")}}]}},
+        {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu1", "content": BIG_LOG}]}},
+        {"type": "assistant", "message": {"id": "m3", "model": "claude-fable-5-1", "usage": claude_usage(45700), "content": [{"type": "tool_use", "id": "tu2", "name": "Bash", "input": {"command": "git status"}}]}},
+        {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu2", "content": "nothing to commit"}]}},
+        {"type": "assistant", "message": {"id": "m4", "model": "claude-fable-5-1", "usage": claude_usage(46000), "content": [{"type": "text", "text": "Build passes."}]}},
+        {"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted", "compactMetadata": {"trigger": "auto", "preTokens": 46000, "postTokens": 4000}},
+        {"type": "user", "isCompactSummary": True, "message": {"role": "user", "content": "This session is being continued from a previous conversation that ran out of context."}},
+        {"type": "assistant", "message": {"id": "m5", "model": "claude-fable-5-1", "usage": claude_usage(5000), "content": [{"type": "text", "text": "Continuing."}]}},
+        {"type": "user", "message": {"role": "user", "content": "Please also check the deploy script for errors."}},
+        {"type": "assistant", "message": {"id": "m6", "model": "claude-fable-5-1", "usage": claude_usage(5300), "content": [{"type": "text", "text": "Done."}]}},
     ])
     # Session picker: an older session per agent, the newest ones in a sibling worktree, and files that are never
     # sessions of this directory. Write times decide "newest".
@@ -246,6 +291,42 @@ class CollectorTests(unittest.TestCase):
         self.assertNotIn("/*__DATA__*/", page)
         self.assertNotIn("</script>", json.dumps(self.data).replace("</", "<\\/"))
 
+    def test_session_growth(self):
+        cases = (("codex", [12345, 13000, 28500, 29200, 6000, 6400], "tool:exec_command", "cat build.log", (16200, 2)),
+                 ("claude", [25002, 25600, 45700, 46000, 5000, 5300], "tool:Read", "build.log", (20100, 1)))
+        for agent, sizes, cause, detail, added in cases:
+            with self.subTest(agent):
+                g = self.data["evidence"][agent]["turns"]
+                self.assertEqual([t["input"] for t in g["turns"]], sizes, "one entry per billed call: streamed blocks, repeated events and resets are not calls")
+                top = g["turns"][g["top"][0] - 1]
+                self.assertEqual((top["n"], top["cause"]), (3, cause), "the biggest step is the large tool result")
+                self.assertIn(detail, top["causeDetail"])
+                self.assertIn("build step ok", top["causeText"])
+                self.assertLess(len(top["causeText"]), cs.TURN_TEXT_MAX + 100)
+                self.assertEqual([t["n"] for t in g["turns"] if t["compaction"]], [5])
+                by = {c["cause"]: (c["tokens"], c["calls"]) for c in g["causes"]}
+                self.assertEqual(by[cause], added)
+                self.assertEqual(by["user prompt"], (sizes[1] - sizes[0] + sizes[5] - sizes[4], 2))
+
+    def test_session_growth_streams_large_transcripts(self):
+        calls, chunk = 2000, "x" * 2500
+        with tempfile.TemporaryDirectory() as tmp:
+            claude, codex = Path(tmp) / "big.jsonl", Path(tmp) / "rollout-big.jsonl"
+            jsonl(claude, [r for i in range(calls) for r in (
+                {"type": "assistant", "message": {"id": f"m{i}", "usage": claude_usage(1000 + i), "content": [{"type": "tool_use", "id": f"t{i}", "name": "Bash", "input": {"command": "ls"}}]}},
+                {"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": f"t{i}", "content": chunk}]}})])
+            jsonl(codex, [r for i in range(calls) for r in (
+                {"type": "response_item", "payload": {"type": "function_call", "name": "shell", "call_id": f"c{i}", "arguments": "{}"}},
+                {"type": "response_item", "payload": {"type": "function_call_output", "call_id": f"c{i}", "output": chunk}},
+                codex_usage(1000 + i))])
+            for agent, path in (("claude", claude), ("codex", codex)):
+                with self.subTest(agent):
+                    self.assertGreater(path.stat().st_size, 5_000_000)
+                    started = time.perf_counter()
+                    g = cs.read_turns(path, agent)
+                    self.assertLess(time.perf_counter() - started, 3.0)
+                    self.assertEqual(len(g["turns"]), calls)
+
 
 
 def cli(*args) -> tuple[int, str]:
@@ -282,6 +363,9 @@ class SnapshotTests(unittest.TestCase):
             self.assertNotIn(SECRET, json.dumps(snap))
             self.assertFalse(any("lines" in s for s in snap["sources"]))
             self.assertFalse(any("text" in seg for ev in snap["evidence"].values() for seg in ev["segments"]))
+            turns = [t for ev in snap["evidence"].values() for t in (ev.get("turns") or {}).get("turns", [])]
+            self.assertTrue(turns, "snapshots keep per-turn sizes")
+            self.assertFalse(any("causeText" in t for t in turns), "snapshots drop the raw records behind growth steps")
 
             # Then: CLAUDE.md grows, Codex disables shared-skill in config.toml, Claude gains a tool,
             # and both agents record a session that reflects it.

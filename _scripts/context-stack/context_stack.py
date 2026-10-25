@@ -669,6 +669,307 @@ def read_claude_transcript(path: Path, home: Path | None = None) -> dict:
                 segments=segments, tools=tools, catalog=catalog, measured=measured, warnings=warnings)
 
 
+# ----------------------------------------------------------------------------
+# session growth: context size of every model call, and what grew it
+
+TURN_TEXT_MAX = 20_000      # chars of a cause record kept for the inspector
+TOP_JUMPS = 5               # largest growth steps that get a label and their record text
+IMAGE_CHARS = 6_000         # stand-in size of an image block when picking the largest item
+SUBAGENT_TOOLS = {"Agent", "Task", "spawn_agent", "wait", "wait_agent"}
+TOOL_DETAIL_KEYS = ("file_path", "notebook_path", "path", "pattern", "url", "query", "command", "cmd", "skill", "subagent_type", "description")
+CODEX_RESPONSE_ITEMS = {"reasoning", "function_call", "custom_tool_call", "local_shell_call", "web_search_call"}
+
+# What grew the context between two calls: the largest item that entered it (a compaction always wins),
+# labelled by the first rule that matches. `{name}` is the tool or attachment name.
+CAUSES = [
+    ("compaction", lambda it: it["kind"] == "compaction"),
+    ("subagent result", lambda it: it["kind"] == "tool" and it["name"] in SUBAGENT_TOOLS),
+    ("tool:{name}", lambda it: it["kind"] == "tool"),
+    ("slash command", lambda it: it["kind"] == "text" and it["text"].lstrip().startswith(("<command-name>", "<command-message>", "<local-command"))),
+    ("harness", lambda it: it["kind"] == "text" and it.get("meta")),
+    ("user prompt", lambda it: it["kind"] == "text"),
+    ("model output", lambda it: it["kind"] == "output"),
+    ("attachment:{name}", lambda it: it["kind"] == "attachment"),
+]
+
+
+def _tool_detail(args) -> str:
+    if isinstance(args, str):
+        try:
+            args = json.loads(args)
+        except ValueError:
+            m = re.search(r"\b(?:cmd|command|file_path|path)\s*:\s*([\"'`])(.*?)\1", args, re.S)
+            return m[2] if m else ""
+    if isinstance(args, dict):
+        for k in TOOL_DETAIL_KEYS:
+            v = args.get(k)
+            if isinstance(v, list):
+                v = " ".join(map(str, v))
+            if isinstance(v, str) and v.strip():
+                return v
+    return ""
+
+
+def _parts_text(content) -> tuple[str, int]:
+    """Text of a message or tool-result content, and the number of images in it."""
+    if isinstance(content, str):
+        return content, 0
+    texts, images = [], 0
+    for c in content if isinstance(content, list) else []:
+        if isinstance(c, dict):
+            if c.get("type") in ("image", "input_image"):
+                images += 1
+            elif isinstance(c.get("text"), str):
+                texts.append(c["text"])
+        elif isinstance(c, str):
+            texts.append(c)
+    return "\n".join(texts), images
+
+
+def _claude_parts(rec: dict) -> list[dict]:
+    """Context-bearing parts of one Claude transcript record."""
+    t = rec.get("type")
+    msg = rec.get("message") if isinstance(rec.get("message"), dict) else {}
+    content = msg.get("content")
+    if t == "assistant":
+        blocks = [b for b in content or [] if isinstance(b, dict)] if isinstance(content, list) else []
+        out = []
+        text = "\n".join(b.get("text") or "" for b in blocks if b.get("type") == "text")
+        if text.strip():
+            out.append(dict(kind="output", key="output", text=text))
+        for b in blocks:
+            if b.get("type") == "tool_use":
+                out.append(dict(kind="tool", key=f"use:{b.get('id')}", id=b.get("id"), name=b.get("name"),
+                                text=json.dumps(b.get("input"), ensure_ascii=False), detail=_tool_detail(b.get("input"))))
+        return out
+    if t == "user":
+        if rec.get("isCompactSummary"):
+            return [dict(kind="compaction", key="summary", text=_parts_text(content)[0])]
+        out, texts, images = [], [], 0
+        for b in [dict(type="text", text=content)] if isinstance(content, str) else content or []:
+            if not isinstance(b, dict):
+                continue
+            if b.get("type") == "tool_result":
+                text, imgs = _parts_text(b.get("content"))
+                out.append(dict(kind="result", key=f"result:{b.get('tool_use_id')}", id=b.get("tool_use_id"), text=text, images=imgs))
+            elif b.get("type") == "image":
+                images += 1
+            elif isinstance(b.get("text"), str):
+                texts.append(b["text"])
+        text = "\n".join(texts)
+        if text.strip() or images:
+            out.append(dict(kind="text", key="text", text=text, images=images, meta=bool(rec.get("isMeta")) or text.lstrip().startswith("<system-reminder>")))
+        return out
+    if t == "system" and rec.get("subtype") == "compact_boundary":
+        info = rec.get("compactMetadata") or {}
+        note = f"{info.get('trigger') or 'compaction'}: {info['preTokens']:,} → {info['postTokens']:,} tokens" if info.get("preTokens") and info.get("postTokens") else ""
+        return [dict(kind="compaction", key="boundary", text=str(rec.get("content") or ""), note=note)]
+    if t == "attachment":
+        a = rec.get("attachment") or {}
+        bits = [a.get(k) for k in ("content", "text", "snippet", "addedLines", "addedBlocks") if a.get(k)]
+        text = "\n".join(b if isinstance(b, str) else json.dumps(b, ensure_ascii=False) for b in bits)
+        if text.strip():
+            return [dict(kind="attachment", key="attachment", name=a.get("type"), text=text, detail=a.get("displayPath") or a.get("filename") or "")]
+    return []
+
+
+def _codex_parts(rec: dict) -> list[dict]:
+    """Context-bearing parts of one Codex rollout record."""
+    t, p = rec.get("type"), rec.get("payload") or {}
+    if t == "compacted":
+        return [dict(kind="compaction", key="compacted", text=p.get("message") or "", note=f"{len(p.get('replacement_history') or [])} history items kept")]
+    if t != "response_item":
+        return []
+    item = p.get("type")
+    if item == "message":
+        text, images = _parts_text(p.get("content"))
+        if p.get("role") == "assistant":
+            return [dict(kind="output", key="message", text=text)]
+        if p.get("role") in ("user", "developer"):
+            return [dict(kind="text", key="message", text=text, images=images, meta=p.get("role") == "developer" or text.lstrip().startswith(("<", "# AGENTS.md")))]
+    elif item in ("function_call", "custom_tool_call", "local_shell_call"):
+        body = p.get("arguments") if item == "function_call" else p.get("input") if item == "custom_tool_call" else json.dumps(p.get("action"))
+        body = body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)
+        name, args = p.get("name") or "shell", body
+        if name == "exec":  # code-mode: the script calls tools.<name>(…); name the first one and read its arguments
+            m = re.search(r"\btools\.(\w+)\s*\(", body)
+            if m:
+                name, args = m[1], body[m.end():].split("tools.", 1)[0]
+        return [dict(kind="tool", key=f"call:{p.get('call_id')}", id=p.get("call_id"), name=name, text=body, detail=_tool_detail(args))]
+    elif item in ("function_call_output", "custom_tool_call_output", "local_shell_call_output"):
+        text, images = _parts_text(p.get("output"))
+        return [dict(kind="result", key=f"result:{p.get('call_id')}", id=p.get("call_id"), text=text, images=images)]
+    return []
+
+
+def _ts(value) -> float | None:
+    try:
+        return datetime.fromisoformat(value).timestamp() if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def read_turns(path: Path, agent: str) -> dict:
+    """Context size of every model call in a transcript, streamed line by line, with the likely cause of each step."""
+    started = time.perf_counter()
+    parts_of = _codex_parts if agent == "codex" else _claude_parts
+    turns, warnings = [], []
+    gap: dict[str, dict] = {}       # items that entered context since the last call started
+    pending = None                  # codex: the gap frozen when a response began, waiting for its token_count
+    calls: dict[str, dict] = {}     # tool call id → item, so a result joins its call
+    seen_ids, last_usage, responding = set(), None, False
+    model, models, bad, offset, n = None, set(), 0, 0, 0
+
+    def add(part, line, at):
+        size = len(part["text"]) + IMAGE_CHARS * part.get("images", 0)
+        ref = (size, line, at, part["key"])
+        if part["kind"] == "result":
+            item = calls.get(part["id"])
+            if item is None or gap.get(item["key"]) is not item:
+                item = dict(kind="tool", key=part["key"], name=(item or {}).get("name") or "?", detail=(item or {}).get("detail", ""), size=0, refs=[])
+                gap[item["key"]] = item
+            item["size"] += size
+            item["refs"].append(ref)
+            return
+        item = dict(part, size=size, refs=[ref])
+        gap[part["key"] + f"@{line}"] = item
+        if part["kind"] == "tool":
+            item["key"] = part["key"] + f"@{line}"
+            calls[part["id"]] = item
+
+    def turn(line, rec, size, cached, output, window, items):
+        comp = [i for i in items if i["kind"] == "compaction"]
+        best = max(comp or items, key=lambda i: i["size"], default=None)
+        cause = next((label.format(name=best.get("name") or "?") for label, test in CAUSES if test(best)), "unknown") if best else "unknown"
+        prev = turns[-1]["input"] if turns else None
+        ref = max(best["refs"])[1] if best else None
+        turns.append(dict(n=len(turns) + 1, record=line, timestamp=rec.get("timestamp"), model=model, input=size, cached=cached, output=output,
+                          delta=size - prev if prev is not None else None, cause=cause if turns else "first request",
+                          causeDetail=scrub(" ".join((best or {}).get("detail", "")[:400].split()))[:100], causeRecord=ref, window=window,
+                          compaction=bool(comp), compactionNote=next((c.get("note") for c in comp if c.get("note")), ""),
+                          _refs=[(r[2], r[3], r[1]) for r in sorted(best["refs"], key=lambda r: r[1])] if best else []))
+
+    with path.open("rb") as fh:
+        for n, line in enumerate(fh, 1):
+            at, offset = offset, offset + len(line)
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                bad += 1
+                continue
+            if not isinstance(rec, dict) or rec.get("isSidechain"):
+                continue
+            t = rec.get("type")
+            if agent == "claude":
+                if t == "cost-state":
+                    models |= set(rec.get("modelUsage") or {})
+                    continue
+                if t == "assistant":
+                    msg = rec.get("message") or {}
+                    u = msg.get("usage") or {}
+                    size = sum(u.get(k) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+                    ukey, ts = (size, u.get("output_tokens"), u.get("cache_read_input_tokens")), _ts(rec.get("timestamp"))
+                    # Streamed content blocks of one call are separate records with the same message.id and usage.
+                    dup = msg.get("id") in seen_ids if msg.get("id") else bool(last_usage and last_usage[0] == ukey and ts is not None
+                                                                              and last_usage[1] is not None and abs(ts - last_usage[1]) <= 2)
+                    if not size:
+                        continue  # synthetic or failed message: no call was billed
+                    if not dup:
+                        model = msg.get("model") or model
+                        seen_ids.add(msg.get("id"))
+                        last_usage = (ukey, ts)
+                        turn(n, rec, size, u.get("cache_read_input_tokens") or 0, u.get("output_tokens") or 0, None, list(gap.values()))
+                        gap = {}
+                for part in parts_of(rec):
+                    add(part, n, at)
+                continue
+            # codex
+            p = rec.get("payload") or {}
+            if t == "turn_context":
+                model = p.get("model") or model
+                continue
+            if t == "event_msg" and p.get("type") == "token_count":
+                info = p.get("info") or {}
+                last = info.get("last_token_usage") or {}
+                ukey = (json.dumps(last, sort_keys=True), json.dumps(info.get("total_token_usage"), sort_keys=True))
+                if not last.get("input_tokens") or ukey == last_usage:
+                    continue  # zero right after a compaction, or the same event repeated
+                last_usage = ukey
+                items = pending if pending is not None else gap
+                if pending is None:
+                    gap = {}
+                pending, responding = None, False
+                # input_tokens already includes cached_input_tokens
+                turn(n, rec, last["input_tokens"], last.get("cached_input_tokens") or 0, last.get("output_tokens") or 0, info.get("model_context_window"), list(items.values()))
+                continue
+            is_response = t == "response_item" and (p.get("type") in CODEX_RESPONSE_ITEMS or (p.get("type") == "message" and p.get("role") == "assistant"))
+            parts = parts_of(rec)
+            if is_response and not responding:
+                # A response starts: everything added since the previous one was in this call's request.
+                # The token_count for a call is written after its tool outputs, so the boundary is here, not there.
+                pending = {**(pending or {}), **gap}
+                gap = {}
+            if is_response:
+                responding = True
+            elif any(part["kind"] in ("text", "result", "compaction") for part in parts):
+                responding = False
+            for part in parts:
+                add(part, n, at)
+    if bad:
+        warnings.append(f"{bad} malformed records skipped.")
+    window, window_source = None, None
+    if agent == "codex":
+        window = next((t["window"] for t in reversed(turns) if t["window"]), None)
+        window_source = "model_context_window in token_count events" if window else None
+    else:
+        main_model = max({t["model"] for t in turns if t["model"]}, key=lambda m: sum(t["model"] == m for t in turns), default=None)
+        if main_model and f"{main_model}[1m]" in models and main_model not in models:
+            window, window_source = 1_000_000, f"cost-state model key {main_model}[1m]"
+            for t in turns:
+                t["window"] = window
+    grew = [t for t in turns if t["delta"] and t["delta"] > 0 and t["n"] > 1]
+    top = sorted(grew, key=lambda t: -t["delta"])[:TOP_JUMPS]
+    with path.open("rb") as fh:
+        for t in top:
+            t["causeText"] = _cause_text(fh, parts_of, t)
+    causes: dict[str, dict] = {}
+    for t in grew:
+        c = causes.setdefault(t["cause"], dict(cause=t["cause"], tokens=0, calls=0, largest=0))
+        c["tokens"] += t["delta"]
+        c["calls"] += 1
+        c["largest"] = max(c["largest"], t["delta"])
+    for t in turns:
+        del t["_refs"]
+    return dict(agent=agent, path=str(path), turns=turns, top=[t["n"] for t in top],
+                causes=sorted(causes.values(), key=lambda c: -c["tokens"])[:10],
+                window=window, windowSource=window_source, compactions=sum(t["compaction"] for t in turns),
+                peak=max((t["input"] for t in turns), default=0), records=n, ms=round((time.perf_counter() - started) * 1000),
+                source=("token_count events: last_token_usage.input_tokens (cached tokens are part of it)" if agent == "codex"
+                        else "assistant usage: input + cache creation + cache read, one per message.id"),
+                warnings=warnings)
+
+
+def _cause_text(fh, parts_of, turn: dict) -> str:
+    """Re-read the records behind a turn's cause and return their text, scrubbed and cut."""
+    chunks = []
+    for at, key, line in turn["_refs"]:
+        fh.seek(at)
+        try:
+            rec = json.loads(fh.readline())
+        except ValueError:
+            continue
+        for part in parts_of(rec):
+            if part["key"] == key:
+                label = {"tool": "tool call", "result": "tool result", "text": "message", "output": "model output"}.get(part["kind"], part["kind"])
+                chunks.append(f"── {label} · transcript line {line} ──\n{part['text']}" + (f"\n[{part['images']} image(s)]" if part.get("images") else ""))
+    text = scrub("\n\n".join(chunks))
+    if len(text) > TURN_TEXT_MAX:
+        text = text[:TURN_TEXT_MAX] + f"\n… [{len(text) - TURN_TEXT_MAX:,} more chars not kept]"
+    return text
+
+
 def _norm(path: str) -> str:
     try:
         return str(Path(path).resolve()) if path else ""
@@ -1052,6 +1353,14 @@ def collect(cwd: Path, home: Path, codex_session: Path | None = None, claude_ses
             notes.append(f"Claude transcript unreadable: {exc}")
     else:
         notes.append("No Claude Code session recorded for this repository. Pass --claude-session to point at a transcript.")
+    # Session growth: one more streaming pass over each transcript, every model call.
+    for agent, ev in evidence.items():
+        if ev:
+            try:
+                ev["turns"] = read_turns(Path(ev["path"]), agent)
+            except OSError as exc:
+                ev["turns"] = None
+                notes.append(f"{agent} session growth unreadable: {exc}")
     # Codex catalog paths can reveal plugin skills the scan did not know about.
     if evidence["codex"]:
         known = {s["label"] for s in scan.sources if s["agent"] == "codex" and s["kind"] == "skills"}
@@ -1100,6 +1409,9 @@ def lighten(data: dict, max_segment_chars: int = 2500) -> dict:
             for seg in ev["segments"]:
                 if len(seg["text"]) > max_segment_chars:
                     seg["text"] = seg["text"][:max_segment_chars] + f"\n… [{len(seg['text']) - max_segment_chars:,} more chars trimmed in lite output]"
+            for t in (ev.get("turns") or {}).get("turns", []):
+                if len(t.get("causeText") or "") > max_segment_chars:
+                    t["causeText"] = t["causeText"][:max_segment_chars] + f"\n… [{len(t['causeText']) - max_segment_chars:,} more chars trimmed in lite output]"
     out["lite"] = True
     return out
 
@@ -1134,6 +1446,8 @@ def slim(data: dict) -> dict:
         if ev:
             for seg in ev["segments"]:
                 seg.pop("text", None)
+            for t in (ev.get("turns") or {}).get("turns", []):
+                t.pop("causeText", None)   # raw tool output behind the largest growth steps
             ev["catalog"] = [dict(name=c.get("name"), path=c.get("path", "")) for c in ev.get("catalog", [])]
             ev["tools"] = [{k: t.get(k) for k in ("name", "namespace", "deferred", "tokens")} for t in ev.get("tools", [])]
     tool = dict(version=git(HERE, "rev-parse", "--short", "HEAD") or "unknown", digest=sha(Path(__file__).read_bytes())[:16])
