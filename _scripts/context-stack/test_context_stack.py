@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -504,6 +505,52 @@ class CaptureHookTests(unittest.TestCase):
             data = cs.collect(repo, home, context_report=pasted)
             cs.attach_recorded_report(data)
             self.assertNotIn("contextReportFrom", data, "an explicit --context-report wins")
+
+
+class CabinetTests(unittest.TestCase):
+    def test_skill_rows_link_to_cabinet_ids_and_skills_cost_reports_each_agent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, repo = make_fixture(Path(tmp))
+            db = Path(tmp) / "catalog.sqlite3"
+            con = sqlite3.connect(db)
+            con.execute("CREATE TABLE skills (id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL UNIQUE, available INTEGER NOT NULL, superseded_by TEXT)")
+            con.executemany("INSERT INTO skills VALUES (?,?,?,?,?)", [
+                ("id-shared", "shared-skill", str((home / ".agents/skills/shared-skill/SKILL.md").resolve()), 1, None),
+                ("id-other-shared", "shared-skill", "/elsewhere/shared-skill/SKILL.md", 1, None),   # same name, other file
+                ("id-codex-only", "codex-only", "/main-checkout/codex-only/SKILL.md", 1, None),     # unique name, path unknown to the scan
+            ])
+            con.commit()
+            con.close()
+            before = db.read_bytes()
+            report = Path(tmp) / "context.md"
+            report.write_text("## Context Usage\n\n### Estimated usage by category\n| Category | Tokens | Percentage |\n|---|---|---|\n| Skills | 40 | 0.1% |\n\n"
+                              "### Skills\n| Skill | Source | Tokens |\n|---|---|---|\n| shared-skill | User | ~15 |\n")
+            where = ("--cwd", repo, "--home", home, "--cabinet-db", db)
+
+            self.assertEqual(cli(*where, "--output", Path(tmp) / "page.html", "--json", Path(tmp) / "data.json")[0], 0)
+            links = {(s["agent"], s["label"]): s["meta"]["cabinet"] for s in json.loads((Path(tmp) / "data.json").read_text())["sources"] if s["kind"] == "skills"}
+            self.assertEqual({links[("codex", "shared-skill")]["id"], links[("claude", "shared-skill")]["id"]}, {"id-shared"},
+                             "the symlinked skill maps to one id by resolved path, not to the other copy with its name")
+            self.assertEqual(links[("claude", "shared-skill")]["url"], "http://127.0.0.1:4317/#library?skill=id-shared")
+            self.assertEqual((links[("codex", "codex-only")]["id"], links[("codex", "codex-only")]["match"]), ("id-codex-only", "name"))
+            self.assertEqual((links[("claude", "quiet")]["id"], links[("claude", "quiet")]["url"]), (None, "http://127.0.0.1:4317/#library?q=quiet"))
+
+            code, out = cli("skills-cost", *where, "--context-report", report, "--json")
+            self.assertEqual(code, 0)
+            rows = {(r["agent"], r["name"]): r for r in json.loads(out)["skills"]}
+            self.assertEqual(sorted(rows), [("claude", "quiet"), ("claude", "shared-skill"), ("codex", "codex-only"), ("codex", "shared-skill")])
+            self.assertEqual({k: (r["state"], r["listed"], r["cabinetId"]) for k, r in rows.items()}, {
+                ("codex", "shared-skill"): ("advertised", True, "id-shared"), ("claude", "shared-skill"): ("advertised", True, "id-shared"),
+                ("codex", "codex-only"): ("disabled", False, "id-codex-only"), ("claude", "quiet"): ("disabled", False, None)})
+            self.assertGreater(rows[("codex", "shared-skill")]["tokens"], 0)
+            self.assertEqual(rows[("claude", "shared-skill")]["measured"], {"tokens": 15, "text": "~15"})
+            self.assertIsNone(rows[("codex", "shared-skill")]["measured"], "Codex has no per-skill measurement")
+
+            # Disabling the skill in config.toml takes it off the list before a new Codex session records that.
+            edit(home / ".codex/config.toml", ("enabled = false }]", 'enabled = false }, { path = "%s", enabled = false }]' % (home / ".agents/skills/shared-skill/SKILL.md")))
+            row = next(r for r in json.loads(cli("skills-cost", *where, "--json")[1])["skills"] if (r["agent"], r["name"]) == ("codex", "shared-skill"))
+            self.assertEqual((row["state"], row["visibility"], row["listed"]), ("advertised", "off", False))
+            self.assertEqual(db.read_bytes(), before, "the cabinet database is only read")
 
 
 if __name__ == "__main__":

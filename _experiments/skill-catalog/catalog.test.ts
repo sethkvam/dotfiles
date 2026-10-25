@@ -676,6 +676,23 @@ test("HTTP API permits same-origin catalog writes and rejects cross-origin write
   ).toBe(409);
 });
 
+test("context cost is empty until the context stack writes its file next to the database", async () => {
+  const f = fixture(),
+    handler = createHandler(f.db, f.repo, f.home),
+    read = async () =>
+      (await handler(new Request("http://127.0.0.1:4317/api/context-cost"))).json();
+  expect(await read()).toEqual({});
+  const cost = {
+    schema: 1,
+    sessions: { codex: { id: "s1" }, claude: null },
+    skills: [
+      { agent: "codex", name: "useful-tests", cabinetId: f.id("useful-tests"), state: "advertised", listed: true, tokens: 12, measured: null },
+    ],
+  };
+  f.write(join(f.base, "data/context-cost.json"), JSON.stringify(cost));
+  expect(await read()).toEqual(cost);
+});
+
 test("Codex Apply merges exact paths, keeps unrelated settings, and Undo restores exact bytes and mode", () => {
   const f = fixture(),
     file = join(f.home, ".codex/config.toml");

@@ -10,6 +10,7 @@ make context-stack CONTEXT_STACK_CWD=~/code/other CONTEXT_STACK_PORT=4400
 make context-stack-page                              # writes _scripts/context-stack/context-stack.html (gitignored)
 make context-stack-snapshot                          # saves a scrubbed snapshot under ~/.local/state/context-stack/snapshots/
 make context-stack-diff                              # what changed between the previous and the latest snapshot
+make cabinet-context-cost                            # per-skill catalog cost for the skill cabinet's Library
 python3 -B _scripts/context-stack/context_stack.py --cwd /path/to/repo --serve 4331   # without make
 ```
 
@@ -35,6 +36,8 @@ configuration is written.
    - **disabled** / **not loaded** — on disk, but absent from the request
    - The right-hand chip compares the two sides: same file, same text, `±N lines`,
      or only one agent has it.
+   - Skill cells link to the same skill in the [skill cabinet](../../_experiments/skill-catalog/README.md)
+     (**cabinet ↗**; see [Skill cabinet hand-off](#skill-cabinet-hand-off)).
 3. **Inspector.** Select a row for a git-style diff (unified or side by side,
    `−` Codex / `+` Claude, folded unchanged lines), either source, and an **In
    context** tab that shows the exact request block the file landed in, with the
@@ -271,6 +274,41 @@ hooks (Orca's, here), it reports `differs` both before and after the merge.
 The checker compares lists as a whole, as it already does for
 `hooks.PreToolUse`.
 
+## Skill cabinet hand-off
+
+The [skill cabinet](../../_experiments/skill-catalog/README.md) decides which
+skills are on; this page shows what each one costs in the first request. Every
+skill cell and the inspector link to the cabinet's Library with that skill's
+panel open: `http://127.0.0.1:4317/#library?skill=<id>`. The id comes from the
+cabinet's SQLite database, opened read-only (`mode=ro`), matched on the
+resolved `SKILL.md` path and then on a name that only one Library row has.
+Without a match or a database the link searches the Library by name
+(`#library?q=<name>`). The inspector says which match was used.
+`--cabinet-db FILE` (default `_experiments/skill-catalog/data/catalog.sqlite3`
+next to the checkout running the tool, so a worktree needs the main checkout's
+path) and `--cabinet-url URL` (default `http://127.0.0.1:4317`) change either.
+The tool never writes the cabinet database or skill settings.
+
+```sh
+python3 -B _scripts/context-stack/context_stack.py skills-cost                 # table: state and ≈tokens per skill and agent
+python3 -B _scripts/context-stack/context_stack.py skills-cost --json --context-report context.md
+make cabinet-context-cost CONTEXT_REPORT=context.md                             # writes the cabinet's data/context-cost.json
+```
+
+`skills-cost` lists every skill source once per agent: `state` from the
+recorded session, `tokens` (the catalog-line estimate, `≈`), `measured` (the
+`/context` report's own figure such as `~110`, Claude only, never added to the
+estimate), `visibility`, `cabinetId`, the resolved `path` and a `basis`
+sentence. `listed` says whether the next request should list the skill: `null`
+without a recorded session, and `false` when settings now turn it off even if
+the recorded catalog still has it, so disabling a skill shows before a new
+session is recorded. `make cabinet-context-cost` writes the JSON to
+`_experiments/skill-catalog/data/context-cost.json` (gitignored with the rest of
+`data/`) for the Library's **Context** column. Refresh it by hand after
+changing skills or recording a session. Claude plugin skills under
+`~/.claude/plugins/synced` are not in the cabinet database, so they fall back to
+a name match or search.
+
 ## Checks
 
 ```sh
@@ -279,7 +317,7 @@ make context-stack-test        # or python3 -B _scripts/context-stack/test_conte
 
 `python3 -B _scripts/check.py` runs the same suite with the rest of the repository checks.
 
-Seventeen tests build a disposable home and repository with a synthetic Codex
+Eighteen tests build a disposable home and repository with a synthetic Codex
 rollout and Claude transcript, then check: both sessions are discovered and
 measured; blocks are classified; instruction files are split and layered; the
 shared file is injected for Claude and not for Codex; disabled skills, catalog
@@ -311,6 +349,13 @@ Three cover automatic capture.
 - Pruning keeps the newest dated files and the markers.
 - A `/context` report recorded in the transcript loads without a paste, a
   quoted look-alike is ignored, and an explicit report wins.
+
+One covers the cabinet hand-off with a synthetic cabinet database: both agents'
+symlinked shared skill map to its id by resolved path despite a second copy
+with the same name. A skill missing from the database falls back to a name
+search. `skills-cost` reports each agent's states and the `/context`
+measurement. Disabling the skill in `config.toml` makes it unlisted before a
+new session, and the database bytes are unchanged afterward.
 
 `--write-fixture-page` renders that fixture for a look at the viewer without
 real data.
