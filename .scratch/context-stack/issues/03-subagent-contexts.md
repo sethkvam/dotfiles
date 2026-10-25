@@ -127,4 +127,121 @@ session `cf366883-5644-466c-83cf-411cff7ade87` (worktree slug
   CLI stored them elsewhere. Treat a missing directory as "no subagents".
 - **Codex.** Not yet checked; research item 2 still applies.
 
+### Follow-up research (implementation agent, 2026-10-25)
+
+Structure-only probes of every subagent transcript and every Codex rollout on
+this machine (Claude Code 2.1.310 and Codex CLI 0.164.0 installed; the
+recorded runs span Claude Code 2.1.289–2.1.310 and Codex 0.163.0–0.164.0). No
+message text was read into the repository.
+
+**Claude Code (item 1, extended).**
+
+- 58 sessions have a `subagents/` folder, holding 123 runs. Every run has its
+  `.meta.json`; the folders hold nothing else.
+- Agent types seen: `general-purpose` 50, `later-reader` 35, `Explore` 17,
+  `risk-reviewer` 14, `sweep` 6, `ride-reviewer` 1. No `Plan` run and no
+  `fork` run exists on this machine, so neither could be checked.
+- The run's `api-request.querySource` names the kind of agent:
+  `agent:builtin:<type>` (Explore, general-purpose) or `agent:custom:<type>`
+  (a definition file). `isBuiltIn` is in only one meta file, so `querySource`
+  is the marker to use.
+- More meta fields than the first finding listed: `spawnDepth` (1 for 120
+  runs, 2 for 3), `parentAgentId` (the 3 nested runs), `requestShape`
+  (`background` 93, `foreground` 30), `finished`, `launchedWithDefaults`,
+  `model` (31, the `Agent` call's model override), `effort` (2), and
+  `worktreePath` / `spawnedWithWorktree` / `worktreeBranch` (15, launched with
+  `isolation: "worktree"`).
+- Record types: the 91 runs from 2.1.300 on carry `api-request`,
+  `api-request-shape` and `api-request-blob`. The 32 older runs
+  (2.1.289–2.1.299) have only `prompt_snapshot` and assistant usage. Their
+  parent sessions lack a request shape too, so the session picker never offers
+  them; the reader skips such a run with a warning.
+- Every run has two identical `prompt_snapshot` attachments.
+  `read_claude_transcript` parses all 91 newer runs unchanged. The first
+  assistant record is always within the first 18 lines, so the reader can stop
+  there. That matters: one run is 52 MB, and a full read of one session's 18
+  runs (332 MB) took 539 ms.
+- **Custom agent body.** In an `agent:custom:<type>` run, the first system
+  block equals the definition file's body without its frontmatter (sweep:
+  240 chars, `~/.claude/agents/sweep.md`). Built-in types start with Claude
+  Code's own subagent prompt instead. Every run then has the same two harness
+  blocks ("Messages from the agent that launched you…", "Notes:…").
+- What each type carries in its first request:
+  - **Explore** carries no instruction files (no CLAUDE.md, AGENTS.md or
+    MEMORY.md blocks).
+  - **Explore** and **general-purpose** both carry the full skills catalog
+    (≈7.5k est.) and the deferred tool names (115–125).
+  - **Custom agents** with a `tools:` list carry only those tools (sweep: 4)
+    and no skills catalog.
+- **Parent link.** `meta.toolUseId` matches an `Agent` tool_use in the
+  parent transcript for 118 runs. The parent's matching `tool_result` record
+  carries `toolUseResult.agentId`. Its status is `completed` for a foreground
+  run. A background run gets `async_launched`, and its result arrives later
+  as a notification.
+  - 2 runs without `toolUseId` are skills run in a forked context from a slash
+    command (the parent's tool_result has `commandName` and `status: forked`).
+    They link only through `toolUseResult.agentId`.
+  - The 3 nested runs were spawned by another subagent, so their call is in
+    that subagent's transcript (`parentAgentId`).
+- Measured first requests: Explore 21.6k–22.3k (Haiku or Opus),
+  general-purpose 20.1k–31.8k, later-reader 5.2k–8.9k, risk-reviewer
+  11.4k–13.0k, sweep 8.3k–11.9k (Haiku), ride-reviewer 12.9k.
+
+**Codex (item 2).**
+
+- Codex writes each spawned thread as its own rollout under
+  `~/.codex/sessions/YYYY/MM/DD/`. The first record (`session_meta.payload`)
+  has these fields:
+  - `parent_thread_id`: the parent rollout's `payload.id`. It matched a
+    rollout for all 168 spawned threads.
+  - `session_id`: equal to the parent id.
+  - `thread_source`: `subagent` (16) or `guardian_review` (152).
+  - `source.subagent`: `{"thread_spawn": {agent_nickname, agent_path,
+    agent_role, …}}` for spawned agents, `{"other": "guardian"}` for approval
+    reviews.
+  - Spawned agents also carry top-level `agent_role` (`later_reader`,
+    `default`), `agent_nickname` and `agent_path`.
+  - 15 carry `forked_from_id` and `subagent_history_start_ordinal`. Such a
+    child starts with a copy of the parent's opening context, including the
+    parent's own `session_meta` as record 2. `read_codex_rollout` keeps the
+    last `session_meta` it sees, so the subagent reader takes the child's
+    identity from record 1.
+- **How the parent records a spawn.** A `spawn_agent` call
+  (`function_call`, or `tools.spawn_agent(…)` inside a code-mode `exec`) is
+  followed by an `event_msg` `item_completed` record with
+  `item.type: SubAgentActivity`, `item.kind` `started` / `interacted` /
+  `completed`, `item.id` = the call id, and `item.agent_thread_id` = the
+  child's id. Guardian reviews leave no record in the parent and link only by
+  `parent_thread_id`.
+- The child has its own developer and user messages and `token_count`
+  events, so `read_codex_rollout` gives the same block breakdown and a
+  measured first request. The parent's task arrives as a `response_item` of
+  type `agent_message`, which the main reader skips; the subagent reader adds
+  it as a block.
+- Measured first requests:
+
+  | Child | CLI | Model | Measured first request |
+  | --- | --- | --- | --- |
+  | `later_reader`, forked | 0.163 | gpt-6.1-sol | 40.9k–43.8k |
+  | `later_reader`, forked | 0.164 | gpt-6.1-sol | 66.6k–73.3k |
+  | `default` | 0.163 | gpt-5.6-luna | 30.6k |
+  | Guardian reviews | both | codex-auto-review | median 14.2k (0.163) and 19.7k (0.164), up to 128k; 5 have no usage |
+
+- 112 parent rollouts have children (1 to 11 each). The link is reliable, so
+  the Codex group is linked by `parent_thread_id` and shows guardian reviews
+  as their own type.
+
+**Agent definitions on disk (item 3).**
+
+- `~/.claude/agents/`: `later-reader.md`, `sweep.md` (already scanned as kind
+  `agents`, layer global).
+- Project definitions live in `<repo>/.claude/agents/*.md`, for example
+  `risk-reviewer.md` in a Later worktree. This repository has none.
+- `~/.claude/plugins/cache/*/*/*/agents/` is empty: the only installed plugin
+  (`html-plan`) ships skills only. The 36 agent files under
+  `~/.claude/plugins/marketplaces/*/plugins/*/agents/` belong to plugins that
+  are not installed. `~/.claude/plugins/synced/` holds no agents.
+- Built-in types (Explore, general-purpose, Plan) have no file; their prompt
+  is part of the binary (layer runtime).
+
 ## Comments
