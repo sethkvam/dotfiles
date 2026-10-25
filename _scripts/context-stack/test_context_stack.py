@@ -339,6 +339,29 @@ class CollectorTests(unittest.TestCase):
                 self.assertEqual(by[cause], added)
                 self.assertEqual(by["user prompt"], (sizes[1] - sizes[0] + sizes[5] - sizes[4], 2))
 
+    def test_subagent_runs_are_read_and_linked(self):
+        [run] = self.data["evidence"]["claudeSubagents"]
+        self.assertEqual((run["agentType"], run["model"], run["measured"]["tokens"]), ("sweep", "claude-haiku-5-5", 8287), "measured at the run's first reply")
+        parent = (self.home / ".claude/projects" / cs.claude_project_slug(self.repo) / "s1.jsonl").read_text().splitlines()
+        self.assertIn('"tu-sub"', parent[run["parentRecord"]["line"] - 1])
+        self.assertIn('"agentId": "a1"', parent[run["parentRecord"]["resultLine"] - 1])
+        first = run["segments"][0]
+        self.assertEqual((first["kind"], first["layer"], first["label"]), ("agents", "global", "Agent definition · sweep.md"), "a custom agent's base prompt is its definition")
+        self.assertNotIn(first["text"], "\n".join(s["text"] for s in self.data["evidence"]["claude"]["segments"]))
+        shared = self.by[("claude", "instructions:shared")]["evidence"]
+        self.assertEqual((shared["state"], shared["subagents"]["sweep"]["state"]), ("injected", "injected"), "one file, linked into the parent and the subagent")
+        self.assertIn(shared["subagents"]["sweep"]["segmentId"], {s["id"] for s in run["segments"]})
+        sweep = self.by[("claude", "agent:sweep")]["evidence"]
+        self.assertEqual((sweep["state"], sweep["subagents"]["sweep"]["state"]), ("advertised", "injected"), "the main column keeps its own state")
+        codex = {r["agentType"]: r for r in self.data["evidence"]["codexSubagents"]}
+        child = codex["explorer"]
+        self.assertEqual((child["session"]["sessionId"], child["measured"]["tokens"], child["forked"]), ("sess-1-child", 9100, True), "a forked child is not its copied parent")
+        self.assertEqual(child["segments"][-1]["label"], "Message from the parent agent")
+        self.assertEqual(self.by[("codex", "instructions:global")]["evidence"]["subagents"]["explorer"]["state"], "injected")
+        self.assertIn("guardian", codex)
+        quiet = cs.collect(self.repo, self.home, codex_id="rollout-b", claude_id="s0")["evidence"]
+        self.assertEqual((quiet["codexSubagents"], quiet["claudeSubagents"]), ([], []), "sessions that spawned nothing have empty lists, not missing data")
+
     def test_session_growth_streams_large_transcripts(self):
         calls, chunk = 2000, "x" * 2500
         with tempfile.TemporaryDirectory() as tmp:
