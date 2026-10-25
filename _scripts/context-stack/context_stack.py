@@ -536,7 +536,7 @@ def split_claude_system_message(text: str) -> list[str]:
     return [p for p in parts if p.strip()]
 
 
-def read_claude_transcript(path: Path, home: Path | None = None) -> dict:
+def read_claude_transcript(path: Path, home: Path | None = None, first_call_only: bool = False) -> dict:
     home = (home or Path.home()).resolve()
     home_str = str(home)
     rows = []
@@ -550,6 +550,8 @@ def read_claude_transcript(path: Path, home: Path | None = None) -> dict:
                 continue
             rec["_line"] = n
             rows.append(rec)
+            if first_call_only and rec.get("type") == "assistant":
+                break  # everything the first request needs is written before its reply
     requests = sorted((r for r in rows if r.get("type") == "api-request"), key=lambda r: r.get("timestamp") or "")
     if not requests:
         raise ValueError("Transcript has no recorded api-request.")
@@ -970,6 +972,310 @@ def _cause_text(fh, parts_of, turn: dict) -> str:
     return text
 
 
+# ----------------------------------------------------------------------------
+# subagent runs: the first request of every agent a recorded session spawned
+
+SUBAGENT_RUNS_MAX = 50                              # runs kept per session, oldest first
+SUBAGENT_LINK_STATES = ("injected", "advertised")   # source states recorded per subagent type
+
+
+def evidence_runs(evidence: dict) -> list[dict]:
+    """Every recorded request in collected evidence: the two sessions, then the runs they spawned."""
+    return [ev for ev in (evidence.get("codex"), evidence.get("claude")) if ev] + \
+        [run for key in ("codexSubagents", "claudeSubagents") for run in evidence.get(key) or []]
+
+
+def _definition_body(text: str) -> str:
+    """An agent definition without its frontmatter: what Claude Code sends as that agent's system prompt."""
+    m = re.match(r"---[ \t]*\n.*?\n---[ \t]*(?:\n|$)", text, re.S)
+    return (text[m.end():] if m else text).strip()
+
+
+def _claude_definition_files(agent_type: str, cwd: str, home: Path) -> list[tuple[Path, str]]:
+    """Where a custom agent can be defined, with each place's layer: a project's .claude/agents (the launch directory
+    or one of its parents), ~/.claude/agents, then installed plugins."""
+    name = agent_type.split(":")[-1]
+    here = Path(cwd) if cwd else None
+    out = [(d / ".claude/agents" / f"{name}.md", "repo") for d in ([here, *here.parents] if here else []) if d != home]
+    out.append((home / ".claude/agents" / f"{name}.md", "global"))
+    out += [(Path(p), "runtime") for p in sorted(glob.glob(str(home / ".claude/plugins/cache/*/*/*/agents" / f"{glob.escape(name)}.md")))]
+    return out
+
+
+def _mark_definition(run: dict, home: Path) -> None:
+    """A custom agent's first system block is its definition's body: give that block kind `agents` and the file's layer."""
+    system = [s for s in run["segments"] if s["role"] == "system" and s["kind"] == "prompt"]
+    for path, layer in _claude_definition_files(run["agentType"], run["session"].get("cwd") or "", home):
+        try:
+            probe = scrub(_definition_body(path.read_text("utf-8", errors="replace")))[:2000]
+        except OSError:
+            continue
+        seg = next((s for s in system if probe and probe in s["text"]), None)
+        if seg:
+            seg.update(kind="agents", layer=layer, label=f"Agent definition · {path.name}")
+            seg["meta"].update(file=str(path), note="the agent definition's body, sent as this subagent's system prompt")
+            return
+
+
+def read_claude_subagents(parent: Path, home: Path | None = None, notes: list[str] | None = None) -> list[dict]:
+    """The first request of every subagent run of a Claude Code session, oldest first. Claude Code writes each run to
+    `<session>/subagents/agent-<id>.jsonl` beside an `agent-<id>.meta.json` (agentType, toolUseId, spawnDepth, …); a run
+    is parsed like a session, up to its first reply. `parentRecord` holds the Agent call and its result in the parent."""
+    home = (home or Path.home()).resolve()
+    notes = [] if notes is None else notes
+    folder = parent.with_suffix("") / "subagents"
+    runs = []
+    for path in sorted(folder.glob("agent-*.jsonl")) if folder.is_dir() else []:
+        agent_id = path.stem[len("agent-"):]
+        try:
+            meta = json.loads(path.with_suffix(".meta.json").read_text("utf-8"))
+        except (OSError, ValueError):
+            meta = {}
+        meta = meta if isinstance(meta, dict) else {}
+        try:
+            run = read_claude_transcript(path, home, first_call_only=True)
+        except (OSError, ValueError) as exc:
+            notes.append(f"Claude Code subagent run {agent_id} ({meta.get('agentType') or 'unknown type'}) skipped: {exc}")
+            continue
+        origin = run["session"].get("originator") or ""   # agent:builtin:<type> or agent:custom:<type>
+        agent_type = str(meta.get("agentType") or (origin.split(":")[2] if origin.count(":") >= 2 else "subagent"))
+        for s in run["segments"]:
+            s["id"] = f"claude-{agent_id}-seg-{s['order']}"
+            s["meta"].update(run=agent_id, agentType=agent_type)
+            if s["kind"] == "user" and s["label"] == "First user prompt":
+                s["label"] = "Task from the parent agent"
+        run.update(agentType=agent_type, agentId=agent_id, builtIn=origin.startswith("agent:builtin"), description=_prompt_line(str(meta.get("description") or "")),
+                   toolUseId=meta.get("toolUseId"), spawnDepth=meta.get("spawnDepth") or 1, parentAgentId=meta.get("parentAgentId"),
+                   background=meta.get("requestShape") == "background", parentRecord=None)
+        if origin.startswith("agent:custom:"):
+            _mark_definition(run, home)
+        run["estimatedTotal"] = sum(s["tokens"] for s in run["segments"])
+        runs.append(run)
+    runs.sort(key=lambda r: r["session"].get("startedAt") or "")
+    if len(runs) > SUBAGENT_RUNS_MAX:
+        notes.append(f"The Claude Code session spawned {len(runs)} subagent runs; the first {SUBAGENT_RUNS_MAX} are shown.")
+        del runs[SUBAGENT_RUNS_MAX:]
+    _claude_parent_records(parent, runs)
+    return runs
+
+
+def _claude_parent_records(parent: Path, runs: list[dict]) -> None:
+    """Find each run's Agent call (`toolUseId`) and its tool result (`toolUseResult.agentId`) in the transcript that spawned
+    it: the session's, or a parent subagent's for a nested run. Only lines with an Agent call or an agent result are parsed;
+    the first occurrence of each counts (a resumed session can repeat records)."""
+    markers = (b'"agentId"', b'"Agent"', b'"Task"')
+    for source in {r["parentAgentId"] for r in runs}:
+        group = [r for r in runs if r["parentAgentId"] == source]
+        path = parent if source is None else parent.with_suffix("") / "subagents" / f"agent-{source}.jsonl"
+        calls = {r["toolUseId"]: r for r in group if r["toolUseId"]}
+        agents = {r["agentId"]: r for r in group}
+        try:
+            fh = path.open("rb")
+        except OSError:
+            continue
+        with fh:
+            for n, line in enumerate(fh, 1):
+                if not any(m in line for m in markers):
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                msg = rec.get("message") if isinstance(rec.get("message"), dict) else {}
+                for b in msg.get("content") if isinstance(msg.get("content"), list) else []:
+                    if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") in calls and "line" not in (calls[b["id"]]["parentRecord"] or {}):
+                        run, args = calls[b["id"]], b.get("input") if isinstance(b.get("input"), dict) else {}
+                        run["parentRecord"] = (run["parentRecord"] or {}) | dict(file=path.name, line=n, tool=b.get("name"),
+                                                                                 subagentType=args.get("subagent_type"), model=args.get("model"))
+                result = rec.get("toolUseResult")
+                if isinstance(result, dict) and result.get("agentId") in agents and "resultLine" not in (agents[result["agentId"]]["parentRecord"] or {}):
+                    run = agents[result["agentId"]]
+                    run["parentRecord"] = (run["parentRecord"] or {}) | dict(file=path.name, resultLine=n, status=result.get("status"), command=result.get("commandName"))
+
+
+def read_codex_subagents(parent: Path, home: Path | None = None, notes: list[str] | None = None) -> list[dict]:
+    """The first request of every thread a Codex session spawned, oldest first. Codex writes each spawned agent and each
+    guardian (approval) review as its own rollout whose first record names the parent in `parent_thread_id`. Children
+    start after their parent, so only rollouts from the parent's day on are opened, and only their first line unless it
+    names the parent."""
+    home = (home or Path.home()).resolve()
+    notes = [] if notes is None else notes
+    try:
+        with parent.open("rb") as fh:
+            head = json.loads(fh.readline())
+    except (OSError, ValueError):
+        return []
+    pid = (head.get("payload") or {}).get("id") if isinstance(head, dict) else None
+    if not pid:
+        return []
+    root = str(home / ".codex/sessions")
+    try:
+        since = parent.resolve().parent.relative_to(root).as_posix()   # YYYY/MM/DD
+    except ValueError:
+        since = ""
+    runs = []
+    for f in glob.glob(root + "/*/*/*/*.jsonl"):
+        if f[len(root) + 1:len(root) + 11] < since:
+            continue
+        try:
+            with open(f, "rb") as fh:
+                line = fh.readline()
+        except OSError:
+            continue
+        if pid.encode() not in line:
+            continue
+        try:
+            meta = json.loads(line).get("payload") or {}
+        except (ValueError, AttributeError):
+            continue
+        if meta.get("parent_thread_id") != pid:
+            continue
+        try:
+            run = read_codex_rollout(Path(f))
+        except (OSError, ValueError) as exc:
+            notes.append(f"Codex spawned thread {Path(f).name} skipped: {exc}")
+            continue
+        sub = meta["source"].get("subagent") if isinstance(meta.get("source"), dict) else None
+        sub = sub if isinstance(sub, dict) else {}
+        spawn = sub["thread_spawn"] if isinstance(sub.get("thread_spawn"), dict) else {}
+        guardian = meta.get("thread_source") == "guardian_review" or sub.get("other") == "guardian"
+        agent_type = "guardian" if guardian else str(meta.get("agent_role") or spawn.get("agent_role") or "subagent")
+        child = str(meta.get("id") or Path(f).stem)
+        # A forked child repeats the parent's session_meta in its copied history; the child is the first record.
+        run["session"].update(sessionId=child, startedAt=meta.get("timestamp"), cwd=meta.get("cwd"), cliVersion=meta.get("cli_version"), source=meta.get("source"))
+        task = _codex_parent_message(Path(f))
+        if task:
+            run["segments"].append(segment("codex", len(run["segments"]), "user", task[0], kind="user", layer="session", label="Message from the parent agent", record=task[1]))
+        if guardian:  # the review request is the parent's transcript, one user part per item: show it as one block
+            merged: list[dict] = []
+            for s in run["segments"]:
+                last = merged[-1] if merged else None
+                if last and s["kind"] == last["kind"] == "user":
+                    last.update(text=last["text"] + "\n\n" + s["text"], chars=last["chars"] + s["chars"], tokens=last["tokens"] + s["tokens"])
+                    last["meta"]["parts"] = last["meta"].get("parts", 1) + 1
+                    last["label"] = f"Review request · {last['meta']['parts']} parts"
+                else:
+                    merged.append(s | dict(label="Review request") if s["kind"] == "user" else s)
+            for i, s in enumerate(merged):
+                s["order"] = i
+            run["segments"] = merged
+        for s in run["segments"]:
+            s["id"] = f"codex-{child}-seg-{s['order']}"
+            s["meta"].update(run=child, agentType=agent_type)
+        if meta.get("forked_from_id"):
+            run["warnings"].append("Forked from the parent thread: the first request starts with a copy of the parent's opening context.")
+        nickname = meta.get("agent_nickname") or spawn.get("agent_nickname")
+        run.update(agentType=agent_type, agentId=child, builtIn=guardian, nickname=nickname, forked=bool(meta.get("forked_from_id")),
+                   description=" · ".join(str(x) for x in (nickname, meta.get("agent_path") or spawn.get("agent_path")) if x) or ("guardian review" if guardian else ""),
+                   parentRecord=None, estimatedTotal=sum(s["tokens"] for s in run["segments"]))
+        runs.append(run)
+    runs.sort(key=lambda r: r["session"].get("startedAt") or "")
+    if len(runs) > SUBAGENT_RUNS_MAX:
+        notes.append(f"The Codex session spawned {len(runs)} threads; the first {SUBAGENT_RUNS_MAX} are shown.")
+        del runs[SUBAGENT_RUNS_MAX:]
+    _codex_parent_records(parent, runs)
+    return runs
+
+
+def _codex_parent_message(path: Path) -> tuple[str, int] | None:
+    """The task a spawned Codex thread was given: an `agent_message` response item before its first token_count."""
+    try:
+        with path.open("rb") as fh:
+            for n, line in enumerate(fh, 1):
+                if n > MAX_RECORDS:
+                    break
+                if b'"agent_message"' not in line and b'"token_count"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                p = rec.get("payload") if isinstance(rec, dict) and isinstance(rec.get("payload"), dict) else {}
+                if rec.get("type") == "event_msg" and p.get("type") == "token_count":
+                    break
+                if rec.get("type") == "response_item" and p.get("type") == "agent_message":
+                    text = _parts_text(p.get("content"))[0]
+                    if text.strip():
+                        return text, n
+    except OSError:
+        pass
+    return None
+
+
+def _codex_parent_records(parent: Path, runs: list[dict]) -> None:
+    """Find each spawned agent's `spawn_agent` call in the parent rollout: the `SubAgentActivity` event that names the child
+    carries the call id. Guardian reviews leave no record in the parent."""
+    by_id = {r["agentId"]: r for r in runs if r["agentType"] != "guardian"}
+    if not by_id:
+        return
+    needles = re.compile(b"spawn_agent|" + b"|".join(re.escape(k.encode()) for k in by_id))
+    calls: dict[str, tuple[int, str]] = {}
+    try:
+        fh = parent.open("rb")
+    except OSError:
+        return
+    with fh:
+        for n, line in enumerate(fh, 1):
+            if not needles.search(line):
+                continue
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            p = rec.get("payload") if isinstance(rec, dict) and isinstance(rec.get("payload"), dict) else {}
+            if rec.get("type") == "response_item" and p.get("type") in ("function_call", "custom_tool_call") and p.get("call_id"):
+                calls[p["call_id"]] = (n, p.get("name"))
+            elif rec.get("type") == "event_msg" and p.get("type") == "item_completed":
+                item = p.get("item") if isinstance(p.get("item"), dict) else {}
+                run = by_id.get(item.get("agent_thread_id"))
+                if run and item.get("type") == "SubAgentActivity" and run["parentRecord"] is None:
+                    line_no, tool = calls.get(item.get("id"), (None, None))
+                    run["parentRecord"] = dict(file=parent.name, line=line_no, tool=tool, event=n, callId=item.get("id"), model=item.get("model"))
+
+
+def subagent_summary(runs: list[dict]) -> str:
+    """Spawned threads per type for the command line: run count and the first run's measured (or ≈ estimated) request."""
+    by_type: dict[str, list[dict]] = {}
+    for run in runs:
+        by_type.setdefault(run["agentType"], []).append(run)
+    parts = []
+    for name, group in by_type.items():
+        m = (group[0].get("measured") or {}).get("tokens")
+        parts.append(f"{name}{f' ×{len(group)}' if len(group) > 1 else ''} " + (f"{m:,}" if m else f"≈{group[0]['estimatedTotal']:,}"))
+    return f"{len(runs)} run{'s' if len(runs) != 1 else ''}: " + ", ".join(parts)
+
+
+class _SourceView:
+    """What link() reads from a Scan, over copies of some sources, so a subagent pass leaves the main states alone."""
+    def __init__(self, scan: Scan, sources: list[dict]):
+        self.sources, self.raw, self.configs, self.home = [dict(s) for s in sources], scan.raw, scan.configs, scan.home
+
+
+def link_subagents(scan: Scan, evidence: dict) -> None:
+    """Link every source into each subagent run's first request too. A hit is stored under
+    `source.evidence.subagents[<agent type>]` (the first run of that type that injects or lists the source, injected
+    first), so the main Codex and Claude columns stay as they are."""
+    for agent in ("codex", "claude"):
+        mine = [s for s in scan.sources if s["agent"] == agent]
+        for run in evidence.get(agent + "Subagents") or []:
+            view = _SourceView(scan, mine)
+            link(view, {agent: run})
+            definition = next((s for s in run["segments"] if s["kind"] == "agents" and s["meta"].get("file")), None)
+            for src, linked in zip(mine, view.sources):
+                state = linked["evidence"]
+                if definition and src["kind"] == "agents" and src["path"] == scan.show(Path(definition["meta"]["file"])):
+                    state = dict(state="injected", detail=f"Its body is the {run['agentType']} subagent's system prompt.",
+                                 segmentId=definition["id"], tokens=definition["tokens"])
+                if state.get("state") not in SUBAGENT_LINK_STATES:
+                    continue
+                slot = src["evidence"].setdefault("subagents", {})
+                kept = slot.get(run["agentType"])
+                if kept is None or (kept["state"] != "injected" and state["state"] == "injected"):
+                    slot[run["agentType"]] = state | dict(run=run["agentId"])
+
+
 def _norm(path: str) -> str:
     try:
         return str(Path(path).resolve()) if path else ""
@@ -1220,6 +1526,7 @@ def choose_session(scan: Scan, sessions: dict, agent: str, wanted: str | None, g
 # linking and pairing
 
 def link(scan: Scan, evidence: dict[str, dict | None]) -> None:
+    flat: dict[str, str] = {}   # segment id → whitespace-normalized text, computed once per call
     for src in scan.sources:
         ev = evidence.get(src["agent"])
         state = dict(state="unknown", detail="No recorded session for this agent.")
@@ -1236,7 +1543,9 @@ def link(scan: Scan, evidence: dict[str, dict | None]) -> None:
                     # Claude renders @imports and system-reminders with the same content; also try a normalized match.
                     norm = re.sub(r"\s+", " ", raw)[:1500]
                     for seg in ev["segments"]:
-                        if norm in re.sub(r"\s+", " ", seg["text"]):
+                        if seg["id"] not in flat:
+                            flat[seg["id"]] = re.sub(r"\s+", " ", seg["text"])
+                        if norm in flat[seg["id"]]:
                             hit = seg
                             break
             if hit:
@@ -1377,6 +1686,10 @@ def collect(cwd: Path, home: Path, codex_session: Path | None = None, claude_ses
     for ev in evidence.values():
         if ev:
             ev["estimatedTotal"] = sum(s["tokens"] for s in ev["segments"])
+    # Subagents: the first request of every thread the chosen sessions spawned, linked to the same sources.
+    for agent, read_runs in (("codex", read_codex_subagents), ("claude", read_claude_subagents)):
+        evidence[agent + "Subagents"] = read_runs(Path(evidence[agent]["path"]), scan.home, notes) if evidence[agent] else None
+    link_subagents(scan, evidence)
     return dict(
         generatedAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         cwd=str(scan.cwd), repo=str(scan.repo), mainRepo=str(scan.main_repo), home=str(scan.home),
@@ -1404,7 +1717,7 @@ def lighten(data: dict, max_segment_chars: int = 2500) -> dict:
             s["lines"], s["truncated"], s["note"] = None, True, "Body omitted in lite output."
     if dropped:
         out["warnings"].append(f"Lite output: {len(dropped)} skills that are on disk but in neither agent's catalog were omitted.")
-    for ev in out["evidence"].values():
+    for ev in evidence_runs(out["evidence"]):
         if ev:
             for seg in ev["segments"]:
                 if len(seg["text"]) > max_segment_chars:
@@ -1442,8 +1755,9 @@ def slim(data: dict) -> dict:
         s["meta"].pop("description", None)
     for p in out["pairs"]:
         p.pop("opcodes", None)
-    for ev in out["evidence"].values():
+    for ev in evidence_runs(out["evidence"]):
         if ev:
+            ev.pop("description", None)   # a subagent run's task summary, written by the parent model
             for seg in ev["segments"]:
                 seg.pop("text", None)
             for t in (ev.get("turns") or {}).get("turns", []):
@@ -1620,6 +1934,10 @@ def cmd_snapshot(args) -> int:
         return 1
     print(f"Snapshot of {data['cwd']} → {path} ({len(data['sources'])} sources, {path.stat().st_size:,} bytes, {data['scanMs']} ms)")
     for agent, e in data["evidence"].items():
+        if isinstance(e, list):   # codexSubagents, claudeSubagents
+            if e:
+                print(f"  {agent.removesuffix('Subagents')} subagents: {subagent_summary(e)}")
+            continue
         if not e:
             print(f"  {agent}: no recorded session")
             continue
@@ -1693,6 +2011,8 @@ def main(argv=None) -> int:
                            + (f" / {m:,} measured" if m else ""))
         else:
             summary.append(f"{agent}: no recorded session")
+        if ev.get(agent + "Subagents"):
+            summary.append(f"{agent} subagents: {subagent_summary(ev[agent + 'Subagents'])}")
     print(f"Context stack for {data['cwd']} → {args.output} ({len(data['sources'])} sources, {len(data['pairs'])} pairs, {data['scanMs']} ms)")
     for line in summary:
         print("  " + line)
