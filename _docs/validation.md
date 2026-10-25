@@ -13,7 +13,9 @@ It needs Git, Bash, Python 3.11+, jq, ShellCheck, and GNU Stow. It checks:
 - Bash syntax for `_scripts/**/*.sh` and the maintained shell entry points;
 - ShellCheck for the Stow and Brewfile helpers, guard/harness, and AI-credit shell entry points;
 - the guard fixtures and every maintained `_scripts/test-*.py` suite, including local tools
-  and temporary-target Stow, local configuration migration, and Brewfile failure tests.
+  and temporary-target Stow, local configuration migration, and Brewfile failure tests;
+- the context stack fixtures (`_scripts/context-stack/test_context_stack.py`), which build a
+  synthetic home, repository, Codex rollout, and Claude transcript in a temporary directory.
 
 The archived [iMessage Todo project](zzzz_Archive/imessage-todo/README.md) and
 [issue workbench](zzzz_Archive/issue-workbench/README.md), and

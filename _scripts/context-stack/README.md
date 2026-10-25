@@ -5,14 +5,14 @@ Codex thread start with, what does a fresh Claude Code thread start with, where
 did each piece come from, and how do the two differ?**
 
 ```sh
-python3 -B _experiments/context-stack/context_stack.py --serve 4331
-# open http://127.0.0.1:4331 — reload rescans
+make context-stack                                   # serves http://127.0.0.1:4331 for this checkout; reload rescans
+make context-stack CONTEXT_STACK_CWD=~/code/other CONTEXT_STACK_PORT=4400
+make context-stack-page                              # writes _scripts/context-stack/context-stack.html (gitignored)
+python3 -B _scripts/context-stack/context_stack.py --cwd /path/to/repo --serve 4331   # without make
 ```
 
-Or write a file: `python3 -B _experiments/context-stack/context_stack.py --cwd /path/to/repo`
-produces `context-stack.html` next to the script (gitignored). Python 3.11+,
-standard library only. Nothing is launched and no agent configuration is
-written.
+Python 3.11+, standard library only. Nothing is launched and no agent
+configuration is written.
 
 ## What it shows
 
@@ -88,8 +88,10 @@ omits skills that neither agent lists.
 ## Checks
 
 ```sh
-python3 -B _experiments/context-stack/test_context_stack.py
+make context-stack-test        # or python3 -B _scripts/context-stack/test_context_stack.py
 ```
+
+`python3 -B _scripts/check.py` runs the same suite with the rest of the repository checks.
 
 Eight tests build a disposable home and repository with a synthetic Codex
 rollout and Claude transcript, then check: both sessions are discovered and

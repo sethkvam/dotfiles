@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Focused checks for the collector: recorded-session adapters, source linking, redaction, lite output.
 
-Run:  python3 -B _experiments/context-stack/test_context_stack.py
+Run:  python3 -B _scripts/context-stack/test_context_stack.py
 """
 import json
 import os

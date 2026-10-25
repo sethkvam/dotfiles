@@ -65,7 +65,9 @@ def main() -> int:
         run("go", "test", "-C", "_scripts/tracker", "./...")
 
         suite = unittest.TestSuite()
-        for path in sorted((ROOT / "_scripts").glob("test-*.py")):
+        test_files = [*(ROOT / "_scripts").glob("test-*.py"),
+                      ROOT / "_scripts" / "context-stack" / "test_context_stack.py"]
+        for path in sorted(test_files):
             spec = importlib.util.spec_from_file_location(path.stem.replace("-", "_"), path)
             if spec is None or spec.loader is None:
                 raise RuntimeError(f"Cannot load test module: {path}")

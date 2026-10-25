@@ -8,6 +8,9 @@ Start with the [macOS setup guide](setup.md) for new and existing machines.
 - [Architecture overview](architecture/system-overview.md)
 - [Local AI credit tracker](ai-credit-tracker.md)
 - [Codex limit watcher](codex-limit-watch.md)
+- [Context stack viewer](../_scripts/context-stack/README.md) — what a fresh
+  Codex or Claude Code thread starts with, from each agent's own recorded first
+  request, with file-level diffs between the two. `make context-stack`.
 - [Codex plugins and computer access](codex-plugins.md)
 - [Codex hardening operations](agent-dev-hardening-operating-guide.md)
 - [Codex worktree environments](codex-worktree-environments.md)

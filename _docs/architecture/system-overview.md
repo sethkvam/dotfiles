@@ -30,6 +30,12 @@ flowchart TD
         %% source[_experiments_skill_catalog_tests]: _experiments/skill-catalog/catalog.test.ts, _experiments/skill-catalog/later.test.ts, _experiments/skill-catalog/fixtures/**
         _experiments_skill_catalog_tests["Skill catalog fixture checks"]
 
+        %% source[_scripts_context_stack]: _scripts/context-stack/context_stack.py, _scripts/context-stack/viewer.html, _scripts/context-stack/README.md, Makefile
+        _scripts_context_stack["Context stack viewer"]
+
+        %% source[_scripts_context_stack_tests]: _scripts/context-stack/test_context_stack.py
+        _scripts_context_stack_tests["Context stack fixture checks"]
+
         %% source[stowRunner]: _scripts/stowfile.sh
         stowRunner["_scripts/stowfile.sh"]
 
@@ -99,6 +105,15 @@ flowchart TD
     _experiments_skill_catalog -->|manual invocation| skillCatalogRuntime
     _experiments_skill_catalog_tests -->|synthetic verification| skillCatalogRuntime
     skillCatalogRuntime -->|import and profile edits| skillCatalogState
+
+    contextStackRuntime["Read-only loopback page of each agent's first request"]
+    %% source[contextStackInputs]: _scripts/context-stack/context_stack.py
+    contextStackInputs["Home and repository agent config, ~/.codex/sessions rollouts, ~/.claude/projects transcripts"]
+    repository --> _scripts_context_stack
+    repository --> _scripts_context_stack_tests
+    _scripts_context_stack -->|make context-stack| contextStackRuntime
+    _scripts_context_stack_tests -->|synthetic verification| contextStackRuntime
+    contextStackInputs -->|read only, redacted| contextStackRuntime
     skillCatalogRuntime -->|review only| skillCatalogPlan
     skillCatalogRuntime -->|explicit apply, edit, or undo| skillCatalogTargets
 
@@ -272,6 +287,7 @@ active provisioning and validation as of 2026-10-03.
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
 | Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute, official RSS hourly, and ResetBeacon's public forecast every 15 minutes for third-party advisories. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
 | Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated global and project skill roots and plugin install records into private ignored SQLite state, classifying local customization from lockfile hashes. An explicit update check reads GitHub metadata to compare installed and upstream skill folders. The loopback UI shows each agent's current skills, saves them as profiles, previews resets and profile applies, and explicitly writes local links, visibility settings, and listed AGENTS.md, CLAUDE.md, and settings files with durable backups and Undo. Copies of one skill fold when identical or provably older without local edits. A separate consideration page imports selected links from one Later category over a read-only collector adapter, preserving review notes and keeping candidates outside activation. Synthetic socket, temporary-home apply/undo, and browser checks cover the implementation; real-library import, host adoption, and fresh agent-session loading remain pending. |
+| Context stack viewer | `_scripts/context-stack/**`, `Makefile` | `make context-stack` serves a read-only loopback page that scans both agents' home and repository configuration, decodes the newest Codex rollout and Claude Code transcript for the directory, links each injected block to the file it came from, and diffs the two agents file by file. Composition and timeline numbers come from the recorded requests and the agents' own usage records; a pasted Claude `/context` report overlays measured counts. Settings are redacted and the generated page is gitignored. Fixture checks cover discovery, classification, linking, and redaction; the phone layout and Codex tool definitions before CLI 0.164 remain unverified. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | VPS field guide | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_scripts/render-hetzner-vps.ts`, `_docs/hetzner-vps.html` | Manual Bun Markdown rendering embeds both guides into one offline HTML file. `--check` verifies source freshness; browser checkmarks are personal local state. |
 | VPS browser feedback | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_docs/hetzner-vps-agent-coding-research.md` | Manual development guidance uses T3's remote browser or standalone Playwright CLI with a loopback app as `coder`. The actual VPS agent must inspect, interact, diagnose, fix, and verify the app. Agent/browser acceptance is separate from installation; hardening scripts do not configure this workflow. |
