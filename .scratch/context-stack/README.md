@@ -17,3 +17,7 @@ Wave 2:
 - [03 Subagent contexts](issues/03-subagent-contexts.md) — after 02.
 - [04 Skill cabinet hand-off](issues/04-cabinet-handoff.md) — any time; reuses 01's snapshot when present.
 - [06 Automatic capture hook](issues/06-capture-hook.md) — after 01.
+
+Status 2026-10-25: all six are implemented and merged on
+`improve-thread-based-solution`. Issues 02, 03, 04 and 05 are closed. Issues
+01 and 06 wait on one host check each, listed at the end of each issue.

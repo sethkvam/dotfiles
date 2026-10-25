@@ -1,7 +1,7 @@
 # 06: Automatic capture hook
 
 Category: enhancement
-Status: ready-for-agent
+Status: ready-for-human
 State: open
 Created: 2026-10-25
 Blocked by: 01
@@ -349,3 +349,5 @@ Not verified, and why:
 - Possible follow-up: compare hook arrays in the drift checker by containment.
   Then `hooks.Stop` and `hooks.PreToolUse` would match on hosts where Orca adds
   its own handlers.
+
+2026-10-25 (parent): Merged into `improve-thread-based-solution` at `be290c73`; the combined suite passes (19 tests). The remaining unticked criteria need the owner's host, outside the agent sandbox. Merge the seed's `Stop` hook into `~/.claude/settings.json` with the backup-and-`jq` command in `_scripts/context-stack/README.md` ("Turning it on"), trust the `capture_hook.py --agent codex` entry in Codex `/hooks` after this branch reaches `~/.dotfiles` master, then finish one turn in a new session and check `tail -1 ~/.local/state/context-stack/capture.log`.

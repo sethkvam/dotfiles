@@ -2,7 +2,8 @@
 
 Category: enhancement
 Status: ready-for-agent
-State: open
+State: closed
+Resolved: 2026-10-25
 Created: 2026-10-25
 Blocked by: none
 
@@ -202,3 +203,5 @@ session reads, three lines inside `lighten()`'s evidence loop. `main()`,
 CSS, one `<section id="growthBlock">` after the timeline section, one function
 block after `renderTimeline`, `renderGrowth()` added to the init line and one
 listener line after it.
+
+2026-10-25 (parent): Merged into `improve-thread-based-solution` at `96d338e9`; the combined suite passes (19 tests). All acceptance criteria are verified; closing.

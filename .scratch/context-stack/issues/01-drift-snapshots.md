@@ -1,7 +1,7 @@
 # 01: Drift snapshots and a snapshot diff
 
 Category: enhancement
-Status: ready-for-agent
+Status: ready-for-human
 State: open
 Created: 2026-10-25
 Blocked by: none
@@ -201,3 +201,5 @@ Unverified:
   `viewer.html` is the one file issues 02 and 05 also change.
 - Snapshots are not pruned. At about 0.5 MB each, issue 06's hook should cap or
   prune them.
+
+2026-10-25 (parent): Merged into `improve-thread-based-solution` at `8641ff53`; the combined suite passes (19 tests). The remaining unticked criteria need the owner's host, outside the agent sandbox. Run `make context-stack-snapshot` once in a Terminal outside the agent sandbox and confirm a JSON file appears under `~/.local/state/context-stack/snapshots/.dotfiles/`.

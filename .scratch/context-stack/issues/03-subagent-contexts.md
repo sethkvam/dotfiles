@@ -2,7 +2,8 @@
 
 Category: enhancement
 Status: ready-for-agent
-State: open
+State: closed
+Resolved: 2026-10-25
 Created: 2026-10-25
 Blocked by: 02
 
@@ -409,3 +410,5 @@ message text was read into the repository.
   signal them (`kill` and `os.kill`: operation not permitted). Port 4397's
   folder no longer holds real-data pages, because I emptied them; port 4398
   serves the synthetic fixture. Stop them with `kill 1718 4608`.
+
+2026-10-25 (parent): Merged into `improve-thread-based-solution` at `496d7b1a`; the combined suite passes (19 tests). All acceptance criteria are verified; closing.

@@ -2,7 +2,8 @@
 
 Category: enhancement
 Status: ready-for-agent
-State: open
+State: closed
+Resolved: 2026-10-25
 Created: 2026-10-25
 Blocked by: none
 
@@ -207,3 +208,5 @@ candidates with worktrees, 42 worktrees):
 **Not done.** The architecture overview row still holds (same inputs,
 targets and checks), so it is unchanged. The phone layout of the cards with
 the picker was not checked.
+
+2026-10-25 (parent): Merged into `improve-thread-based-solution` at `46438746`; the combined suite passes (19 tests). All acceptance criteria are verified; closing.

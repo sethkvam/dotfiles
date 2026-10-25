@@ -2,7 +2,8 @@
 
 Category: enhancement
 Status: ready-for-agent
-State: open
+State: closed
+Resolved: 2026-10-25
 Created: 2026-10-25
 Blocked by: none (reuse issue 01's `snapshot` if it has landed; otherwise use `--json`)
 
@@ -196,3 +197,5 @@ Notes and gaps:
   viewed at phone size.
 - The cabinet AGENTS.md TypeSafe guidance was not used: this is exact
   lookup and display, with no inference.
+
+2026-10-25 (parent): Merged into `improve-thread-based-solution` at `861155ba`; the combined suite passes (19 tests). All acceptance criteria are verified; closing.
