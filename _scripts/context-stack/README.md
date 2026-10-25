@@ -44,6 +44,19 @@ configuration is written.
    and per-file counts to the rows. Deferred tool definitions stay out of the
    "used" total, as the report itself does. `~160` and `< 20` are preserved as
    approximate and upper-bound values. `--context-report FILE` preloads one.
+6. **Session growth.** Why a session got expensive: one sparkline per agent
+   of the context size of every model call in the recorded session, with the
+   context window as a dashed line, compaction points marked, and the five
+   largest jumps labelled with what caused them (`tool:Read path`, `user
+   prompt`, `subagent result`, `attachment:…`, `compaction`). Hover a call for
+   its input, cached and output tokens and its transcript line; click a label
+   to open the causing record (scrubbed, cut to 20 000 chars) in the inspector.
+   Below each chart, the ten causes that added the most tokens, summed per
+   label. Sizes are measured; the cause is a heuristic (the largest item that
+   entered context between two calls; a compaction always wins), kept in the
+   `CAUSES` table in `context_stack.py`. Claude transcripts do not record the
+   window: it is drawn as 1M when the transcript's `cost-state` records name
+   the model only with the `[1m]` suffix, or from a pasted `/context` report.
 
 ## Where the evidence comes from
 
@@ -51,6 +64,7 @@ configuration is written.
 | --- | --- | --- |
 | Recorded first request | `~/.codex/sessions/**/rollout-*.jsonl`: `session_meta.base_instructions`, developer/user `response_item` messages (config `developer_instructions`, memory instructions, `<skills_instructions>` catalog with its roots table, AGENTS.md block, `<environment_context>`, harness blocks), `additional_tools` (CLI ≥ 0.164), `turn_context` collaboration mode | `~/.claude/projects/<slug>/*.jsonl`: `api-request-shape` (system blocks and tool definitions), `api-request-blob` messages of the first `api-request` (instruction-file system-reminder, session context, the prompt, and the system message carrying sandbox text, deferred tool names, agent roster, MCP instructions and the skills listing), plus `prompt_snapshot`, `skill_listing`, `deferred_tools_delta`, `instructions`, `hook_success` attachments |
 | Measured size | first `token_count` event (`input_tokens`, `model_context_window`) | first assistant `usage`: input + cache creation + cache read |
+| Session growth | every `token_count` event (`last_token_usage.input_tokens`, which already includes `cached_input_tokens`; zero resets after a compaction and repeated events skipped); cause from the `response_item`s between two response starts, since a call's `token_count` is written after its own tool output; `compacted` records mark compactions | every assistant `usage`, one per `message.id` (streamed content blocks are separate records with the same id and usage); cause from the `user` tool results and prompts, attachments and `tool_use` inputs since the previous call; `system` `compact_boundary` and `isCompactSummary` records mark compactions |
 | Catalog membership | skill names and paths parsed from the catalog block | `skill_listing.names`, tool names from `deferred_tools_delta` |
 | Files on disk | `~/.codex/{AGENTS.md,config.toml,hooks.json,rules,skills,.system,plugins/cache}`, `~/.agents/{AGENTS.md,skills}`, repo `AGENTS.md`/`AGENTS.override.md`, `.codex/config.toml`, `.agents/skills`, folder chain | `~/.claude/{CLAUDE.md,settings.json,skills,agents,rules,plugins}`, `~/.claude.json` MCP names, repo `CLAUDE.md`/`.claude/*`/`AGENTS.md` fallback, `.mcp.json`, auto-memory `MEMORY.md`, folder chain |
 
@@ -81,7 +95,8 @@ same mechanism shows that Codex sends `developer_instructions` from
 
 Settings files are shown with `env`, headers and secret-looking keys redacted;
 all text passes a token-pattern scrub. The page still contains your private
-configuration and the first request of a real session. It is gitignored. Use
+configuration, the first request of a real session and the records behind the
+five largest growth steps per agent. It is gitignored. Use
 `--lite` for a smaller copy that drops skill bodies, trims long blocks and
 omits skills that neither agent lists.
 
@@ -93,14 +108,16 @@ make context-stack-test        # or python3 -B _scripts/context-stack/test_conte
 
 `python3 -B _scripts/check.py` runs the same suite with the rest of the repository checks.
 
-Eight tests build a disposable home and repository with a synthetic Codex
+Ten tests build a disposable home and repository with a synthetic Codex
 rollout and Claude transcript, then check: both sessions are discovered and
 measured; blocks are classified; instruction files are split and layered; the
 shared file is injected for Claude and not for Codex; disabled skills, catalog
 membership, MCP connection and hook execution are detected; shared symlinked
 skills pair as one file; secrets never reach the page; lite output drops only
-unlisted skill bodies. `--write-fixture-page` renders that fixture for a look at
-the viewer without real data.
+unlisted skill bodies; session growth counts each billed call once, pins the
+biggest step on the large tool result, finds the compaction and sums causes;
+a 5 MB transcript and rollout each stream in under 3 s. `--write-fixture-page`
+renders that fixture for a look at the viewer without real data.
 
 ## How this differs from the two earlier prototypes
 
