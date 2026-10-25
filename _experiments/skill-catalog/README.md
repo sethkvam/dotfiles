@@ -141,6 +141,25 @@ so an authenticated `gh` session or token is needed for a complete result.
 Results stay with the checked revision and install hash: after a local edit or
 reinstall, the earlier result is hidden until the next check.
 
+## Context cost
+
+The Library's **Context** chips show what each skill's catalog line costs in
+the first request of the newest recorded Codex and Claude Code session, as
+measured by the [context stack](../../_scripts/context-stack/README.md):
+`Codex ≈74` is an estimate (characters ÷ 4) and `Claude 96` is a figure from
+Claude's `/context` report. A grey **not listed** chip means that agent's
+catalog leaves the skill out. This happens when the skill is absent from the
+recorded catalog or settings now turn it off. **no session** means there is
+nothing recorded to measure. The skill panel's **In context** section repeats
+the numbers with their basis and the file's time. Refresh by hand from the
+dotfiles root with `make cabinet-context-cost`
+(`CONTEXT_STACK_CWD=DIR` for another project, `CONTEXT_REPORT=FILE` for measured
+Claude numbers). It writes `data/context-cost.json` next to the database, and
+`GET /api/context-cost` serves it, or `{}` before the first run. The cabinet
+never runs the context stack, and the context stack only reads the cabinet
+database. Its skill rows link here as `#library?skill=<id>`, or
+`#library?q=<name>` when it found no id.
+
 ## Bring skill discoveries from Later
 
 1. In Later, assign skill-related links to a category such as **Agent skills to
@@ -305,7 +324,9 @@ against this cabinet's skills and tasks.
 The experiment defaults to a dark palette. **Dark mode** in the header toggles
 between dark and light; the choice is saved in this browser when local storage
 is available. Tabs are URL fragments (`#overview`, `#library`, `#profiles`,
-`#configs`, `#history`), so Back and reload keep the place. Skill details open
+`#configs`, `#history`), so Back and reload keep the place.
+`#library?skill=<id>` opens that skill's details and `#library?q=<text>` fills
+the Library search; closing the details drops the link from the address. Skill details open
 in a modal side panel; closing it returns focus to the originating row. Form
 errors stay in the form, and loading failures offer a retry. Touch layouts use
 larger controls and wrapping action rows to accommodate enlarged text.

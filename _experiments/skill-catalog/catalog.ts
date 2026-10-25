@@ -1424,6 +1424,19 @@ export function applyActivation(
 
 export { undoActivation };
 
+// The context stack's `skills-cost --json`, written next to the database by
+// `make cabinet-context-cost`. The cabinet only reads it; refresh is manual.
+function readContextCost(path: string | null) {
+  if (!path || !existsSync(path)) return {};
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch (error: any) {
+    throw new Error(
+      `${basename(path)} is unreadable (${error.message}). Run make cabinet-context-cost again.`,
+    );
+  }
+}
+
 export function createHandler(
   db: Database,
   repo = DEFAULT_REPO,
@@ -1439,6 +1452,10 @@ export function createHandler(
     throw new Error("--allow-origin must use HTTP or HTTPS");
   const proxyOrigin = allowedOrigin ? new URL(allowedOrigin) : null;
   const consideration = createConsideration(db, home, allowedOrigin);
+  const contextCost =
+    db.filename && db.filename !== ":memory:"
+      ? join(dirname(db.filename), "context-cost.json")
+      : null;
   const reviews = new Map<
     string,
     { review: PreparedActivation; expires: number }
@@ -1498,6 +1515,8 @@ export function createHandler(
           .get(url.searchParams.get("id"));
         return row ? json(row) : json({ error: "Unknown skill" }, 404);
       }
+      if (request.method === "GET" && url.pathname === "/api/context-cost")
+        return json(readContextCost(contextCost));
       if (request.method === "GET" && url.pathname === "/api/plan") {
         const review = prepareActivation(
           db,

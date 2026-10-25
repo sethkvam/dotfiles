@@ -34,6 +34,8 @@ let state,
   configs = null,
   configPlace = "global",
   configDoc = null,
+  contextCost = null,
+  linked = null,
   toastTimer;
 
 const skill = (id) => state.skills.find((s) => s.id === id);
@@ -159,19 +161,39 @@ async function fetchCatalog() {
     if (s.available && s.superseded_by)
       copies.set(s.superseded_by, [...(copies.get(s.superseded_by) || []), s]);
   $("#scan-time").textContent = `Scanned ${date(state.scanned_at)}`;
+  try {
+    contextCost = indexContextCost(await api("/api/context-cost"));
+  } catch (error) {
+    contextCost = { error: error.message };
+  }
 }
 async function load() {
   await fetchCatalog();
   await renderView();
 }
 function route() {
-  const next = location.hash.slice(1);
+  const [next, query] = location.hash.slice(1).split("?");
   view = VIEWS.includes(next) ? next : "overview";
+  // #library?skill=<id> opens that skill's details; #library?q=<text> searches.
+  const params = new URLSearchParams(view === "library" ? query : "");
+  if (params.has("q")) $("#search").value = params.get("q");
+  linked = params.get("skill");
   for (const v of VIEWS) $(`#view-${v}`).hidden = v !== view;
   for (const a of document.querySelectorAll(".tabs a"))
     if (a.getAttribute("href") === `#${view}`) a.setAttribute("aria-current", "page");
     else a.removeAttribute("aria-current");
-  if (state) renderView().catch((error) => toast(error.message, true));
+  if (state)
+    renderView()
+      .then(openLinked)
+      .catch((error) => toast(error.message, true));
+}
+function openLinked() {
+  const id = linked;
+  linked = null;
+  if (!id) return;
+  if (!skill(id))
+    return toast("The linked skill is not in this catalog. Rescan, then follow the link again.", true);
+  return showDetail(id).catch((error) => toast(error.message, true));
 }
 async function renderView() {
   if (view === "overview") await refreshSetup();
@@ -223,12 +245,82 @@ function statusBadges(s) {
     out.push(`<span class="origin-badge copies-badge" title="Older or identical copies folded into this row">+${n} ${n === 1 ? "copy" : "copies"}</span>`);
   return out.join("");
 }
-function skillRow(s, { meta = "", badges = "", check = null } = {}) {
+function skillRow(s, { meta = "", badges = "", check = null, context = "" } = {}) {
   const box =
     check === null
       ? ""
       : `<label class="skill-check"><input type="checkbox" data-select="${esc(s.id)}" aria-label="Include ${esc(s.name)}" ${check ? "checked" : ""}></label>`;
-  return `<li class="${check ? "chosen" : ""}">${box}<button class="skill-open" data-detail="${esc(s.id)}"><span class="skill-name">${esc(s.name)}</span><span class="skill-meta">${meta}</span><span class="skill-description">${esc(s.description)}</span><span class="badges">${badges}</span></button></li>`;
+  return `<li class="${check ? "chosen" : ""}">${box}<button class="skill-open" data-detail="${esc(s.id)}"><span class="skill-name">${esc(s.name)}</span><span class="skill-meta">${meta}</span>${context ? `<span class="skill-context">${context}</span>` : ""}<span class="skill-description">${esc(s.description)}</span><span class="badges">${badges}</span></button></li>`;
+}
+
+// ---- Context cost ----
+// `make cabinet-context-cost` writes the context stack's per-skill catalog
+// cost to data/context-cost.json. Rows carry the cabinet id they matched by
+// SKILL.md path; rows without one match a Library skill by name.
+
+const COST_AGENTS = { codex: "Codex", claude: "Claude" };
+function indexContextCost(file) {
+  if (!Array.isArray(file?.skills)) return null;
+  const byId = new Map(),
+    byName = new Map();
+  for (const r of file.skills) {
+    const s = r.cabinetId && skill(r.cabinetId);
+    const [map, key] = s ? [byId, s.superseded_by || s.id] : [byName, r.name];
+    const entry = map.get(key) || {};
+    if (!entry[r.agent] || (r.listed && !entry[r.agent].listed)) entry[r.agent] = r;
+    map.set(key, entry);
+  }
+  return { ...file, byId, byName };
+}
+function costFor(s) {
+  const byId = contextCost.byId.get(s.superseded_by || s.id) || {},
+    byName = contextCost.byName.get(s.name) || {};
+  return { codex: byId.codex || byName.codex, claude: byId.claude || byName.claude };
+}
+// Estimates carry ≈ (chars ÷ 4); a /context measurement is shown as reported.
+function costView(a, r) {
+  const label = COST_AGENTS[a],
+    dir = tilde(contextCost.cwd);
+  if (!contextCost.sessions?.[a])
+    return { text: `${label} · no session`, cls: "unlisted", why: `No recorded ${AGENTS[a]} session for ${dir}, so there is nothing to measure.` };
+  if (!r?.listed)
+    return { text: `${label} · not listed`, cls: "unlisted", why: r ? r.basis : `Not among the skills the context stack found for ${dir}.` };
+  const why = r.basis + (r.cabinetId ? "" : ` Matched by name: ${AGENTS[a]} loads ${tilde(r.path)}.`);
+  return r.measured
+    ? { text: `${label} ${r.measured.text}`, cls: "measured", why }
+    : { text: `${label} ≈${Number(r.tokens ?? 0).toLocaleString()}`, cls: "", why };
+}
+const costChip = (v) =>
+  `<span class="origin-badge context-chip ${v.cls}" title="${esc(v.why)}">${esc(v.text)}</span>`;
+function contextChips(s) {
+  if (!contextCost?.skills) return "";
+  const costs = costFor(s);
+  return Object.keys(COST_AGENTS)
+    .map((a) => costChip(costView(a, costs[a])))
+    .join("");
+}
+function contextNote() {
+  const refresh = "Refresh with <code>make cabinet-context-cost</code>";
+  if (contextCost?.error) return esc(contextCost.error);
+  if (!contextCost)
+    return `${refresh} to see what each skill's catalog line costs in the Codex and Claude Code first request.`;
+  return `Context: catalog-line tokens in each agent's first request for <code>${esc(tilde(contextCost.cwd))}</code>, generated ${esc(date(contextCost.generatedAt))}. ≈ marks estimates (characters ÷ 4); numbers without ≈ were measured by Claude's <code>/context</code>. ${refresh}.`;
+}
+function contextSection(s) {
+  if (!contextCost?.skills) return `<p class="muted">${contextNote()}</p>`;
+  const costs = costFor(s);
+  return `<dl>${Object.keys(COST_AGENTS)
+    .map((a) => {
+      const r = costs[a],
+        v = costView(a, r);
+      // A measured chip hides the estimate; show it beside, never added to it.
+      const estimate =
+        r?.listed && r.measured && r.tokens != null
+          ? ` measured by /context · ≈${r.tokens.toLocaleString()} estimated`
+          : "";
+      return `<dt>${AGENTS[a]}</dt><dd>${costChip(v)}${esc(estimate)}<br><span class="muted">${esc(v.why)}</span></dd>`;
+    })
+    .join("")}</dl><p class="muted">${contextNote()}</p>`;
 }
 function bindRows(root) {
   for (const button of root.querySelectorAll("[data-detail]"))
@@ -479,6 +571,7 @@ function renderLibrary() {
   }
   const rows = libraryRows();
   $("#result-count").textContent = plural(rows.length, "skill");
+  $("#context-cost-note").innerHTML = contextNote();
   $("#library-list").innerHTML =
     rows
       .map((s) => {
@@ -495,6 +588,7 @@ function renderLibrary() {
             agentBadges(familyInstalls(s)) +
             note,
           check: editing && !s.external ? !!picked : null,
+          context: contextChips(s),
         });
       })
       .join("") ||
@@ -587,6 +681,7 @@ async function showDetail(id) {
         return `<p><strong>${label}</strong>${mine.length ? mine.map((e) => `<br><span class="pill">${esc(placeName(e.scope))} · ${esc(e.state)}</span> <code>${esc(tilde(e.path))}</code>`).join("") : " · not installed"}</p>`;
       })
       .join("")}</section>
+    <section class="detail-section"><h3>In context</h3>${contextSection(skill(id) || s)}</section>
     ${
       family.length > 1
         ? `<section class="detail-section"><h3>Copies on this Mac · ${family.length}</h3>${family
@@ -649,6 +744,8 @@ async function showDetail(id) {
   $("#detail-title").focus({ preventScroll: true });
 }
 $("#detail").addEventListener("close", () => {
+  // Closing a linked skill keeps the tab but drops the link, so reload does not reopen it.
+  if (location.hash.includes("?")) history.replaceState(null, "", "#" + view);
   const row = document.querySelector(`.view:not([hidden]) [data-detail="${CSS.escape(detailId || "")}"]`);
   detailId = null;
   row?.focus({ preventScroll: true });
@@ -1043,6 +1140,7 @@ async function start() {
   try {
     await load();
     if (state.warnings.length) console.warn(state.warnings);
+    await openLinked();
   } catch (error) {
     $(`#view-${view}`).insertAdjacentHTML(
       "afterbegin",

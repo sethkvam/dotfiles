@@ -37,6 +37,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -B \"$HOME/.dotfiles/_scripts/context-stack/capture_hook.py\"",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   },
   "sandbox": {
