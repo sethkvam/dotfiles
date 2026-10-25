@@ -59,6 +59,33 @@ EXPIRY_REMINDERS = (
     (5 * 86400, "5 days"), (3 * 86400, "3 days"), (2 * 86400, "2 days"),
     (86400, "1 day"), (8 * 3600, "8 hours"), (3600, "1 hour"), (20 * 60, "20 minutes"),
 )
+RULES_VERSION = 1
+RULE_CATALOG = {
+    "reset": {"name": "Allowance back to 100%",
+              "trigger": "A watched allowance returns to 100% remaining, or rolls into a new window."},
+    "timing": {"name": "Next reset time changed",
+               "trigger": "Codex reports a next-reset time it hasn't announced for this window."},
+    "bank_available": {"name": "Banked reset available",
+                       "trigger": "Codex's banked reset count appears or goes up. Resets are never redeemed for you."},
+    "bank_expiry": {"name": "Banked reset expiring",
+                    "trigger": "An unused banked reset is approaching its expiry."},
+    "news": {"name": "Official reset news",
+             "trigger": "A new reset-related entry appears in OpenAI's changelog RSS."},
+    "forecast": {"name": "Extra-reset advisory",
+                 "trigger": "ResetBeacon's 48-hour forecast reaches your threshold. Third-party, not a confirmed reset."},
+    "health": {"name": "Monitoring needs attention",
+               "trigger": "A source keeps failing. One alert per failure episode; other sources continue."},
+}
+RULE_IDS = tuple(RULE_CATALOG)
+RULE_CHANNELS = {"ntfy": "ntfy", "mac": "macos"}  # rules.json name -> delivery receipt name
+PRIORITY_NAMES = {1: "min", 2: "low", 3: "default", 4: "high", 5: "urgent"}
+SHIFT_OPTIONS = (0, 3600, 6 * 3600, 86400)
+COOLDOWN_OPTIONS = (24, 48, 72)
+HEALTH_DELAY_OPTIONS = (5, 15, 30, 60)
+SOURCE_LABELS = {"codex": "Codex limit", "claude": "Claude limit",
+                 "announcements": "Official changelog", "resetbeacon": "ResetBeacon forecast"}
+DELIVERY_LOG_LIMIT = 1_000_000
+TIME_OF_DAY = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]\Z")
 
 
 class WatchError(RuntimeError):
@@ -67,6 +94,14 @@ class WatchError(RuntimeError):
     def __init__(self, message: str, retry_after: float | None = None):
         super().__init__(message)
         self.retry_after = retry_after
+
+
+class RevisionConflict(WatchError):
+    """rules.json changed since the editor loaded it."""
+
+
+class InvalidJSON(WatchError):
+    """A private config file exists but cannot be parsed."""
 
 
 @dataclass(frozen=True)
@@ -125,6 +160,13 @@ def ntfy_config_path() -> Path:
     if override:
         return Path(override).expanduser()
     return Path.home() / ".config/codex-limit-watch/ntfy.json"
+
+
+def rules_path() -> Path:
+    override = os.environ.get("CODEX_LIMIT_WATCH_RULES")
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".config/codex-limit-watch/rules.json"
 
 
 def prepare_state_directory() -> Path:
@@ -297,6 +339,271 @@ def enable_ntfy() -> int:
     save_ntfy_config(enabled, replace=True)
     print("ntfy iPhone publishing enabled.")
     return 0
+
+
+def read_private_json(path: Path, label: str) -> Any:
+    if path.is_symlink():
+        raise WatchError(f"{label} must be a private local file, not a symlink")
+    if stat.S_IMODE(path.stat().st_mode) & 0o077:
+        raise WatchError(f"{label} permissions must be 0600 or stricter")
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise InvalidJSON(f"{label} is not valid JSON") from None
+
+
+def write_private_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+        path.chmod(0o600)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def default_rules() -> dict[str, Any]:
+    """Today's hard-coded behavior: every rule on at High, both channels."""
+    def rule(**settings: Any) -> dict[str, Any]:
+        return {"on": True, "priority": 4, "channels": {"ntfy": True, "mac": True}, **settings}
+    return {
+        "version": RULES_VERSION,
+        "revision": 0,
+        "rules": {
+            "reset": rule(windows={key: True for key in WINDOW_LABELS}),
+            "timing": rule(minShiftSeconds=0),
+            "bank_available": rule(),
+            "bank_expiry": rule(thresholds=[seconds for seconds, _ in EXPIRY_REMINDERS]),
+            "news": rule(),
+            "forecast": rule(percent=FORECAST_ALERT_PERCENT, cooldownHours=FORECAST_ALERT_INTERVAL // 3600),
+            "health": rule(afterMinutes=15),
+        },
+        "channels": {"ntfy": True, "mac": True},
+        "quietHours": {"on": False, "from": "23:00", "to": "07:00", "urgentBreaksThrough": True},
+    }
+
+
+def _plain_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _switches(value: Any, default: dict[str, bool], label: str) -> dict[str, bool]:
+    if not isinstance(value, dict):
+        raise WatchError(f"{label} must be an object")
+    result = dict(default)
+    for key, item in value.items():
+        if key not in default:
+            raise WatchError(f"unknown {label} entry: {key}")
+        if not isinstance(item, bool):
+            raise WatchError(f"{label}.{key} must be true or false")
+        result[key] = item
+    return result
+
+
+def _rule_setting(rule_id: str, key: str, value: Any, default: Any) -> Any:
+    label = f"rules.{rule_id}.{key}"
+    if key == "on":
+        if not isinstance(value, bool):
+            raise WatchError(f"{label} must be true or false")
+        return value
+    if key == "priority":
+        if not _plain_int(value) or value not in PRIORITY_NAMES:
+            raise WatchError(f"{label} must be an integer from 1 to 5")
+        return value
+    if key in ("channels", "windows"):
+        return _switches(value, default, label)
+    if key == "thresholds":
+        allowed = [seconds for seconds, _ in EXPIRY_REMINDERS]
+        if (not isinstance(value, list) or any(not _plain_int(item) or item not in allowed for item in value)
+                or len(set(value)) != len(value)):
+            raise WatchError(f"{label} must list distinct reminder offsets")
+        return sorted(value, reverse=True)
+    choices = {"minShiftSeconds": SHIFT_OPTIONS, "cooldownHours": COOLDOWN_OPTIONS,
+               "afterMinutes": HEALTH_DELAY_OPTIONS, "percent": tuple(range(50, 100, 5))}[key]
+    if not _plain_int(value) or value not in choices:
+        raise WatchError(f"{label} must be one of {', '.join(map(str, choices))}")
+    return value
+
+
+def validate_rules(raw: Any) -> dict[str, Any]:
+    """Return a complete, normalized rules document or raise WatchError."""
+    if not isinstance(raw, dict):
+        raise WatchError("rules must be a JSON object")
+    unknown = set(raw) - {"version", "revision", "rules", "channels", "quietHours"}
+    if unknown:
+        raise WatchError(f"unknown rules field: {sorted(unknown)[0]}")
+    if raw.get("version") != RULES_VERSION:
+        raise WatchError("unsupported rules version")
+    result = default_rules()
+    revision = raw.get("revision", 0)
+    if not _plain_int(revision) or revision < 0:
+        raise WatchError("rules revision must be a non-negative integer")
+    result["revision"] = revision
+    rules = raw.get("rules", {})
+    if not isinstance(rules, dict):
+        raise WatchError("rules.rules must be an object")
+    for rule_id, settings in rules.items():
+        if rule_id not in RULE_CATALOG:
+            raise WatchError(f"unknown rule: {rule_id}")
+        if not isinstance(settings, dict):
+            raise WatchError(f"rules.{rule_id} must be an object")
+        target = result["rules"][rule_id]
+        for key, value in settings.items():
+            if key not in target:
+                raise WatchError(f"unknown setting rules.{rule_id}.{key}")
+            target[key] = _rule_setting(rule_id, key, value, target[key])
+    if "channels" in raw:
+        result["channels"] = _switches(raw["channels"], result["channels"], "channels")
+    if "quietHours" in raw:
+        quiet = raw["quietHours"]
+        if not isinstance(quiet, dict) or set(quiet) - set(result["quietHours"]):
+            raise WatchError("quietHours must hold on, from, to and urgentBreaksThrough")
+        for key, value in quiet.items():
+            if key in ("from", "to"):
+                if not isinstance(value, str) or not TIME_OF_DAY.match(value):
+                    raise WatchError(f"quietHours.{key} must be HH:MM")
+            elif not isinstance(value, bool):
+                raise WatchError(f"quietHours.{key} must be true or false")
+            result["quietHours"][key] = value
+        if result["quietHours"]["from"] == result["quietHours"]["to"]:
+            raise WatchError("quiet hours must start and end at different times")
+    return result
+
+
+def load_rules() -> dict[str, Any]:
+    path = rules_path()
+    if not path.exists() and not path.is_symlink():
+        return default_rules()
+    return validate_rules(read_private_json(path, "rules.json"))
+
+
+def effective_rules() -> tuple[dict[str, Any], str | None]:
+    # A broken rules file must never silence alerts: fall back to defaults.
+    try:
+        return load_rules(), None
+    except (OSError, WatchError) as error:
+        return default_rules(), f"rules.json invalid, using defaults ({error})"
+
+
+def save_rules(document: Any, expected_revision: Any) -> dict[str, Any]:
+    """Write a validated rules document if nobody else saved in between."""
+    path = rules_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    descriptor = os.open(path.parent / ".rules.lock", os.O_WRONLY | os.O_CREAT, 0o600)
+    with os.fdopen(descriptor, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        current = 0
+        if path.exists() or path.is_symlink():
+            try:
+                raw = read_private_json(path, "rules.json")
+            except InvalidJSON:
+                raw = None  # Unreadable rules fall back to defaults (revision 0); allow replacing them.
+            current = raw.get("revision", 0) if isinstance(raw, dict) else 0
+        if expected_revision != current:
+            raise RevisionConflict("rules changed since they were loaded")
+        if not isinstance(document, dict):
+            raise WatchError("rules must be a JSON object")
+        rules = validate_rules({**document, "revision": current + 1})
+        write_private_json(path, rules)
+        return rules
+
+
+def would_send(event: dict[str, Any], rules: dict[str, Any]) -> bool:
+    """The single delivery filter, shared by the watcher and the portal's previews."""
+    rule = rules["rules"].get(event.get("rule"))
+    if rule is None:
+        return True  # Manual sends and events queued before rules existed.
+    if not rule["on"] or not any(rule["channels"][name] and rules["channels"][name] for name in RULE_CHANNELS):
+        return False
+    window = event.get("window")
+    if "windows" in rule and window is not None and not rule["windows"].get(window, True):
+        return False
+    threshold = event.get("threshold")
+    if "thresholds" in rule and threshold is not None and threshold not in rule["thresholds"]:
+        return False
+    shift = event.get("shift")
+    if "minShiftSeconds" in rule and shift and shift < rule["minShiftSeconds"]:
+        return False
+    percent = event.get("percent")
+    if "percent" in rule and percent is not None and percent < rule["percent"]:
+        return False
+    return True
+
+
+def event_priority(event: dict[str, Any], rules: dict[str, Any]) -> int:
+    rule = rules["rules"].get(event.get("rule"))
+    return event.get("priority") or (rule["priority"] if rule else 4)
+
+
+def event_channels(event: dict[str, Any], rules: dict[str, Any], ntfy_enabled: bool) -> list[str]:
+    rule = rules["rules"].get(event.get("rule"))
+    wanted = rule["channels"] if rule else {"ntfy": True, "mac": True}
+    return [receipt for name, receipt in RULE_CHANNELS.items()
+            if wanted[name] and rules["channels"][name] and (name != "ntfy" or ntfy_enabled)]
+
+
+def quiet_hold_until(now: float, rules: dict[str, Any], priority: int) -> float | None:
+    """Local end of the current quiet period, or None when delivery may proceed."""
+    quiet = rules["quietHours"]
+    if not quiet["on"] or (priority >= 5 and quiet["urgentBreaksThrough"]):
+        return None
+    start, end = (int(quiet[key][:2]) * 60 + int(quiet[key][3:]) for key in ("from", "to"))
+    local = time.localtime(now)
+    minute = local.tm_hour * 60 + local.tm_min
+    inside = start <= minute < end if start < end else minute >= start or minute < end
+    if not inside:
+        return None
+    for day in (0, 1):
+        # mktime resolves the wall-clock end in local time, including DST changes.
+        candidate = time.mktime((local.tm_year, local.tm_mon, local.tm_mday + day,
+                                 end // 60, end % 60, 0, 0, 0, -1))
+        if candidate > now:
+            return candidate
+    return None
+
+
+def append_delivery(directory: Path, event: dict[str, Any], status: str, priority: int) -> None:
+    """Durable record of a finished alert. Notification text only, never credentials."""
+    path = directory / "delivered.jsonl"
+    if path.exists() and path.stat().st_size > DELIVERY_LOG_LIMIT:
+        os.replace(path, directory / "delivered.jsonl.1")
+    received = event.get("deliveredAt") or {channel: None for channel in event.get("delivered", [])}
+    record = {"id": event.get("id") or str(uuid.uuid4()), "at": time.time(), "finishedAt": utc_now(),
+              "status": status, "rule": event.get("rule"), "title": event["title"],
+              "message": event["message"], "priority": priority,
+              "createdAt": event.get("createdAt"), "channels": received}
+    for key in ("window", "threshold", "shift", "percent", "provider", "source", "holdUntil", "testOf"):
+        if event.get(key) is not None:
+            record[key] = event[key]
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    with os.fdopen(descriptor, "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def read_deliveries(directory: Path, since: float = 0) -> list[dict[str, Any]]:
+    records: dict[str, dict[str, Any]] = {}
+    for name in ("delivered.jsonl.1", "delivered.jsonl"):
+        try:
+            lines = (directory / name).read_text(encoding="utf-8").splitlines()
+        except FileNotFoundError:
+            continue
+        for line in lines:
+            try:
+                record = json.loads(line)
+            except ValueError:
+                continue
+            # A crash between logging and saving state can repeat a line; keep the last.
+            if isinstance(record, dict) and isinstance(record.get("at"), (int, float)) and record["at"] >= since:
+                records[str(record.get("id"))] = record
+    return sorted(records.values(), key=lambda record: record["at"], reverse=True)
 
 
 def _send_request(process: subprocess.Popen[bytes], request: dict[str, Any]) -> None:
@@ -616,7 +923,9 @@ def expiry_message(provider: str, grant: ResetGrant, threshold: int, now: float)
             "Use them in the provider app before they expire if needed; no reset is used automatically.")
 
 
-def check_reset_bank(state: dict[str, Any], provider: str, bank: ResetBank, now: float) -> dict[str, ResetGrant]:
+def check_reset_bank(state: dict[str, Any], provider: str, bank: ResetBank, now: float,
+                     rules: dict[str, Any] | None = None) -> dict[str, ResetGrant]:
+    enabled = (rules or default_rules())["rules"]["bank_expiry"]["thresholds"]
     saved = state.setdefault("resetBanks", {}).setdefault(provider, {})
     history = saved.setdefault("reminders", {})
     history = {key: value for key, value in history.items() if value["expiresAt"] > now}
@@ -637,11 +946,13 @@ def check_reset_bank(state: dict[str, Any], provider: str, bank: ResetBank, now:
         new = [seconds for seconds in due if seconds not in receipt["thresholds"]]
         if not new:
             continue
-        # Coalesce missed thresholds and supersede an older undelivered reminder.
-        threshold = min(new)
+        # Coalesce missed thresholds into the most urgent one the rules still want,
+        # superseding an older undelivered reminder.
+        threshold = min([seconds for seconds in new if seconds in enabled] or new)
         state["pending"] = [event for event in state["pending"]
                             if event.get("bankedReset", {}).get("key") != grant.key]
-        enqueue(state, f"{provider.title()} banked reset expires soon", expiry_message(provider, grant, threshold, now))
+        enqueue(state, f"{provider.title()} banked reset expires soon", expiry_message(provider, grant, threshold, now),
+                rule="bank_expiry", threshold=threshold, provider=provider)
         state["pending"][-1]["bankedReset"] = {
             "provider": provider, "key": grant.key, "expiresAt": grant.expires_at, "threshold": threshold,
         }
@@ -716,8 +1027,11 @@ def check_reset_timing(state: dict[str, Any], current: dict[str, LimitWindow], r
         if minute in seen:
             continue
         if key not in reset_keys:
+            # How far the announced time moved from the last one still pending (None when first).
+            shift = abs(minute - seen[-1]) * 60 if seen else None
             enqueue(state, f"{WINDOW_LABELS[key]} reset timing",
-                    f"Your account meter reports the next reset: {reset_time(window.resets_at)}. Current allowance: {100-window.used_percent:g}% remaining.")
+                    f"Your account meter reports the next reset: {reset_time(window.resets_at)}. Current allowance: {100-window.used_percent:g}% remaining.",
+                    rule="timing", window=key, shift=shift)
         # A reset alert already includes the next time. Save this with its queue
         # entry before delivery, so retries reuse the existing channel receipts.
         seen.append(minute)
@@ -766,15 +1080,20 @@ def notify_macos(title: str, message: str) -> None:
         raise WatchError("macOS notification failed")
 
 
-def enqueue(state: dict[str, Any], title: str, message: str) -> None:
-    state["pending"].append({"id": str(uuid.uuid4()), "title": title, "message": message,
-                             "createdAt": utc_now(), "delivered": []})
+def enqueue(state: dict[str, Any], title: str, message: str, rule: str | None = None, **tags: Any) -> None:
+    # The rule id and window/threshold/shift/percent tags let would_send() filter it.
+    event = {"id": str(uuid.uuid4()), "title": title, "message": message,
+             "createdAt": utc_now(), "delivered": [], "rule": rule}
+    event.update({key: value for key, value in tags.items() if value is not None})
+    state["pending"].append(event)
 
 
-def deliver_pending(state: dict[str, Any], path: Path, fresh_grants: dict[str, ResetGrant] | None = None) -> list[str]:
+def deliver_pending(state: dict[str, Any], path: Path, fresh_grants: dict[str, ResetGrant] | None = None,
+                    rules: dict[str, Any] | None = None) -> list[str]:
     errors = []
     config = load_ntfy_config()
-    channels = (["ntfy"] if config and config.enabled else []) + ["macos"]
+    rules = rules or effective_rules()[0]
+    forecast_percent = rules["rules"]["forecast"]["percent"]
     # A broken channel does not block the other or the other provider's next poll.
     failed_channels = set()
     for event in list(state["pending"]):
@@ -788,7 +1107,7 @@ def deliver_pending(state: dict[str, Any], path: Path, fresh_grants: dict[str, R
             if (state["sources"].get("resetbeacon", {}).get("lastError")
                     or not forecast_is_current(forecast, time.time())):
                 continue
-            if forecast["h48"] < FORECAST_ALERT_PERCENT:
+            if forecast["h48"] < forecast_percent:
                 state["pending"].remove(event)
                 save_state(path, state)
                 continue
@@ -804,15 +1123,31 @@ def deliver_pending(state: dict[str, Any], path: Path, fresh_grants: dict[str, R
                 continue
             # Recompute quantity and time before retrying a delayed reminder.
             event["message"] = expiry_message(banked["provider"], grant, banked["threshold"], time.time())
+        priority = event_priority(event, rules)
+        channels = event_channels(event, rules, bool(config and config.enabled))
+        if not event["delivered"] and (not would_send(event, rules) or not channels):
+            # Muted by the current rules: record it so previews can count it, never send it.
+            state["pending"].remove(event)
+            append_delivery(path.parent, event, "muted", priority)
+            save_state(path, state)
+            continue
+        hold = None if event["delivered"] else quiet_hold_until(time.time(), rules, priority)
+        if hold is not None:
+            if event.get("holdUntil") != hold:
+                event["holdUntil"] = hold
+                save_state(path, state)
+            continue
         for channel in channels:
             if channel in event["delivered"] or channel in failed_channels:
                 continue
             try:
                 if channel == "ntfy":
-                    publish_ntfy(config, title=event["title"], message=event["message"], priority="high")
+                    publish_ntfy(config, title=event["title"], message=event["message"],
+                                 priority=PRIORITY_NAMES[priority])
                 else:
                     notify_macos(event["title"], event["message"])
                 event["delivered"].append(channel)
+                event.setdefault("deliveredAt", {})[channel] = utc_now()
                 save_state(path, state)
             except (OSError, subprocess.SubprocessError, WatchError):
                 errors.append(f"{channel} delivery failed; queued for retry")
@@ -820,6 +1155,7 @@ def deliver_pending(state: dict[str, Any], path: Path, fresh_grants: dict[str, R
         if all(channel in event["delivered"] for channel in channels):
             state["pending"].remove(event)
             state["lastNotifiedAt"] = utc_now()
+            append_delivery(path.parent, event, "sent", priority)
             save_state(path, state)
     return errors
 
@@ -878,7 +1214,8 @@ def check_announcements(state: dict[str, Any], now: float) -> bool:
     if "seen" in feed:
         for key, entry in entries.items():
             if key not in feed["seen"]:
-                enqueue(state, "Official Codex reset news", f"{entry['title']}\n{entry['link']}\nOfficial changelog announcement; account reset is confirmed separately.")
+                enqueue(state, "Official Codex reset news", f"{entry['title']}\n{entry['link']}\nOfficial changelog announcement; account reset is confirmed separately.",
+                        rule="news")
     feed["seen"] = list(dict.fromkeys(feed.get("seen", []) + list(entries)))[-500:]
     feed["lastSuccessAt"] = utc_now()
     return True
@@ -946,7 +1283,9 @@ def forecast_message(forecast: dict[str, Any]) -> str:
     return message + "\nhttps://resetbeacon.com/"
 
 
-def check_reset_forecast(state: dict[str, Any], now: float) -> bool:
+def check_reset_forecast(state: dict[str, Any], now: float, rules: dict[str, Any] | None = None) -> bool:
+    settings = (rules or default_rules())["rules"]["forecast"]
+    threshold, interval = settings["percent"], settings["cooldownHours"] * 3600
     saved = state.setdefault("resetForecast", {})
     if now < saved.get("nextCheckAt", 0):
         return False
@@ -955,7 +1294,7 @@ def check_reset_forecast(state: dict[str, Any], now: float) -> bool:
     request = url_request.Request(RESET_FORECAST_URL, headers={"Accept": "application/json"})
     snapshot = normalize_reset_forecast(json.loads(fetch_bytes(request)), now)
     saved["snapshot"] = snapshot
-    if snapshot is None or snapshot["h48"] < FORECAST_ALERT_PERCENT:
+    if snapshot is None or snapshot["h48"] < threshold:
         state["pending"] = [event for event in state["pending"] if "resetForecastExpiresAt" not in event]
         return True
     queued = [event for event in state["pending"] if "resetForecastExpiresAt" in event]
@@ -963,22 +1302,93 @@ def check_reset_forecast(state: dict[str, Any], now: float) -> bool:
         for event in queued:
             event["resetForecastExpiresAt"] = snapshot["validUntil"]
             event["message"] = forecast_message(snapshot)
-    elif now >= saved.get("lastAlertQueuedAt", -FORECAST_ALERT_INTERVAL) + FORECAST_ALERT_INTERVAL:
-        enqueue(state, "Codex extra-reset advisory (ResetBeacon)", forecast_message(snapshot))
+            event["percent"] = snapshot["h48"]
+    elif now >= saved.get("lastAlertQueuedAt", -interval) + interval:
+        enqueue(state, "Codex extra-reset advisory (ResetBeacon)", forecast_message(snapshot),
+                rule="forecast", percent=snapshot["h48"])
         state["pending"][-1]["resetForecastExpiresAt"] = snapshot["validUntil"]
         saved["lastAlertQueuedAt"] = now
     return True
 
 
-def record_source_error(state: dict[str, Any], source: str, message: str, now: float) -> None:
+def record_source_error(state: dict[str, Any], source: str, message: str, now: float, after_minutes: int = 15) -> None:
     status = state["sources"].setdefault(source, {})
     status.setdefault("errorSince", now)
     status["lastError"] = message
-    if now - status["errorSince"] >= 900 and not status.get("errorNotified"):
-        label = "ResetBeacon forecast" if source == "resetbeacon" else f"{source.title()} limit"
+    if now - status["errorSince"] >= after_minutes * 60 and not status.get("errorNotified"):
+        label = SOURCE_LABELS.get(source, f"{source.title()} source")
         enqueue(state, f"{label} monitoring needs attention",
-                f"Live checks have failed for at least 15 minutes. {message}. Other sources continue; saved alerts will retry.")
+                f"Live checks have failed for at least {after_minutes} minutes. {message}. Other sources continue; saved alerts will retry.",
+                rule="health", source=source)
         status["errorNotified"] = True
+
+
+def upcoming(state: dict[str, Any], rules: dict[str, Any], now: float, horizon: float = 14 * 86400) -> list[dict[str, Any]]:
+    """Known future alerts: unsent expiry reminders and scheduled resets of used windows."""
+    items = []
+    for provider, bank in state.get("resetBanks", {}).items():
+        reminders = bank.get("reminders", {})
+        for key, grant in (bank.get("grants") or {}).items():
+            expires = grant.get("expires_at")
+            if not isinstance(expires, (int, float)) or expires <= now:
+                continue
+            sent = set(reminders.get(key, {}).get("thresholds", []))
+            for seconds, _ in EXPIRY_REMINDERS:
+                at = expires - seconds
+                if seconds in sent or not now < at <= now + horizon:
+                    continue
+                reminder = ResetGrant(key, expires, grant.get("remaining", 1))
+                items.append({"rule": "bank_expiry", "threshold": seconds, "provider": provider,
+                              "grant": key[:8], "expiresAt": expires, "at": at,
+                              "title": f"{provider.title()} banked reset expires soon",
+                              "message": expiry_message(provider, reminder, seconds, at)})
+    for key, window in deserialize_windows(state.get("windows", {})).items():
+        # Unused windows have no anchored deadline; their reset time slides with each poll.
+        if window.resets_at is None or window.used_percent <= 0 or not now < window.resets_at <= now + horizon:
+            continue
+        items.append({"rule": "reset", "window": key, "at": window.resets_at,
+                      "usedPercent": window.used_percent, "title": f"{WINDOW_LABELS[key]} limit reset",
+                      "message": f"{WINDOW_LABELS[key]} is back to 100% remaining."})
+    for item in items:
+        item["priority"] = rules["rules"][item["rule"]]["priority"]
+        item["wouldSend"] = would_send(item, rules)
+        item["holdUntil"] = quiet_hold_until(item["at"], rules, item["priority"])
+        item["deliverAt"] = item["holdUntil"] or item["at"]
+    return sorted(items, key=lambda item: item["at"])
+
+
+def send_test(rule_id: str | None = None) -> dict[str, Any]:
+    """Send a labeled test through a rule's channels and priority (or all enabled channels)."""
+    rules, _ = effective_rules()
+    config = load_ntfy_config()
+    directory = state_directory()
+    ntfy_enabled = bool(config and config.enabled)
+    if rule_id is None:
+        title = "Codex and Claude limit watcher"
+        message = "Test successful. Continuous Codex and Claude reset monitoring is configured."
+        priority = 3
+        channels = (["ntfy"] if ntfy_enabled else []) + ["macos"]
+    else:
+        if rule_id not in RULE_CATALOG:
+            raise WatchError("unknown rule")
+        latest = next((record for record in read_deliveries(directory) if record.get("rule") == rule_id), None)
+        title = f"Test · {latest['title'] if latest else RULE_CATALOG[rule_id]['name']}"
+        message = "Test. " + (latest["message"] if latest else RULE_CATALOG[rule_id]["trigger"])
+        priority = rules["rules"][rule_id]["priority"]
+        channels = event_channels({"rule": rule_id}, rules, ntfy_enabled)
+        if not channels:
+            raise WatchError("no delivery channel is enabled for this rule")
+    received = {}
+    for channel in channels:
+        if channel == "ntfy":
+            publish_ntfy(config, title=title, message=message, priority=PRIORITY_NAMES[priority])
+        else:
+            notify_macos(title, message)
+        received[channel] = utc_now()
+    if directory.is_dir():
+        append_delivery(directory, {"rule": "test", "testOf": rule_id, "title": title, "message": message,
+                                    "createdAt": utc_now(), "deliveredAt": received}, "sent", priority)
+    return {"channels": list(received), "priority": priority, "title": title}
 
 
 def check_once() -> int:
@@ -991,6 +1401,8 @@ def check_once() -> int:
             return 0
         path = directory / "state.json"
         state = load_state(path)
+        rules, rules_error = effective_rules()
+        health_delay = rules["rules"]["health"]["afterMinutes"]
         previous = deserialize_windows(state["windows"])
         now = time.time()
         fresh_grants = {}
@@ -1004,50 +1416,54 @@ def check_once() -> int:
                 transitions = detect_resets(previous, current, now)
                 reset_keys = {transition.limit_id for transition in transitions}
                 for transition in transitions:
-                    enqueue(state, f"{WINDOW_LABELS[transition.limit_id]} limit reset", notification_message(transition))
+                    enqueue(state, f"{WINDOW_LABELS[transition.limit_id]} limit reset", notification_message(transition),
+                            rule="reset", window=transition.limit_id)
                 if source == "codex":
                     check_reset_timing(state, current, reset_keys, now)
                     credit_details = payload.get("rateLimitResetCredits")
                     credits = credit_details.get("availableCount") if isinstance(credit_details, dict) else None
                     if isinstance(credits, int) and not isinstance(credits, bool) and credits >= 0:
                         if credits > state.get("codexResetCredits", 0):
-                            enqueue(state, "Codex reset available", f"Your account reports {credits} banked reset(s) available. Review them in Codex; the watcher does not redeem them.")
+                            enqueue(state, "Codex reset available", f"Your account reports {credits} banked reset(s) available. Review them in Codex; the watcher does not redeem them.",
+                                    rule="bank_available")
                         state["codexResetCredits"] = credits
                 bank = codex_reset_bank(payload, now) if source == "codex" else claude_reset_bank(payload, now)
-                fresh_grants.update(check_reset_bank(state, source, bank, now))
+                fresh_grants.update(check_reset_bank(state, source, bank, now, rules))
                 for key, window in current.items():
                     state["windows"][key] = asdict(window)
                 state["sources"][source] = {"lastSuccessAt": utc_now(), "lastError": None}
             except (OSError, ValueError, subprocess.SubprocessError, WatchError) as error:
                 # Reader errors are deliberately sanitized before they reach here.
                 message = str(error) if isinstance(error, WatchError) else f"{source} meter read failed"
-                record_source_error(state, source, message, now)
+                record_source_error(state, source, message, now, health_delay)
                 if isinstance(error, WatchError) and error.retry_after is not None:
                     state["sources"][source]["nextCheckAt"] = time.time() + error.retry_after
         try:
             if check_announcements(state, now):
                 state["sources"]["announcements"] = {"lastSuccessAt": state["announcements"]["lastSuccessAt"], "lastError": None}
         except (OSError, ValueError, ET.ParseError, WatchError):
-            record_source_error(state, "announcements", "official changelog unavailable", now)
+            record_source_error(state, "announcements", "official changelog unavailable", now, health_delay)
         try:
-            if check_reset_forecast(state, now):
+            if check_reset_forecast(state, now, rules):
                 state["sources"]["resetbeacon"] = {"lastSuccessAt": utc_now(), "lastError": None}
         except (OSError, ValueError, WatchError) as error:
             state["resetForecast"]["snapshot"] = None
             reason = str(error) if isinstance(error, WatchError) else "invalid forecast response"
-            record_source_error(state, "resetbeacon", f"third-party reset forecast unavailable ({reason})", now)
+            record_source_error(state, "resetbeacon", f"third-party reset forecast unavailable ({reason})", now, health_delay)
             if isinstance(error, WatchError) and error.retry_after is not None:
                 state["resetForecast"]["nextCheckAt"] = time.time() + max(FORECAST_CHECK_SECONDS, error.retry_after)
         for source, status in list(state["sources"].items()):
             if status.get("lastError"):
-                record_source_error(state, source, status["lastError"], now)
+                record_source_error(state, source, status["lastError"], now, health_delay)
         state["lastCheckedAt"] = utc_now()
         # Save events and baselines together before any delivery, including failed sends.
         save_state(path, state)
         try:
-            errors = deliver_pending(state, path, fresh_grants)
+            errors = deliver_pending(state, path, fresh_grants, rules)
         except (OSError, ValueError, WatchError):
             errors = ["notification configuration unavailable; alerts remain queued"]
+        if rules_error:
+            errors.append(rules_error)
         errors += [f"{key}: {value['lastError']}" for key, value in state["sources"].items() if value.get("lastError")]
         state["lastError"] = "; ".join(errors) or None
         save_state(path, state)
@@ -1066,8 +1482,10 @@ def show_status(as_json: bool) -> int:
         forecast = None
         if "resetForecast" in state:
             state["resetForecast"]["snapshot"] = None
+    rules, rules_error = effective_rules()
     if as_json:
-        print(json.dumps(state, indent=2, sort_keys=True))
+        # Rules are reported, never saved into state; they hold no secrets.
+        print(json.dumps({**state, "rules": rules, "rulesError": rules_error}, indent=2, sort_keys=True))
     else:
         print(format_windows(deserialize_windows(state["windows"])))
         print(f"Last checked: {state.get('lastCheckedAt', 'never')}")
@@ -1087,6 +1505,10 @@ def show_status(as_json: bool) -> int:
                 print(f"  {grant['remaining']} unused; expiry: {expiry}")
         config = load_ntfy_config()
         print(f"iPhone ntfy: {'enabled' if config and config.enabled else 'disabled'}")
+        print(f"Rules: revision {rules['revision']}{' (' + rules_error + ')' if rules_error else ''}")
+        for rule_id, rule in rules["rules"].items():
+            channels = "+".join(name for name, on in rule["channels"].items() if on) or "no channels"
+            print(f"  {rule_id}: {'on' if rule['on'] else 'muted'}, {PRIORITY_NAMES[rule['priority']]}, {channels}")
         if state.get("lastError"):
             print(f"Last error: {state['lastError']}")
     return int(bool(state.get("lastError")))
@@ -1104,15 +1526,19 @@ def send_current_usage() -> int:
     return 0
 
 
-def test_notification() -> int:
-    title = "Codex and Claude limit watcher"
-    message = "Test successful. Continuous Codex and Claude reset monitoring is configured."
-    config = load_ntfy_config()
-    if config and config.enabled:
-        publish_ntfy(config, title=title, message=message)
-    notify_macos(title, message)
-    print("Test notification sent to all enabled channels.")
+def test_notification(rule_id: str | None = None) -> int:
+    result = send_test(rule_id)
+    names = {"ntfy": "iPhone (ntfy)", "macos": "Mac"}
+    print(f"Test notification sent at {PRIORITY_NAMES[result['priority']]} priority to "
+          f"{' and '.join(names[channel] for channel in result['channels'])}.")
     return 0
+
+
+def serve_portal(arguments: argparse.Namespace) -> int:
+    # The portal module receives this module object, so both share one copy of the rules logic.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import limit_watch_portal
+    return limit_watch_portal.main(sys.modules[__name__], arguments)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -1127,7 +1553,13 @@ def parser() -> argparse.ArgumentParser:
     configure.add_argument("--replace", action="store_true")
     commands.add_parser("enable-ntfy", help="enable ntfy publishing")
     commands.add_parser("send-current", help="send both live account meters to ntfy")
-    commands.add_parser("test-notification", help="test all enabled notification channels")
+    test = commands.add_parser("test-notification", help="test all enabled notification channels")
+    test.add_argument("--rule", choices=RULE_IDS, help="use one rule's priority and channels")
+    serve = commands.add_parser("serve", help="run the private notification portal on 127.0.0.1")
+    serve.add_argument("--port", type=int)
+    serve.add_argument("--allowed-origin", action="append", default=[],
+                       help="exact private HTTPS .ts.net origin of a tailscale serve route")
+    serve.add_argument("--tailscale-user", help="Tailscale login required on proxied requests")
     return root
 
 
@@ -1145,7 +1577,9 @@ def main(argv: list[str] | None = None) -> int:
         if arguments.command == "send-current":
             return send_current_usage()
         if arguments.command == "test-notification":
-            return test_notification()
+            return test_notification(arguments.rule)
+        if arguments.command == "serve":
+            return serve_portal(arguments)
     except (OSError, subprocess.SubprocessError, WatchError) as error:
         message = str(error) if isinstance(error, WatchError) else "local operation failed"
         print(f"codex-limit-watch: {message}", file=sys.stderr)

@@ -23,6 +23,19 @@ STOWED/ai-credits/.local/share/ai-credits/*
 !STOWED/ai-credits/.local/share/ai-credits/swiftbar/
 STOWED/ai-credits/.local/share/ai-credits/swiftbar/*
 !STOWED/ai-credits/.local/share/ai-credits/swiftbar/ai-credits.30s.sh
+# Track only limit-watch source and portal assets; its state lives in ~/.local/state.
+!STOWED/codex-limit-watch/.local/
+STOWED/codex-limit-watch/.local/*
+!STOWED/codex-limit-watch/.local/bin/
+STOWED/codex-limit-watch/.local/bin/*
+!STOWED/codex-limit-watch/.local/bin/codex-limit-watch
+!STOWED/codex-limit-watch/.local/lib/
+STOWED/codex-limit-watch/.local/lib/*
+!STOWED/codex-limit-watch/.local/lib/codex-limit-watch/
+STOWED/codex-limit-watch/.local/lib/codex-limit-watch/*
+!STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py
+!STOWED/codex-limit-watch/.local/lib/codex-limit-watch/limit_watch_portal.py
+!STOWED/codex-limit-watch/.local/lib/codex-limit-watch/web/
 # Keep agent hooks; their `.local` parent is otherwise ignored.
 !STOWED/agents/.local/
 !STOWED/agents/.local/bin/

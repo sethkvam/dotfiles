@@ -18,6 +18,7 @@ Local Markdown is canonical for repository issues and specs. See
 - [jev](jev/README.md).
 - [keyboard](keyboard/README.md).
 - [later-handoffs](later-handoffs/README.md).
+- [limit-watch-portal](limit-watch-portal/README.md).
 - [opencode-installation](opencode-installation/README.md).
 - [open-island](open-island/README.md).
 - [prettier](prettier/README.md).

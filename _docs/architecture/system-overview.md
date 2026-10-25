@@ -121,6 +121,8 @@ flowchart TD
         %% source[STOWED_codex_limit_watch_forecast]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py, _docs/codex-limit-watch.md
         STOWED_codex_limit_watch_forecast["ResetBeacon public extra-reset forecast"]
         ntfyPushService["ntfy.sh and iPhone subscription"]
+        %% source[tailscaleServeRoute]: _docs/codex-limit-watch.md
+        tailscaleServeRoute["Private tailscale serve route to the portal - manual setup"]
     end
 
     subgraph consumers["Provisioning and validation tools"]
@@ -147,6 +149,8 @@ flowchart TD
         _docs_hetzner_vps_agent_coding_plan_md_t3["T3 user service with Claude and Codex - manual setup"]
         aiCreditsRuntime["Python and SQLite credit estimator"]
         codexLimitWatchRuntime["Installed Python watcher and user launchd job"]
+        %% source[STOWED_codex_limit_watch_portal]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/limit_watch_portal.py, STOWED/codex-limit-watch/.local/lib/codex-limit-watch/web/**, STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.web.plist
+        STOWED_codex_limit_watch_portal["Installed loopback notification portal and KeepAlive launchd job"]
         %% source[_scripts_install_codex_limit_watch_py]: _scripts/install-codex-limit-watch.py
         _scripts_install_codex_limit_watch_py["Manual watcher install and reload"]
     end
@@ -200,6 +204,8 @@ flowchart TD
         usageLedger["Metadata-only usage ledger"]
         creditStatus["tmux and optional SwiftBar status"]
         codexResetAlert["Mac and iPhone limit notifications"]
+        %% source[codexLimitWatchLocalState]: STOWED/codex-limit-watch/.local/lib/codex-limit-watch/codex_limit_watch.py, _docs/codex-limit-watch.md
+        codexLimitWatchLocalState["Private rules.json and sent-alert log"]
     end
 
     gnuStow -->|creates or refreshes| homeLinks
@@ -226,6 +232,11 @@ flowchart TD
     STOWED_codex_limit_watch_news -->|hourly public read| codexLimitWatchRuntime
     STOWED_codex_limit_watch_forecast -->|public read every 15 minutes| codexLimitWatchRuntime
     _scripts_install_codex_limit_watch_py -->|durable copy and login startup| codexLimitWatchRuntime
+    _scripts_install_codex_limit_watch_py -->|durable copy and login startup| STOWED_codex_limit_watch_portal
+    STOWED_codex_limit_watch_portal -->|validated, revision-checked rules| codexLimitWatchLocalState
+    codexLimitWatchLocalState -->|rules each check| codexLimitWatchRuntime
+    codexLimitWatchRuntime -->|sent and muted alerts| codexLimitWatchLocalState
+    tailscaleServeRoute -.->|owner login only - manual| STOWED_codex_limit_watch_portal
     codexLimitWatchRuntime -->|local notification| codexResetAlert
     codexLimitWatchRuntime -->|reset, timing, news, advisory and health| ntfyPushService
     ntfyPushService -->|pushes| codexResetAlert
@@ -241,7 +252,7 @@ flowchart TD
 
     classDef manual fill:#eef6ff,stroke:#0969da,color:#082f49;
     class _docs_hetzner_vps_agent_coding_plan_md,_docs_hetzner_vps_agent_coding_plan_md_browser,_docs_hetzner_vps_agent_coding_plan_md_t3 manual;
-    class _docs_setup_md,_scripts_local_config_py,_scripts_local_config_drift_check_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,_scripts_render_hetzner_vps_ts,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert manual;
+    class _docs_setup_md,_scripts_local_config_py,_scripts_local_config_drift_check_py,bunGlobalInstaller,macosDefaults,keyboardLayout,vpsRunbook,_scripts_render_hetzner_vps_ts,macosDefaultsCli,via,vpsOperator,creditStatus,codexLimitWatchRuntime,codexResetAlert,STOWED_codex_limit_watch_portal,tailscaleServeRoute manual;
 ```
 
 ## Scope and evidence
@@ -270,7 +281,7 @@ active provisioning and validation as of 2026-10-03.
 | Codex worktrees     | `.codex/environments/environment.toml`, `_scripts/check.py`, `_scripts/test-*.py`, `_scripts/test-bash-guard.sh` | New managed worktrees check prerequisites. Validate checks tracked AI-credit sources, submodule metadata, shell syntax/lint, guard fixtures, and all Dotfiles Python suites; skipped tests fail the aggregate check. Blender and host acceptance remain separate. |
 | Blender MCP | `.gitmodules`, `blender_mcp` Git submodule | Git initializes the pinned private `sethkvam/blender_mcp` development copy, derived from Blender Lab upstream. Its locked Python environment and unit/integration checks are separate manual steps documented in `_docs/validation.md`. |
 | AI credit estimate  | `STOWED/ai-credits/**`, `STOWED/tmux/.tmux.conf`        | Stow exposes a local metadata collector and tmux renderer; SwiftBar activation remains an explicit host choice.                                                    |
-| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables a user LaunchAgent at login, polling Codex and Claude every minute, official RSS hourly, and ResetBeacon's public forecast every 15 minutes for third-party advisories. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
+| Codex limit alert   | [`_docs/codex-limit-watch.md`](../codex-limit-watch.md), `STOWED/codex-limit-watch/**`, `_scripts/test-codex-limit-watch.py`, `_scripts/install-codex-limit-watch.py` | The dedicated installer copies a durable runtime and enables two user LaunchAgents at login: the watcher polls Codex and Claude every minute, official RSS hourly, and ResetBeacon's public forecast every 15 minutes for third-party advisories; the portal serves Horizon, Settings and Pocket on 127.0.0.1:8779. Optional private rules.json filters, prioritizes and quiet-holds alerts through one `would_send` filter, and a private delivery log records sent and muted alerts. Phone access through `tailscale serve` and the owner's login is a manual step. Private ntfy configuration and account credentials remain local; fixture checks are separate from live account, reboot, and physical-iPhone proof. |
 | Skill catalog experiment | `_experiments/skill-catalog/**` | Manually run Bun imports designated global and project skill roots and plugin install records into private ignored SQLite state, classifying local customization from lockfile hashes. An explicit update check reads GitHub metadata to compare installed and upstream skill folders. The loopback UI shows each agent's current skills, saves them as profiles, previews resets and profile applies, and explicitly writes local links, visibility settings, and listed AGENTS.md, CLAUDE.md, and settings files with durable backups and Undo. Copies of one skill fold when identical or provably older without local edits. A separate consideration page imports selected links from one Later category over a read-only collector adapter, preserving review notes and keeping candidates outside activation. Synthetic socket, temporary-home apply/undo, and browser checks cover the implementation; real-library import, host adoption, and fresh agent-session loading remain pending. |
 | Host-specific setup | `macos/`, `keyboard/`, `_scripts/hetzner-vps/`          | These are separate, operator-invoked paths rather than one automatic installer.                                                                                    |
 | VPS field guide | `_docs/hetzner-vps-agent-coding-plan.md`, `_docs/hetzner-vps-hardening-checklist.md`, `_scripts/render-hetzner-vps.ts`, `_docs/hetzner-vps.html` | Manual Bun Markdown rendering embeds both guides into one offline HTML file. `--check` verifies source freshness; browser checkmarks are personal local state. |
