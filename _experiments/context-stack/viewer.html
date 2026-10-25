@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Context Stack</title>
+<style>
+:root {
+  --bg: #fbfbfa; --fg: #1b1b1f; --muted: #6b6f76; --line: #e3e4e8; --panel: #ffffff; --soft: #f2f3f5;
+  --codex: #5b6cff; --claude: #d97b3a; --accent: #2f6feb;
+  --injected: #1f8a4c; --advertised: #2f6feb; --behavior: #6b6f76; --absent: #b7791f; --disabled: #c0392b; --unknown: #9aa0a6;
+  --same: #1f8a4c; --differs: #c2410c; --shared: #7c3aed; --only: #6b6f76;
+  --add: #e6f7ec; --addfg: #116b36; --del: #fdecec; --delfg: #a11c1c;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15161a; --fg: #e8e8ea; --muted: #9a9ca3; --line: #2b2d33; --panel: #1c1d22; --soft: #22242a;
+          --add: #12331f; --addfg: #7fd39a; --del: #3a1a1a; --delfg: #f29b9b; --codex: #8a95ff; --claude: #f0a06b; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); font: 13.5px/1.45 var(--sans); }
+a { color: var(--accent); text-decoration: none; }
+button { font: inherit; color: inherit; background: var(--soft); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.active { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+input[type=text], textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+textarea { font-family: var(--mono); font-size: 12px; width: 100%; min-height: 160px; }
+code, pre, .mono { font-family: var(--mono); font-size: 12px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+header { padding: 18px 22px 10px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 16px 28px; align-items: flex-end; }
+header h1 { font-size: 17px; margin: 0 0 2px; font-weight: 650; }
+header .where { color: var(--muted); }
+.agentcards { display: flex; gap: 12px; flex-wrap: wrap; margin-left: auto; }
+.agentcard { border: 1px solid var(--line); border-left-width: 4px; border-radius: 8px; padding: 8px 12px; min-width: 250px; background: var(--panel); }
+.agentcard.codex { border-left-color: var(--codex); } .agentcard.claude { border-left-color: var(--claude); }
+.agentcard b { font-size: 14px; }
+.agentcard .big { font-size: 20px; font-weight: 650; margin-top: 2px; }
+.agentcard .big small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+section.block { padding: 14px 22px; border-bottom: 1px solid var(--line); }
+section.block h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; display: flex; gap: 12px; align-items: center; }
+section.block h2 .tools { margin-left: auto; display: flex; gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
+/* composition */
+.bars { display: grid; grid-template-columns: 70px 1fr 120px; gap: 8px 12px; align-items: center; }
+.bar { display: flex; height: 26px; border-radius: 6px; overflow: hidden; background: var(--soft); border: 1px solid var(--line); }
+.bar .seg { height: 100%; cursor: pointer; position: relative; border-right: 1px solid rgba(255,255,255,.35); transition: filter .12s; }
+.bar .seg:hover { filter: brightness(1.12); }
+.bar .seg.rest { background: repeating-linear-gradient(135deg, transparent 0 4px, rgba(127,127,127,.25) 4px 8px); }
+.bar .seg.dim { opacity: .35; }
+.barlabel { font-weight: 600; } .barlabel.codex { color: var(--codex); } .barlabel.claude { color: var(--claude); }
+.bartotal { text-align: right; font-variant-numeric: tabular-nums; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; }
+.legend .item { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; padding: 2px 6px; border-radius: 5px; }
+.legend .item:hover, .legend .item.active { background: var(--soft); }
+.legend .sw { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.legend .item .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+table.compare { border-collapse: collapse; margin-top: 10px; font-variant-numeric: tabular-nums; }
+table.compare th, table.compare td { text-align: right; padding: 3px 10px; border-bottom: 1px solid var(--line); }
+table.compare th:first-child, table.compare td:first-child { text-align: left; }
+table.compare th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.report { margin-top: 12px; border: 1px dashed var(--line); border-radius: 8px; padding: 10px 12px; }
+.report summary { cursor: pointer; }
+/* layout */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 44%); min-height: 60vh; }
+#stack { padding: 10px 14px 40px 22px; min-width: 0; }
+#inspector { border-left: 1px solid var(--line); position: sticky; top: 0; max-height: 100vh; overflow: auto; padding: 12px 18px 40px; background: var(--panel); }
+.controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
+.controls label { display: inline-flex; gap: 5px; align-items: center; color: var(--muted); }
+.layer { margin: 12px 0 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+.layer > summary { list-style: none; cursor: pointer; padding: 9px 12px; display: flex; gap: 10px; align-items: baseline; background: var(--soft); }
+.layer > summary::-webkit-details-marker { display: none; }
+.layer > summary .chev { display: inline-block; width: 12px; color: var(--muted); transition: transform .12s; }
+.layer[open] > summary .chev { transform: rotate(90deg); }
+.layer > summary b { font-size: 14px; }
+.layer > summary .note { color: var(--muted); font-size: 12px; }
+.layer > summary .counts { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.group { border-top: 1px solid var(--line); }
+.group > summary { list-style: none; cursor: pointer; padding: 6px 12px 6px 26px; display: flex; gap: 10px; align-items: center; color: var(--fg); font-weight: 600; }
+.group > summary::-webkit-details-marker { display: none; }
+.group > summary .counts { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; font-variant-numeric: tabular-nums; }
+.group > summary .chev { color: var(--muted); font-size: 11px; width: 12px; display: inline-block; transition: transform .12s; }
+.group[open] > summary .chev { transform: rotate(90deg); }
+.rowhead, .row { display: grid; grid-template-columns: minmax(140px, 1.1fr) minmax(0, 1fr) minmax(0, 1fr) 84px; gap: 10px; padding: 4px 12px 4px 40px; align-items: center; }
+.rowhead { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; padding-top: 2px; padding-bottom: 2px; }
+.row { border-top: 1px solid var(--line); cursor: pointer; min-height: 30px; }
+.row:hover { background: var(--soft); }
+.row.selected { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); box-shadow: inset 3px 0 0 var(--accent); }
+.row .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .name .sub { display: block; color: var(--muted); font-weight: 400; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.cell .path { font-family: var(--mono); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cell .meta { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+.cell.empty { color: var(--unknown); font-style: italic; font-size: 12px; }
+.chip { display: inline-block; font-size: 10.5px; line-height: 1; padding: 3px 6px; border-radius: 999px; border: 1px solid currentColor; white-space: nowrap; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; }
+.chip.injected { color: var(--injected); } .chip.advertised { color: var(--advertised); } .chip.behavior { color: var(--behavior); }
+.chip.absent { color: var(--absent); } .chip.disabled { color: var(--disabled); } .chip.unknown { color: var(--unknown); } .chip.referenced { color: var(--advertised); }
+.chip.same { color: var(--same); } .chip.differs { color: var(--differs); } .chip.shared { color: var(--shared); } .chip.codex-only, .chip.claude-only { color: var(--only); }
+.chip.fill { color: #fff; border-color: transparent; }
+.tok { font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 11px; }
+.status { text-align: right; }
+/* inspector */
+#inspector h3 { margin: 0 0 2px; font-size: 15px; }
+#inspector .sub { color: var(--muted); margin-bottom: 10px; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.fact { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; border-top-width: 3px; }
+.fact.codex { border-top-color: var(--codex); } .fact.claude { border-top-color: var(--claude); }
+.fact b { display: block; margin-bottom: 4px; }
+.fact .kv { display: grid; grid-template-columns: 70px 1fr; gap: 2px 8px; font-size: 12px; }
+.fact .kv span:first-child { color: var(--muted); }
+.fact .path { font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 8px 0 10px; }
+.tabs button { border: none; background: none; border-radius: 0; padding: 6px 10px; border-bottom: 2px solid transparent; color: var(--muted); }
+.tabs button.active { color: var(--fg); border-bottom-color: var(--fg); background: none; }
+.diff { border: 1px solid var(--line); border-radius: 8px; overflow: auto; background: var(--panel); }
+.diff table { border-collapse: collapse; width: 100%; font-family: var(--mono); font-size: 11.5px; }
+.diff td { padding: 0 8px; vertical-align: top; white-space: pre-wrap; word-break: break-word; }
+.diff td.ln { color: var(--muted); text-align: right; user-select: none; width: 1%; white-space: nowrap; padding: 0 6px; border-right: 1px solid var(--line); background: var(--soft); }
+.diff tr.add td { background: var(--add); color: var(--addfg); } .diff tr.del td { background: var(--del); color: var(--delfg); }
+.diff tr.add td.ln, .diff tr.del td.ln { background: transparent; color: inherit; opacity: .7; }
+.diff tr.fold td { background: var(--soft); color: var(--muted); text-align: center; cursor: pointer; padding: 3px; font-style: italic; }
+.diff tr.hunk td { color: var(--advertised); background: var(--soft); padding: 2px 8px; }
+.diff.split td.txt { width: 50%; }
+.difftools { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.difftools .stat { font-family: var(--mono); font-size: 12px; margin-left: auto; }
+.stat .a { color: var(--addfg); } .stat .d { color: var(--delfg); }
+pre.text { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; white-space: pre-wrap; word-break: break-word; max-height: 70vh; overflow: auto; background: var(--panel); }
+.evidence { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.evidence b { display: flex; gap: 8px; align-items: center; margin-bottom: 4px; }
+.seglist { margin: 0; padding: 0; list-style: none; }
+.seglist li { display: grid; grid-template-columns: 26px 1fr 60px; gap: 8px; padding: 3px 0; border-top: 1px solid var(--line); cursor: pointer; align-items: center; }
+.seglist li:hover { background: var(--soft); }
+.seglist li .k { color: var(--muted); font-size: 11px; }
+/* timeline */
+.timeline { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.timeline h4 { margin: 0 0 6px; font-size: 13px; }
+.tl { display: grid; grid-template-columns: 24px 1fr 170px; gap: 4px 8px; align-items: center; font-size: 12px; }
+.tl .i { color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+.tl .b { height: 14px; border-radius: 3px; min-width: 2px; cursor: pointer; }
+.tl .b:hover { filter: brightness(1.15); }
+.tl .l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.tl .l .c { color: var(--muted); font-family: var(--mono); font-size: 11px; margin-left: 6px; }
+.warn { background: color-mix(in srgb, var(--absent) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--absent) 50%, var(--line)); border-radius: 8px; padding: 8px 12px; margin: 10px 22px; font-size: 12.5px; }
+.empty-inspector { color: var(--muted); padding: 30px 10px; text-align: center; }
+kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
+@media (max-width: 980px) {
+  .layout { grid-template-columns: 1fr; }
+  #inspector { position: fixed; inset: auto 0 0 0; max-height: 75vh; border-left: none; border-top: 1px solid var(--line); box-shadow: 0 -8px 30px rgba(0,0,0,.18); transform: translateY(100%); transition: transform .18s; }
+  #inspector.open { transform: none; }
+  .timeline { grid-template-columns: 1fr; }
+  .rowhead, .row { grid-template-columns: minmax(120px, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .rowhead .status, .row .status { display: none; }
+  .bars { grid-template-columns: 56px 1fr 90px; }
+  .facts { grid-template-columns: 1fr; }
+}
+#closeInspector { display: none; }
+@media (max-width: 980px) { #closeInspector { display: inline-block; float: right; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Context Stack</h1>
+    <div class="where" id="where"></div>
+  </div>
+  <div class="agentcards" id="agentcards"></div>
+</header>
+<div id="warnings"></div>
+
+<section class="block" id="composition">
+  <h2>What a fresh thread starts with
+    <span class="tools"><button id="modeEst" class="active" title="Bars sized by chars ÷ 4 from the recorded request">estimate</button><button id="modeReport" title="Bars sized by a pasted /context report">reported</button></span>
+  </h2>
+  <div class="bars" id="bars"></div>
+  <div class="legend" id="legend"></div>
+  <table class="compare" id="compare"></table>
+  <details class="report" id="reportBox">
+    <summary>Paste a Claude <code>/context</code> report to overlay measured tokens <span class="muted small" id="reportState"></span></summary>
+    <p class="small muted">Run <code>/context</code> in Claude Code from this directory, copy the output, paste it here. Per-category totals, per-tool, per-skill, per-agent and per-file counts are attached to the matching rows. Deferred tool definitions are kept out of the “used” total, as the report does.</p>
+    <textarea id="reportText" placeholder="## Context Usage …"></textarea>
+    <div class="controls"><button id="reportApply">Apply</button><button id="reportClear">Clear</button><span class="muted small" id="reportSummary"></span></div>
+  </details>
+</section>
+
+<div class="layout">
+  <div id="stack">
+    <div class="controls">
+      <input type="text" id="filter" placeholder="Filter rows (name, path, kind)…" size="34">
+      <label><input type="checkbox" id="onlyDiff"> only differences</label>
+      <label><input type="checkbox" id="hideAbsent" checked> hide skills absent from both catalogs</label>
+      <button id="expandAll">Expand all</button><button id="collapseAll">Collapse all</button>
+      <span class="muted small" id="rowcount"></span>
+    </div>
+    <div id="layers"></div>
+  </div>
+  <aside id="inspector"><div class="empty-inspector">Select a row to compare the two agents, read the source, or see where it entered context.</div></aside>
+</div>
+
+<section class="block">
+  <h2>Order of assembly <span class="muted" style="text-transform:none;letter-spacing:0;font-weight:400">· each block as it appears in the first request, with cumulative tokens</span></h2>
+  <div class="timeline" id="timeline"></div>
+</section>
+<section class="block small muted" id="about"></section>
+
+<script>
+/*__DATA__*/
+</script>
+<script>
+(function () {
+'use strict';
+const D = window.DATA;
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v; else if (k === 'html') n.innerHTML = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== null && v !== undefined && v !== false) n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k !== null && k !== undefined && k !== false) n.append(k.nodeType ? k : document.createTextNode(String(k)));
+  return n;
+};
+const fmt = n => n == null ? '—' : Math.abs(n) >= 1e6 ? (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'm' : Math.abs(n) >= 10000 ? (n / 1000).toFixed(0) + 'k' : Math.abs(n) >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+const fmtTok = (t) => t == null ? '—' : (t.approx ? '~' : t.upper ? '<' : '') + fmt(t.value);
+const AGENTS = ['codex', 'claude'];
+const AGENT_LABEL = { codex: 'Codex', claude: 'Claude Code' };
+const KIND_LABEL = Object.fromEntries(D.kinds.map(k => [k.id, k.label]));
+const KIND_ORDER = Object.fromEntries(D.kinds.map((k, i) => [k.id, i]));
+const KIND_COLOR = { prompt: '#4f46e5', harness: '#7c7f8a', instructions: '#0e9f6e', memory: '#14b8a6', skills: '#f59e0b', tools: '#3b82f6', mcp: '#06b6d4', agents: '#a855f7', hooks: '#64748b', rules: '#94a3b8', plugins: '#ec4899', settings: '#9ca3af', environment: '#84cc16', user: '#ef4444', other: '#a3a3a3', rest: 'transparent' };
+const sources = Object.fromEntries(D.sources.map(s => [s.id, s]));
+const segments = {};
+for (const a of AGENTS) for (const s of (D.evidence[a]?.segments || [])) segments[s.id] = s;
+
+// ---------------------------------------------------------------- state
+const storeKey = 'context-stack:' + D.mainRepo;
+let state = { sel: null, open: {}, filter: '', onlyDiff: false, hideAbsent: true, mode: 'est', tab: 'diff', split: false, report: null, legendKind: null };
+try { Object.assign(state, JSON.parse(localStorage.getItem(storeKey) || '{}')); } catch (e) {}
+const save = () => { try { localStorage.setItem(storeKey, JSON.stringify({ open: state.open, filter: state.filter, onlyDiff: state.onlyDiff, hideAbsent: state.hideAbsent, mode: state.mode, tab: state.tab, split: state.split, report: state.report, sel: state.sel })); } catch (e) {} };
+
+// ---------------------------------------------------------------- /context report parser
+function parseReport(text) {
+  if (!text || !/Context Usage|Estimated usage by category/i.test(text)) return null;
+  const tok = (s) => {
+    s = (s || '').trim();
+    const m = s.match(/^(~|<\s*)?\s*([\d.]+)\s*([km])?$/i);
+    if (!m) return null;
+    let v = parseFloat(m[2]); if (m[3]) v *= m[3].toLowerCase() === 'k' ? 1000 : 1000000;
+    return { value: Math.round(v), approx: m[1] === '~', upper: !!(m[1] && m[1].startsWith('<')) };
+  };
+  const rep = { model: (text.match(/\*\*Model:\*\*\s*(\S+)/) || [])[1] || null, used: null, window: null, categories: [], tools: [], agents: [], memory: [], skills: [] };
+  const hm = text.match(/\*\*Tokens:\*\*\s*([\d.]+k?)\s*\/\s*([\d.]+[km]?)/i);
+  if (hm) { rep.used = tok(hm[1])?.value; rep.window = tok(hm[2])?.value; }
+  let section = '';
+  for (const raw of text.split('\n')) {
+    const line = raw.trim();
+    const h = line.match(/^#{2,4}\s*(.+)$/); if (h) { section = h[1].toLowerCase(); continue; }
+    if (!line.startsWith('|') || /^\|\s*-+/.test(line) || /^\|\s*(category|tool|agent type|type|skill)\s*\|/i.test(line)) continue;
+    const cells = line.split('|').slice(1, -1).map(c => c.trim());
+    if (cells.length < 2) continue;
+    if (section.includes('category')) rep.categories.push({ name: cells[0], tokens: tok(cells[1]), pct: cells[2] || '' });
+    else if (section.includes('mcp tools')) rep.tools.push({ name: cells[0].replace(/`/g, ''), server: cells[1], tokens: tok(cells[2]) });
+    else if (section.includes('agent')) rep.agents.push({ name: cells[0], source: cells[1], tokens: tok(cells[2]) });
+    else if (section.includes('memory')) rep.memory.push({ type: cells[0], path: cells[1].replace(/`/g, ''), tokens: tok(cells[2]) });
+    else if (section.includes('skill')) rep.skills.push({ name: cells[0], source: cells[1], tokens: tok(cells[2]) });
+  }
+  if (!rep.categories.length) return null;
+  rep.byTool = Object.fromEntries(rep.tools.map(t => [t.name, t.tokens]));
+  rep.bySkill = Object.fromEntries(rep.skills.map(t => [t.name, t.tokens]));
+  rep.bySkillShort = Object.fromEntries(rep.skills.map(t => [t.name.split(':').pop(), t.tokens]));
+  rep.byAgent = Object.fromEntries(rep.agents.map(t => [t.name, t.tokens]));
+  rep.byMemory = Object.fromEntries(rep.memory.map(t => [t.path, t.tokens]));
+  rep.byMemoryName = Object.fromEntries(rep.memory.map(t => [t.path.split('/').pop() + '|' + t.type, t.tokens]));
+  return rep;
+}
+const REPORT_KIND = { 'system prompt': 'prompt', 'system tools': 'tools', 'mcp tools': 'tools', 'mcp server instructions': 'mcp', 'custom agents': 'agents', 'memory files': 'instructions', 'skills': 'skills', 'messages': 'user' };
+const reportKind = name => { const n = name.toLowerCase().replace(/\s*\(deferred\)/, ''); return REPORT_KIND[n] || (n.includes('free') || n.includes('buffer') ? null : 'other'); };
+
+// ---------------------------------------------------------------- composition
+function kindTotals(agent) {
+  const ev = D.evidence[agent]; const out = {};
+  if (!ev) return out;
+  for (const s of ev.segments) out[s.kind] = (out[s.kind] || 0) + s.tokens;
+  return out;
+}
+function renderComposition() {
+  const bars = $('#bars'); bars.innerHTML = '';
+  const legend = $('#legend'); legend.innerHTML = '';
+  const compare = $('#compare'); compare.innerHTML = '';
+  const rep = state.report;
+  const mode = state.mode === 'report' && rep ? 'report' : 'est';
+  $('#modeEst').classList.toggle('active', mode === 'est'); $('#modeReport').classList.toggle('active', mode === 'report');
+  $('#modeReport').disabled = !rep; $('#modeReport').title = rep ? 'Bars sized by the pasted /context report' : 'Paste a /context report below to enable';
+  const totals = {}; let max = 1;
+  for (const a of AGENTS) {
+    const ev = D.evidence[a];
+    let t = kindTotals(a); let measured = ev?.measured?.tokens || null; let label = 'estimate';
+    if (mode === 'report' && a === 'claude') {
+      t = {}; let deferred = 0;
+      for (const c of rep.categories) { const k = reportKind(c.name); if (!k) continue; if (/deferred/i.test(c.name)) { deferred += c.tokens?.value || 0; continue; } t[k] = (t[k] || 0) + (c.tokens?.value || 0); }
+      measured = rep.used; label = 'reported'; t._deferred = deferred;
+    }
+    totals[a] = { t, measured, label };
+    max = Math.max(max, measured || 0, Object.entries(t).filter(([k]) => k !== '_deferred').reduce((s, [, v]) => s + v, 0));
+  }
+  for (const a of AGENTS) {
+    const ev = D.evidence[a]; const { t, measured, label } = totals[a];
+    const sum = Object.entries(t).filter(([k]) => k !== '_deferred').reduce((s, [, v]) => s + v, 0);
+    bars.append(el('div', { class: 'barlabel ' + a }, AGENT_LABEL[a]));
+    const bar = el('div', { class: 'bar', title: ev ? '' : 'No recorded session' });
+    if (!ev) { bar.append(el('div', { class: 'seg', style: 'flex:1;background:var(--soft)' })); bars.append(bar, el('div', { class: 'bartotal muted small' }, 'no session')); continue; }
+    const scale = Math.max(sum, measured || 0) / max; bar.style.width = (scale * 100).toFixed(1) + '%';
+    const denom = Math.max(sum, measured || 0) || 1;
+    for (const k of Object.keys(t).filter(k => k !== '_deferred').sort((x, y) => KIND_ORDER[x] - KIND_ORDER[y])) {
+      const seg = el('div', { class: 'seg' + (state.legendKind && state.legendKind !== k ? ' dim' : ''), style: `width:${(t[k] / denom * 100).toFixed(2)}%;background:${KIND_COLOR[k] || '#999'}`, title: `${KIND_LABEL[k] || k}: ${label === 'reported' ? '' : '≈'}${fmt(t[k])} tokens`, onclick: () => { focusKind(k); } });
+      bar.append(seg);
+    }
+    if (measured && measured > sum) bar.append(el('div', { class: 'seg rest', style: `width:${((measured - sum) / denom * 100).toFixed(2)}%`, title: `${fmt(measured - sum)} tokens measured but not in the recorded blocks (tool schemas, request framing, cache headers)` }));
+    bars.append(bar);
+    const tot = el('div', { class: 'bartotal' });
+    tot.append(el('div', {}, el('b', {}, fmt(measured || sum)), el('span', { class: 'muted small' }, measured ? ' measured' : ' est.')));
+    tot.append(el('div', { class: 'muted small' }, measured ? `≈${fmt(sum)} in ${label === 'reported' ? 'report' : 'recorded blocks'}` : 'no usage record'));
+    bars.append(tot);
+  }
+  // legend
+  const kinds = [...new Set(AGENTS.flatMap(a => Object.keys(totals[a].t)))].filter(k => k !== '_deferred').sort((x, y) => KIND_ORDER[x] - KIND_ORDER[y]);
+  for (const k of kinds) {
+    legend.append(el('span', { class: 'item' + (state.legendKind === k ? ' active' : ''), onclick: () => focusKind(k) },
+      el('span', { class: 'sw', style: 'background:' + (KIND_COLOR[k] || '#999') }), KIND_LABEL[k] || k,
+      el('span', { class: 'n' }, AGENTS.map(a => fmt(totals[a].t[k] || 0)).join(' · '))));
+  }
+  legend.append(el('span', { class: 'item' }, el('span', { class: 'sw seg rest', style: 'border:1px solid var(--line)' }), 'measured, not itemised'));
+  // compare table
+  const head = el('tr', {}, el('th', {}, 'Block'), el('th', {}, 'Codex'), el('th', {}, 'Claude'), el('th', {}, 'Δ Claude − Codex'));
+  compare.append(head);
+  for (const k of kinds) {
+    const c = totals.codex.t[k] || 0, a = totals.claude.t[k] || 0;
+    compare.append(el('tr', { style: 'cursor:pointer', onclick: () => focusKind(k) }, el('td', {}, el('span', { class: 'sw', style: `display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:${KIND_COLOR[k]}` }), KIND_LABEL[k] || k), el('td', {}, fmt(c)), el('td', {}, fmt(a)), el('td', { class: a - c > 0 ? '' : 'muted' }, (a - c > 0 ? '+' : '') + fmt(a - c))));
+  }
+  const mc = totals.codex.measured, ma = totals.claude.measured;
+  compare.append(el('tr', {}, el('td', {}, el('b', {}, 'Measured first request')), el('td', {}, el('b', {}, fmt(mc))), el('td', {}, el('b', {}, fmt(ma))), el('td', {}, mc && ma ? (ma - mc > 0 ? '+' : '') + fmt(ma - mc) : '—')));
+  if (mode === 'report' && rep) compare.append(el('tr', { class: 'muted' }, el('td', {}, 'Deferred tool definitions (not in used total)'), el('td', {}, '—'), el('td', {}, fmt(totals.claude.t._deferred)), el('td', {}, '')));
+  $('#reportState').textContent = rep ? `· loaded: ${rep.model || ''} ${fmt(rep.used)} / ${fmt(rep.window)}` : '';
+}
+function focusKind(k) {
+  state.legendKind = state.legendKind === k ? null : k;
+  renderComposition();
+  if (state.legendKind) {
+    state.filter = ''; $('#filter').value = '';
+    for (const l of D.layers) state.open['layer:' + l.id] = true;
+    for (const l of D.layers) state.open['group:' + l.id + ':' + k] = true;
+    renderStack();
+    const first = document.querySelector(`.group[data-kind="${k}"]`); if (first) first.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else renderStack();
+}
+
+// ---------------------------------------------------------------- stack rows
+function buildRows() {
+  const rows = [];
+  for (const p of D.pairs) rows.push({ type: 'pair', id: p.id, layer: p.layer, kind: p.kind, label: p.label, sub: p.sublabel, pair: p, codex: p.codex ? sources[p.codex] : null, claude: p.claude ? sources[p.claude] : null, status: p.status });
+  // segment rows: runtime/session blocks without a file behind them, grouped per kind, one row per distinct label
+  const segRows = {};
+  for (const a of AGENTS) for (const s of (D.evidence[a]?.segments || [])) {
+    if (s.kind === 'instructions' && s.meta?.file) continue; // represented by the file row
+    if (s.kind === 'instructions' && a === 'codex' && s.label === 'AGENTS.md instructions') continue;
+    const key = s.layer + '|' + s.kind + '|' + normLabel(s);
+    (segRows[key] ||= { type: 'seg', id: 'r-' + key.replace(/\W+/g, '_'), layer: s.layer, kind: s.kind, label: normLabel(s), codexSegs: [], claudeSegs: [] })[a + 'Segs'].push(s);
+  }
+  for (const r of Object.values(segRows)) {
+    const c = r.codexSegs.reduce((s, x) => s + x.tokens, 0), a = r.claudeSegs.reduce((s, x) => s + x.tokens, 0);
+    r.status = r.codexSegs.length && r.claudeSegs.length ? 'both' : r.codexSegs.length ? 'codex-only' : 'claude-only';
+    r.ctok = c; r.atok = a; rows.push(r);
+  }
+  return rows;
+}
+function normLabel(s) {
+  if (s.kind === 'prompt') return 'Base system prompt';
+  if (s.kind === 'skills') return 'Skills catalog';
+  if (s.kind === 'tools') return s.label.startsWith('Deferred') ? 'Deferred tool names' : 'Tool definitions';
+  if (s.kind === 'memory') return 'Memory instructions';
+  if (s.kind === 'agents') return 'Agent roster';
+  if (s.kind === 'mcp') return s.label.startsWith('MCP instructions') ? 'MCP server instructions' : 'MCP status';
+  if (s.kind === 'environment') return 'Environment & sandbox';
+  if (s.kind === 'user') return 'First user prompt';
+  if (s.kind === 'other') return s.label;
+  if (s.kind === 'harness') return 'Harness instructions';
+  if (s.kind === 'plugins') return 'Plugin hints';
+  return s.label;
+}
+let ROWS = [];
+function rowMatches(r, q) {
+  if (state.onlyDiff && (r.status === 'same' || r.status === 'shared' || (r.type === 'seg' && r.status === 'both' && Math.abs(r.ctok - r.atok) < 50))) return false;
+  if (state.hideAbsent && r.kind === 'skills' && r.type === 'pair') {
+    const st = [r.codex, r.claude].filter(Boolean).map(s => s.evidence?.state);
+    if (st.length && st.every(s => s === 'absent')) return false;
+  }
+  if (state.legendKind && r.kind !== state.legendKind) return false;
+  if (!q) return true;
+  const hay = [r.label, r.sub, KIND_LABEL[r.kind], r.codex?.path, r.claude?.path, r.codex?.meta?.description, r.claude?.meta?.description].filter(Boolean).join(' ').toLowerCase();
+  return hay.includes(q);
+}
+function renderStack() {
+  const root = $('#layers'); root.innerHTML = '';
+  const q = state.filter.trim().toLowerCase();
+  let shown = 0;
+  for (const layer of D.layers) {
+    const rows = ROWS.filter(r => r.layer === layer.id);
+    if (!rows.length) continue;
+    const visible = rows.filter(r => rowMatches(r, q));
+    const det = el('details', { class: 'layer', open: state.open['layer:' + layer.id] ?? (layer.id !== 'folder') });
+    det.addEventListener('toggle', () => { state.open['layer:' + layer.id] = det.open; save(); });
+    const tok = AGENTS.map(a => fmt(rows.reduce((s, r) => s + rowTokens(r, a), 0)));
+    det.append(el('summary', {}, el('span', { class: 'chev' }, '▶'), el('b', {}, layer.label), el('span', { class: 'note' }, layer.note),
+      el('span', { class: 'counts' }, `${visible.length}${visible.length !== rows.length ? '/' + rows.length : ''} rows · Codex ≈${tok[0]} · Claude ≈${tok[1]}`)));
+    const kinds = [...new Set(visible.map(r => r.kind))].sort((a, b) => KIND_ORDER[a] - KIND_ORDER[b]);
+    for (const k of kinds) {
+      const krows = visible.filter(r => r.kind === k).sort((a, b) => (a.type === b.type ? a.label.localeCompare(b.label) : a.type === 'seg' ? -1 : 1));
+      const g = el('details', { class: 'group', 'data-kind': k, open: state.open['group:' + layer.id + ':' + k] ?? (k !== 'skills' || !!q || !!state.legendKind) });
+      g.addEventListener('toggle', () => { state.open['group:' + layer.id + ':' + k] = g.open; save(); });
+      const gt = AGENTS.map(a => fmt(krows.reduce((s, r) => s + rowTokens(r, a), 0)));
+      g.append(el('summary', {}, el('span', { class: 'chev' }, '▶'), el('span', { class: 'sw', style: `width:9px;height:9px;border-radius:2px;background:${KIND_COLOR[k]}` }), KIND_LABEL[k] || k,
+        el('span', { class: 'counts' }, `${krows.length} · ≈${gt[0]} / ≈${gt[1]}`)));
+      g.append(el('div', { class: 'rowhead' }, el('span', {}, 'Item'), el('span', {}, 'Codex'), el('span', {}, 'Claude Code'), el('span', { class: 'status' }, 'Compare')));
+      for (const r of krows) { g.append(renderRow(r)); shown++; }
+      det.append(g);
+    }
+    root.append(det);
+  }
+  $('#rowcount').textContent = `${shown} rows shown`;
+}
+function rowTokens(r, a) {
+  if (r.type === 'seg') return a === 'codex' ? r.ctok : r.atok;
+  const s = r[a]; if (!s) return 0;
+  const ev = s.evidence || {};
+  if (ev.state === 'injected' || ev.state === 'advertised') return ev.tokens || 0;
+  return 0;
+}
+function stateChip(s) {
+  if (!s) return null; const st = s.evidence?.state || 'unknown';
+  const text = { injected: 'injected', advertised: 'in catalog', behavior: 'behavior', absent: 'not loaded', disabled: 'disabled', unknown: 'no session', referenced: 'referenced' }[st] || st;
+  return el('span', { class: 'chip ' + st, title: s.evidence?.detail || '' }, text);
+}
+function reportTokensFor(s) {
+  const rep = state.report; if (!rep || !s || s.agent !== 'claude') return null;
+  if (s.kind === 'skills') return rep.bySkill[s.label] || rep.bySkillShort[s.label] || null;
+  if (s.kind === 'agents') return rep.byAgent[s.label] || null;
+  if (s.kind === 'instructions' || s.kind === 'memory') { for (const [p, t] of Object.entries(rep.byMemory)) if (p.endsWith(s.path.replace(/^(~|<repo>|\.)\//, '/').split('/').slice(-2).join('/'))) return t; }
+  return null;
+}
+function cellFor(s, a) {
+  if (!s) return el('div', { class: 'cell empty' }, '— not configured');
+  const c = el('div', { class: 'cell' });
+  const p = el('div', { class: 'path', title: (s.path || '') + (s.resolved ? ' → ' + s.resolved : '') }, s.path || s.label);
+  c.append(p);
+  const meta = el('div', { class: 'meta' });
+  meta.append(stateChip(s));
+  const ev = s.evidence || {};
+  if (ev.tokens) meta.append(el('span', { class: 'tok' }, '≈' + fmt(ev.tokens)));
+  else if (s.size && s.lines) meta.append(el('span', { class: 'tok muted', title: 'size on disk' }, fmt(Math.round(s.size / 4)) + ' on disk'));
+  const rt = reportTokensFor(s); if (rt) meta.append(el('span', { class: 'tok', style: 'color:var(--claude)', title: 'from /context report' }, fmtTok(rt) + ' reported'));
+  if (s.value) meta.append(el('span', {}, s.value));
+  if (s.visibility) meta.append(el('span', { class: 'chip ' + (s.visibility === 'off' ? 'disabled' : 'behavior') }, s.visibility));
+  if (s.meta?.duplicates?.length) meta.append(el('span', { class: 'muted', title: s.meta.duplicates.join('\n') }, `+${s.meta.duplicates.length} dup`));
+  c.append(meta);
+  return c;
+}
+function segCell(segs, a) {
+  if (!segs.length) return el('div', { class: 'cell empty' }, '— not in this request');
+  const c = el('div', { class: 'cell' });
+  const tok = segs.reduce((s, x) => s + x.tokens, 0);
+  c.append(el('div', { class: 'path' }, segs.length === 1 ? segs[0].label : `${segs.length} blocks`));
+  const meta = el('div', { class: 'meta' }, el('span', { class: 'chip injected' }, 'injected'), el('span', { class: 'tok' }, '≈' + fmt(tok)));
+  if (segs[0].meta?.skills) meta.append(el('span', {}, segs[0].meta.skills.length + ' skills listed'));
+  c.append(meta);
+  return c;
+}
+function renderRow(r) {
+  const row = el('div', { class: 'row' + (state.sel === r.id ? ' selected' : ''), 'data-id': r.id, onclick: () => select(r.id) });
+  const name = el('div', { class: 'name', title: r.label }, r.label);
+  const desc = r.sub || r.codex?.meta?.description || r.claude?.meta?.description;
+  if (desc) name.append(el('span', { class: 'sub', title: desc }, desc));
+  row.append(name);
+  if (r.type === 'pair') {
+    row.append(cellFor(r.codex, 'codex'), cellFor(r.claude, 'claude'));
+    const st = el('div', { class: 'status' });
+    const chipText = { shared: 'same file', same: 'same text', differs: r.pair.added + r.pair.removed ? `±${r.pair.added + r.pair.removed} lines` : 'differs', 'codex-only': 'Codex only', 'claude-only': 'Claude only' }[r.status] || r.status;
+    st.append(el('span', { class: 'chip ' + r.status }, chipText));
+    row.append(st);
+  } else {
+    row.append(segCell(r.codexSegs, 'codex'), segCell(r.claudeSegs, 'claude'));
+    const d = r.atok - r.ctok;
+    row.append(el('div', { class: 'status' }, el('span', { class: 'chip ' + (r.status === 'both' ? (Math.abs(d) < 50 ? 'same' : 'differs') : r.status) }, r.status === 'both' ? (d > 0 ? '+' : '') + fmt(d) + ' tok' : r.status === 'codex-only' ? 'Codex only' : 'Claude only')));
+  }
+  return row;
+}
+
+// ---------------------------------------------------------------- inspector
+function select(id) {
+  state.sel = id; save();
+  document.querySelectorAll('.row.selected').forEach(n => n.classList.remove('selected'));
+  const n = document.querySelector(`.row[data-id="${CSS.escape(id)}"]`); if (n) n.classList.add('selected');
+  renderInspector(); $('#inspector').classList.add('open');
+}
+function renderInspector() {
+  const box = $('#inspector'); box.innerHTML = '';
+  const r = ROWS.find(x => x.id === state.sel) || (segments[state.sel] ? { type: 'segonly', seg: segments[state.sel] } : null);
+  if (!r) { box.append(el('div', { class: 'empty-inspector' }, 'Select a row to compare the two agents, read the source, or see where it entered context.')); return; }
+  box.append(el('button', { id: 'closeInspector', onclick: () => box.classList.remove('open') }, 'Close'));
+  if (r.type === 'segonly') { renderSegmentDetail(box, r.seg); return; }
+  box.append(el('h3', {}, r.label));
+  box.append(el('div', { class: 'sub' }, `${KIND_LABEL[r.kind] || r.kind} · ${D.layers.find(l => l.id === r.layer)?.label || r.layer}`, r.sub ? ' · ' + r.sub : ''));
+  if (r.type === 'seg') {
+    const facts = el('div', { class: 'facts' });
+    for (const a of AGENTS) {
+      const segs = r[a + 'Segs']; const f = el('div', { class: 'fact ' + a }, el('b', {}, AGENT_LABEL[a]));
+      if (!segs.length) { f.append(el('div', { class: 'muted' }, 'Not part of the first request.')); facts.append(f); continue; }
+      const ul = el('ul', { class: 'seglist' });
+      for (const s of segs) ul.append(el('li', { onclick: () => showSegment(s) }, el('span', { class: 'k' }, '#' + s.order), el('span', {}, s.label), el('span', { class: 'tok' }, '≈' + fmt(s.tokens))));
+      f.append(el('div', { class: 'kv' }, el('span', {}, 'tokens'), el('span', {}, '≈' + fmt(segs.reduce((x, y) => x + y.tokens, 0))), el('span', {}, 'role'), el('span', {}, [...new Set(segs.map(s => s.role))].join(', '))), ul);
+      facts.append(f);
+    }
+    box.append(facts);
+    const first = r.codexSegs[0] || r.claudeSegs[0];
+    box.append(el('div', { id: 'segtarget' }));
+    showSegment(first, true);
+    return;
+  }
+  const facts = el('div', { class: 'facts' });
+  for (const a of AGENTS) {
+    const s = r[a]; const f = el('div', { class: 'fact ' + a }, el('b', {}, AGENT_LABEL[a]));
+    if (!s) { f.append(el('div', { class: 'muted' }, 'Nothing configured on this side.')); facts.append(f); continue; }
+    const kv = el('div', { class: 'kv' });
+    kv.append(el('span', {}, 'path'), el('span', { class: 'path' }, s.path, s.resolved ? el('span', { class: 'muted' }, ' → ' + s.resolved) : null));
+    if (s.lines) kv.append(el('span', {}, 'size'), el('span', {}, `${s.totalLines} lines · ${fmt(s.size)} bytes · sha ${s.digest}${s.truncated ? ' · truncated' : ''}`));
+    if (s.value) kv.append(el('span', {}, 'value'), el('span', {}, s.value));
+    if (s.visibility) kv.append(el('span', {}, 'visibility'), el('span', {}, s.visibility));
+    kv.append(el('span', {}, 'in context'), el('span', {}, stateChip(s), ' ', el('span', { class: 'small' }, s.evidence?.detail || '')));
+    const rt = reportTokensFor(s); if (rt) kv.append(el('span', {}, 'reported'), el('span', {}, fmtTok(rt) + ' tokens in /context'));
+    f.append(kv);
+    if (s.note) f.append(el('div', { class: 'muted small', style: 'margin-top:6px' }, s.note));
+    facts.append(f);
+  }
+  box.append(facts);
+  const tabs = el('div', { class: 'tabs' });
+  const tabDefs = [['diff', 'Diff'], ['codex', 'Codex source'], ['claude', 'Claude source'], ['context', 'In context']];
+  for (const [id, label] of tabDefs) tabs.append(el('button', { class: state.tab === id ? 'active' : '', onclick: () => { state.tab = id; save(); renderInspector(); } }, label));
+  box.append(tabs);
+  const body = el('div'); box.append(body);
+  if (state.tab === 'diff') renderDiff(body, r);
+  else if (state.tab === 'codex' || state.tab === 'claude') renderSource(body, r[state.tab]);
+  else renderContext(body, r);
+}
+function renderSource(body, s) {
+  if (!s) { body.append(el('div', { class: 'muted' }, 'Nothing on this side.')); return; }
+  if (!s.lines || !s.lines.length) { body.append(el('div', { class: 'muted' }, s.value ? `Value: ${s.value}` : 'No text body (metadata only).')); return; }
+  body.append(el('div', { class: 'muted small', style: 'margin-bottom:6px' }, `${s.path}${s.transform ? ' · ' + s.transform : ''}`));
+  const t = el('table'); const wrap = el('div', { class: 'diff' }, t);
+  s.lines.forEach((ln, i) => t.append(el('tr', {}, el('td', { class: 'ln' }, i + 1), el('td', { class: 'txt' }, ln))));
+  if (s.truncated) t.append(el('tr', { class: 'fold' }, el('td', { colspan: 2 }, `… ${s.totalLines - s.lines.length} more lines not loaded`)));
+  body.append(wrap);
+}
+function renderDiff(body, r) {
+  const p = r.pair; const c = r.codex, a = r.claude;
+  if (!c || !a) { body.append(el('div', { class: 'muted', style: 'margin-bottom:8px' }, `Only ${c ? 'Codex' : 'Claude'} has this item.`)); renderSource(body, c || a); return; }
+  if (!c.lines?.length && !a.lines?.length) { body.append(el('div', { class: 'muted' }, `Codex: ${c.value || '—'} · Claude: ${a.value || '—'}`)); return; }
+  if (p.status === 'shared') body.append(el('div', { class: 'muted small', style: 'margin-bottom:6px' }, 'Both agents resolve to the same file, so there is nothing to diff. Differences, if any, are in how each agent loads it (see “In context”).'));
+  const tools = el('div', { class: 'difftools' },
+    el('button', { class: state.split ? '' : 'active', onclick: () => { state.split = false; save(); renderInspector(); } }, 'Unified'),
+    el('button', { class: state.split ? 'active' : '', onclick: () => { state.split = true; save(); renderInspector(); } }, 'Side by side'),
+    el('span', { class: 'muted small' }, '− Codex · + Claude'),
+    el('span', { class: 'stat' }, el('span', { class: 'd' }, '−' + p.removed), ' ', el('span', { class: 'a' }, '+' + p.added)));
+  body.append(tools);
+  const L = c.lines || [], R = a.lines || [];
+  const t = el('table'); const wrap = el('div', { class: 'diff' + (state.split ? ' split' : '') }, t);
+  const CTX = 3;
+  const ops = p.opcodes.length ? p.opcodes : [['equal', 0, L.length, 0, R.length]];
+  const emitEqual = (i1, i2, j1, j2, trailing, leading) => {
+    const n = i2 - i1;
+    if (n <= 2 * CTX + 2 || (!leading && !trailing)) { for (let k = 0; k < n; k++) pushEq(i1 + k, j1 + k); return; }
+    const head = leading ? CTX : 0, tail = trailing ? CTX : 0;
+    for (let k = 0; k < head; k++) pushEq(i1 + k, j1 + k);
+    const hidden = n - head - tail;
+    if (hidden > 0) {
+      const fold = el('tr', { class: 'fold' }, el('td', { colspan: state.split ? 4 : 3 }, `… ${hidden} unchanged lines · click to expand`));
+      const rowsHidden = [];
+      for (let k = head; k < n - tail; k++) { const tr = eqRow(i1 + k, j1 + k); tr.style.display = 'none'; rowsHidden.push(tr); }
+      fold.addEventListener('click', () => { rowsHidden.forEach(x => x.style.display = ''); fold.remove(); });
+      t.append(fold, ...rowsHidden);
+    }
+    for (let k = n - tail; k < n; k++) pushEq(i1 + k, j1 + k);
+  };
+  const eqRow = (i, j) => state.split ? el('tr', {}, el('td', { class: 'ln' }, i + 1), el('td', { class: 'txt' }, L[i]), el('td', { class: 'ln' }, j + 1), el('td', { class: 'txt' }, R[j]))
+                                     : el('tr', {}, el('td', { class: 'ln' }, i + 1), el('td', { class: 'ln' }, j + 1), el('td', { class: 'txt' }, ' ' + L[i]));
+  const pushEq = (i, j) => t.append(eqRow(i, j));
+  ops.forEach((op, idx) => {
+    const [tag, i1, i2, j1, j2] = op;
+    if (tag === 'equal') { emitEqual(i1, i2, j1, j2, idx < ops.length - 1, idx > 0); return; }
+    if (state.split) {
+      const n = Math.max(i2 - i1, j2 - j1);
+      for (let k = 0; k < n; k++) {
+        const li = i1 + k < i2 ? i1 + k : null, rj = j1 + k < j2 ? j1 + k : null;
+        const tr = el('tr', { class: li !== null && rj !== null ? 'del' : li !== null ? 'del' : 'add' });
+        tr.append(el('td', { class: 'ln' }, li !== null ? li + 1 : ''), el('td', { class: 'txt', style: li === null ? 'background:var(--soft)' : '' }, li !== null ? L[li] : ''),
+                  el('td', { class: 'ln' }, rj !== null ? rj + 1 : ''), el('td', { class: 'txt', style: rj === null ? 'background:var(--soft)' : 'background:var(--add);color:var(--addfg)' }, rj !== null ? R[rj] : ''));
+        t.append(tr);
+      }
+    } else {
+      for (let i = i1; i < i2; i++) t.append(el('tr', { class: 'del' }, el('td', { class: 'ln' }, i + 1), el('td', { class: 'ln' }, ''), el('td', { class: 'txt' }, '−' + L[i])));
+      for (let j = j1; j < j2; j++) t.append(el('tr', { class: 'add' }, el('td', { class: 'ln' }, ''), el('td', { class: 'ln' }, j + 1), el('td', { class: 'txt' }, '+' + R[j])));
+    }
+  });
+  body.append(wrap);
+}
+function renderContext(body, r) {
+  for (const a of AGENTS) {
+    const s = r[a]; const ev = D.evidence[a];
+    const box = el('div', { class: 'evidence' }, el('b', { style: 'color:var(--' + a + ')' }, AGENT_LABEL[a], s ? stateChip(s) : null));
+    if (!ev) { box.append(el('div', { class: 'muted' }, 'No recorded session for this agent in this repository.')); body.append(box); continue; }
+    if (!s) { box.append(el('div', { class: 'muted' }, 'Nothing configured on this side.')); body.append(box); continue; }
+    box.append(el('div', { class: 'small' }, s.evidence?.detail || ''));
+    const sid = s.evidence?.segmentId;
+    if (sid && segments[sid]) {
+      const seg = segments[sid];
+      box.append(el('div', { class: 'small muted', style: 'margin:6px 0 4px' }, `Block #${seg.order} “${seg.label}” · ${seg.role} · ≈${fmt(seg.tokens)} tokens · transcript line ${seg.record}`),
+        el('button', { class: 'small', onclick: () => showSegment(seg) }, 'Show the block'));
+    } else if (s.kind === 'skills' && s.evidence?.state === 'advertised') {
+      const entry = (ev.catalog || []).find(c => c.name === s.label || c.name.endsWith(':' + s.label));
+      if (entry) box.append(el('pre', { class: 'text', style: 'margin-top:6px;max-height:160px' }, `- ${entry.name}: ${entry.description}`));
+      const cat = ev.segments.find(x => x.kind === 'skills'); if (cat) box.append(el('button', { class: 'small', style: 'margin-top:6px', onclick: () => showSegment(cat) }, 'Show the catalog block'));
+    }
+    body.append(box);
+  }
+  body.append(el('div', { id: 'segtarget' }));
+}
+function showSegment(seg, quiet) {
+  let target = $('#segtarget');
+  if (!target) { target = el('div', { id: 'segtarget' }); $('#inspector').append(target); }
+  target.innerHTML = '';
+  renderSegmentDetail(target, seg);
+  if (!quiet) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function renderSegmentDetail(target, seg) {
+  const matched = D.sources.filter(s => s.evidence?.segmentId === seg.id);
+  target.append(el('h3', { style: 'margin-top:14px;font-size:14px;color:var(--' + seg.agent + ')' }, `${AGENT_LABEL[seg.agent]} block #${seg.order}: ${seg.label}`));
+  target.append(el('div', { class: 'sub small' }, `${seg.role} · ${KIND_LABEL[seg.kind] || seg.kind} · ${fmt(seg.chars)} chars ≈ ${fmt(seg.tokens)} tokens · transcript line ${seg.record}`, seg.meta?.note ? ' · ' + seg.meta.note : ''));
+  if (matched.length) target.append(el('div', { class: 'small', style: 'margin-bottom:6px' }, 'Contains verbatim: ', matched.map(s => el('code', { style: 'margin-right:6px' }, s.path))));
+  target.append(el('pre', { class: 'text' }, seg.text));
+}
+
+// ---------------------------------------------------------------- timeline
+function renderTimeline() {
+  const root = $('#timeline'); root.innerHTML = '';
+  for (const a of AGENTS) {
+    const ev = D.evidence[a]; const col = el('div');
+    col.append(el('h4', { style: 'color:var(--' + a + ')' }, AGENT_LABEL[a], ev ? el('span', { class: 'muted small', style: 'font-weight:400;margin-left:8px' }, `${ev.segments.length} blocks · ${new Date(ev.session.startedAt).toLocaleString()} · ${ev.path.split('/').pop()}`) : ''));
+    if (!ev) { col.append(el('div', { class: 'muted small' }, 'No recorded session for this repository. Start one in this directory, or pass --' + a + '-session.')); root.append(col); continue; }
+    const grid = el('div', { class: 'tl' }); let cum = 0; const max = Math.max(...ev.segments.map(s => s.tokens), 1);
+    for (const s of ev.segments) {
+      cum += s.tokens;
+      grid.append(el('div', { class: 'i' }, s.order), el('div', { class: 'b', style: `width:${Math.max(1, s.tokens / max * 100).toFixed(1)}%;background:${KIND_COLOR[s.kind] || '#999'}`, title: `${s.label} · ≈${fmt(s.tokens)}`, onclick: () => { state.sel = s.id; renderInspector(); $('#inspector').classList.add('open'); } }),
+        el('div', { class: 'l', title: s.label, onclick: () => { state.sel = s.id; renderInspector(); $('#inspector').classList.add('open'); } }, s.label, el('span', { class: 'c' }, `≈${fmt(s.tokens)} · Σ${fmt(cum)}`)));
+    }
+    col.append(grid);
+    if (ev.measured) col.append(el('div', { class: 'muted small', style: 'margin-top:6px' }, `Measured ${fmt(ev.measured.tokens)} tokens (${ev.measured.source})${ev.measured.window ? ` · window ${fmt(ev.measured.window)}` : ''}.`));
+    for (const w of ev.warnings || []) col.append(el('div', { class: 'muted small' }, '! ' + w));
+    root.append(col);
+  }
+}
+
+// ---------------------------------------------------------------- header, warnings, about
+function renderHeader() {
+  $('#where').textContent = `${D.repoName} · ${D.branch} · ${D.cwd}`;
+  const cards = $('#agentcards'); cards.innerHTML = '';
+  for (const a of AGENTS) {
+    const ev = D.evidence[a]; const card = el('div', { class: 'agentcard ' + a });
+    card.append(el('b', {}, AGENT_LABEL[a]));
+    if (!ev) { card.append(el('div', { class: 'muted small' }, 'no recorded session for this repo')); cards.append(card); continue; }
+    const s = ev.session;
+    card.append(el('div', { class: 'muted small' }, `${ev.model || '?'} · CLI ${s.cliVersion || '?'}${s.effort ? ' · ' + s.effort : ''}`));
+    card.append(el('div', { class: 'big' }, fmt(ev.measured?.tokens || ev.estimatedTotal), el('small', {}, ev.measured ? 'tokens at first request' : 'est. tokens')));
+    card.append(el('div', { class: 'muted small', title: ev.path }, `${s.cwd === D.cwd ? 'this directory' : 'from ' + s.cwd} · ${new Date(s.startedAt).toLocaleDateString()}`));
+    cards.append(card);
+  }
+}
+function renderWarnings() {
+  const w = $('#warnings'); w.innerHTML = '';
+  if (D.warnings.length) w.append(el('div', { class: 'warn' }, D.warnings.map(x => el('div', {}, x))));
+}
+function renderAbout() {
+  $('#about').innerHTML = `Generated ${D.generatedAt} in ${D.scanMs} ms · ${D.sources.length} sources · ${D.pairs.length} comparisons. Token estimates use chars ÷ 4 on the recorded request text; measured totals come from the agents' own usage records. “Injected” means the file text appears verbatim in the first request; “in catalog” means only its name and description do; “behavior” means it steers the agent locally and is not sent. Settings and transcripts are shown with sensitive fields redacted, but this page still contains your private configuration: keep it local.`;
+}
+
+// ---------------------------------------------------------------- wiring
+$('#filter').value = state.filter; $('#onlyDiff').checked = state.onlyDiff; $('#hideAbsent').checked = state.hideAbsent;
+$('#filter').addEventListener('input', e => { state.filter = e.target.value; save(); renderStack(); });
+$('#onlyDiff').addEventListener('change', e => { state.onlyDiff = e.target.checked; save(); renderStack(); });
+$('#hideAbsent').addEventListener('change', e => { state.hideAbsent = e.target.checked; save(); renderStack(); });
+$('#expandAll').addEventListener('click', () => { document.querySelectorAll('#layers details').forEach(d => d.open = true); });
+$('#collapseAll').addEventListener('click', () => { document.querySelectorAll('#layers details').forEach(d => d.open = false); });
+$('#modeEst').addEventListener('click', () => { state.mode = 'est'; save(); renderComposition(); renderStack(); });
+$('#modeReport').addEventListener('click', () => { if (!state.report) { $('#reportBox').open = true; return; } state.mode = 'report'; save(); renderComposition(); renderStack(); });
+$('#reportApply').addEventListener('click', () => {
+  const rep = parseReport($('#reportText').value);
+  if (!rep) { $('#reportSummary').textContent = 'That does not look like a /context report (needs the “Estimated usage by category” table).'; return; }
+  state.report = rep; state.mode = 'report'; save();
+  $('#reportSummary').textContent = `${rep.categories.length} categories, ${rep.tools.length} tools, ${rep.skills.length} skills, ${rep.memory.length} memory files, ${rep.agents.length} agents.`;
+  renderComposition(); renderStack(); renderInspector();
+});
+$('#reportClear').addEventListener('click', () => { state.report = null; state.mode = 'est'; $('#reportText').value = ''; $('#reportSummary').textContent = ''; save(); renderComposition(); renderStack(); renderInspector(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#inspector').classList.remove('open'); if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); $('#filter').focus(); } });
+
+if (D.contextReport && !state.report) { const rep = parseReport(D.contextReport); if (rep) { state.report = rep; $('#reportText').value = D.contextReport; } }
+ROWS = buildRows();
+renderHeader(); renderWarnings(); renderComposition(); renderStack(); renderInspector(); renderTimeline(); renderAbout();
+console.log('context-stack ready', { sources: D.sources.length, pairs: D.pairs.length, rows: ROWS.length });
+})();
+</script>
+</body>
+</html>
