@@ -8,6 +8,9 @@ plus Claude's weekly and five-hour allowances. Spark and model-specific Claude
 allowances are separate and are not monitored.
 It also checks ResetBeacon's public forecast every 15 minutes for advance
 awareness of extra Codex resets, with clearly labeled third-party advisories.
+A private [notification portal](#notification-portal) shows what was sent and
+what is scheduled, and edits the [rules](#notification-rules) that decide which
+alerts are sent, how loudly, and when.
 
 The service starts automatically at **user login after a reboot**, continues
 without an open terminal or coding session, and resumes after sleep. It uses
@@ -23,10 +26,12 @@ From the desired dotfiles checkout, with Codex and Claude Code already signed in
 python3 _scripts/install-codex-limit-watch.py
 codex-limit-watch status
 launchctl print "gui/$(id -u)/com.kvams.codex-limit-watch"
+launchctl print "gui/$(id -u)/com.kvams.codex-limit-watch.web"
 ```
 
-The installer copies the command, Python implementation, and LaunchAgent to
-`~/.local/bin`, `~/.local/lib/codex-limit-watch`, and `~/Library/LaunchAgents`.
+The installer copies the command, the watcher and portal modules, the portal's
+web assets, and both LaunchAgents to `~/.local/bin`,
+`~/.local/lib/codex-limit-watch`, and `~/Library/LaunchAgents`.
 It replaces the old three Stow links themselves, preserving the source checkout.
 Runtime files are independent of the worktree and remain available if it is
 removed. The regular Stow package list leaves these installed files alone;
@@ -43,7 +48,8 @@ work is complete. There is no one-shot completion or rearming step.
 `python3 _scripts/install-codex-limit-watch.py --target /tmp/example-home --no-start`
 installs an isolated copy for inspection without changing launchd.
 
-Stop the service persistently with:
+Stop the service persistently with (repeat with `com.kvams.codex-limit-watch.web`
+to stop the portal):
 
 ```bash
 launchctl disable "gui/$(id -u)/com.kvams.codex-limit-watch"
@@ -90,6 +96,41 @@ a surprise reset followed by new usage entirely between samples, with no new
 window timestamp, cannot be proven. Missed scheduled rollovers can be detected
 on the next successful live read. A deadline passing by itself does not prove
 that the provider actually reset the allowance.
+
+## Notification rules
+
+`~/.config/codex-limit-watch/rules.json` (schema `version: 1`) decides which
+alerts are sent, at which ntfy priority, through which channel, and when. Edit it
+from the portal; it is a private local file (mode 0600, no symlink), like
+`ntfy.json`. **Without the file the watcher behaves exactly as before**: every
+rule on, priority High, iPhone and Mac, every window and reminder, an 80%/48 h
+forecast threshold, and a 15-minute health delay. An invalid file never silences
+alerts: the watcher falls back to those defaults and reports `rules.json invalid`
+in `status` and `watch.log`.
+
+| Rule | Alert | Its own settings |
+| --- | --- | --- |
+| `reset` | Allowance back to 100% | which of the four windows |
+| `timing` | Next reset time changed | minimum move: any, 1 h, 6 h or 1 day |
+| `bank_available` | Banked reset available | none |
+| `bank_expiry` | Banked reset expiring | which of the seven reminder offsets |
+| `news` | Official reset news | none |
+| `forecast` | Extra-reset advisory | 48 h threshold 50-95%, one per 24, 48 or 72 h |
+| `health` | Monitoring needs attention | failure delay 5, 15, 30 or 60 minutes |
+
+Every rule also has `on`, `priority` (ntfy 1 Min to 5 Urgent) and `channels`
+(`ntfy`, `mac`). Global `channels` pause a destination for every rule; they never
+change `ntfy.json`, whose `enabled` flag remains the explicit privacy approval.
+`quietHours` (`from`, `to`, `urgentBreaksThrough`) holds non-urgent alerts in the
+queue until the local end time, DST-aware, so per-channel receipts and retries
+stay intact. Each save increments `revision`; a save based on an older revision
+is refused rather than overwriting a newer edit.
+
+Every queued alert carries its rule and its window, reminder offset, time shift
+or forecast percentage. One pure function, `would_send(event, rules)`, decides
+delivery, and the portal's previews replay the same function, so a preview
+cannot disagree with what the watcher does. A muted alert is not sent; it is
+logged as muted. Manual tests and `send-current` bypass the rules.
 
 ## Banked-reset expiration reminders
 
@@ -209,11 +250,14 @@ publishing is an explicit action. Keep topics and credentials out of Git and
 shared output. The user's existing enabled destination also receives Claude
 alerts after installing this update.
 
-State and the durable alert queue contain normalized meter metadata and exact
-notification payloads only. They live in `~/.local/state/codex-limit-watch/`
-(directory `0700`, state/logs `0600`). Raw API responses, account emails, prompts,
-responses, project paths, and credentials are not stored or published. Logs
-rotate at approximately 1 MB with one previous file.
+State, the durable alert queue and the sent-alert log contain normalized meter
+metadata and exact notification payloads only. They live in `~/.local/state/codex-limit-watch/`
+(directory `0700`, state/logs `0600`). `delivered.jsonl` records each finished
+alert: rule, title, message, priority, its tags, and the time each channel
+succeeded, or `muted`. Raw API responses, account emails, prompts, responses,
+project paths, and credentials are not stored or published. Logs rotate at
+approximately 1 MB with one previous file. The log starts with this version;
+earlier alerts were never recorded.
 
 Each check saves observed windows and queued events **before** publishing. It
 records success separately for ntfy and macOS. A failed channel retries without
@@ -243,17 +287,20 @@ pass raw provider responses or credentials to publishers or durable state.
 | `check` | Read live sources once, queue changes, retry pending delivery. launchd runs this every minute. |
 | `status [--json]` | Inspect saved metadata without polling or mutation. JSON includes per-source success/error timestamps. |
 | `send-current` | Send both live account meters to ntfy without moving reset baselines. |
-| `test-notification` | Send an explicitly labeled test through all enabled channels. |
+| `test-notification [--rule ID]` | Send an explicitly labeled test through all enabled channels, or through one rule's channels at its priority. |
 | `configure-ntfy`, `enable-ntfy` | Configure/enable the existing private delivery adapter. |
+| `serve [--port N]` | Run the notification portal on 127.0.0.1 (the web LaunchAgent runs this). |
 
 Environment overrides for isolated verification:
 `CODEX_LIMIT_WATCH_STATE_DIR`, `CODEX_LIMIT_WATCH_NTFY_CONFIG`,
-`CODEX_LIMIT_WATCH_CODEX`, and `CODEX_LIMIT_WATCH_LIBEXEC`.
+`CODEX_LIMIT_WATCH_RULES`, `CODEX_LIMIT_WATCH_CODEX`, and
+`CODEX_LIMIT_WATCH_LIBEXEC`.
 
 ```bash
 python3 -B _scripts/test-codex-limit-watch.py
 python3 -B _scripts/test-local-config.py
 plutil -lint STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.plist
+plutil -lint STOWED/codex-limit-watch/Library/LaunchAgents/com.kvams.codex-limit-watch.web.plist
 shellcheck STOWED/codex-limit-watch/.local/bin/codex-limit-watch _scripts/stowfile.sh
 bash _scripts/validate-mermaid.sh _docs/architecture/system-overview.md
 git diff --check
@@ -264,7 +311,59 @@ and ad hoc resets, malformed data, migration, independent provider failures,
 queue persistence and per-channel retries, native authentication initialization,
 news deduplication, banked-reset thresholds and stale-reminder cancellation,
 forecast validity and cancellation, advisory caps, rate-limit backoff, secret handling,
-and an installed copy running outside the checkout. Live checks must separately
+rules validation, file permissions and revisions, `would_send`, quiet-hours
+holds across the DST change, rule priorities, the sent-alert log and its
+rotation, `upcoming()`, the portal API's origin, host, Tailscale-login, conflict
+and rate-limit checks, preview parity with `would_send`, the absence of the
+ntfy topic from every response, and installed copies of the watcher and portal
+running outside the checkout. Live checks must separately
 verify actual account access, launchd scheduling, and notification submission.
 A real reboot, sleep/wake cycle, provider-triggered reset, or physical-iPhone
 notification is a distinct verification boundary.
+
+## Notification portal
+
+`com.kvams.codex-limit-watch.web` keeps `codex-limit-watch serve` running on
+`http://127.0.0.1:8779/`. On a desktop browser, `/` is **Horizon**: seven days of
+logged alerts and seven days of scheduled ones (expiry reminders and resets of
+windows in use) on one timeline, with each rule's settings beside the selected
+alert. `/settings` is **Settings**: every rule, delivery switch and quiet hours on
+one sheet. Both screens edit one draft; nothing changes until **Save** (or ⌘S),
+and until then Horizon and the last-7-days count preview the draft. On a phone
+(700 px or narrower), `/` is **Pocket**: meters, the next notification, a noise
+preset (Essential, Balanced, Everything, with last week's count for each), and
+one sheet per rule. Pocket saves switches and presets immediately with Undo, and
+saves a sheet when it closes.
+
+The portal reads `state.json`, `watch.log` and `delivered.jsonl`, and writes
+only `rules.json`. Sends from it are labeled tests. It never shows the ntfy
+topic or token (only a masked form) and never edits `ntfy.json`.
+
+### iPhone access
+
+The server listens on loopback only. To reach it from the iPhone over your
+tailnet, add a private route and tell the portal the exact origin and your
+Tailscale login, like Later's web server:
+
+```bash
+tailscale serve status
+tailscale serve --bg --https=8779 http://127.0.0.1:8779
+install -m 600 /dev/null ~/.config/codex-limit-watch/portal.json
+cat > ~/.config/codex-limit-watch/portal.json <<'JSON'
+{"allowedOrigins": ["https://YOUR-MAC.YOUR-TAILNET.ts.net:8779"], "tailscaleUser": "you@example.com"}
+JSON
+launchctl kickstart -k "gui/$(id -u)/com.kvams.codex-limit-watch.web"
+```
+
+Proxied requests must carry that exact host and the `Tailscale-User-Login`
+header Tailscale adds for your login; any other host or Origin gets 403.
+Changes also require a same-origin JSON request with the portal's
+`X-Limit-Watch` header. `portal.json` is local and untracked (0600, no
+symlink); `serve --allowed-origin … --tailscale-user …` overrides it.
+
+### Checking against ntfy
+
+`python3 _scripts/check-limit-watch-ntfy-parity.py` compares the portal's last
+12 hours of sent alerts with ntfy.sh's message cache for your topic. It reads
+the topic from `ntfy.json` and never prints it. It becomes meaningful 12 hours
+after the first alert is logged.
