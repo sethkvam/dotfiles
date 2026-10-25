@@ -5,9 +5,11 @@ Run:  python3 -B _scripts/context-stack/test_context_stack.py
 """
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -92,6 +94,37 @@ def make_fixture(root: Path):
         {"type": "api-request", "sessionId": "s1", "timestamp": "2026-10-24T10:00:00Z", "version": "2.1.309", "querySource": "sdk", "shapeHash": "h1", "params": {"model": "claude-fable-5-1", "output_config": {"effort": "medium"}, "max_tokens": 64000, "betas": ["x"]}, "keep": 0, "tail": ["b1", "b2"]},
         {"type": "assistant", "message": {"model": "claude-fable-5-1", "usage": {"input_tokens": 2, "cache_creation_input_tokens": 20000, "cache_read_input_tokens": 5000}}},
     ])
+    # Session picker: an older session per agent, the newest ones in a sibling worktree, and files that are never
+    # sessions of this directory. Write times decide "newest".
+    (repo / "sub").mkdir()
+    wt = root / "wt"
+    quiet = ["-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+    subprocess.run(["git", "-C", str(repo), *quiet, "commit", "-q", "--allow-empty", "--no-verify", "-m", "init"], check=True)
+    subprocess.run(["git", "-C", str(repo), *quiet, "worktree", "add", "-q", "--detach", str(wt)], check=True)
+
+    def claude_session(sid, cwd, model, prompt):
+        return [{"type": "user", "timestamp": "2026-10-23T09:00:00Z", "cwd": str(cwd), "version": "2.1.300", "message": {"role": "user", "content": prompt}},
+                {"type": "api-request-shape", "shapeHash": "h0", "shape": {"system": [{"type": "text", "text": "You are Claude Code."}], "tools": []}},
+                {"type": "api-request", "sessionId": sid, "timestamp": "2026-10-23T09:00:01Z", "version": "2.1.300", "shapeHash": "h0", "params": {"model": model}, "tail": []},
+                {"type": "assistant", "message": {"model": model, "usage": {"input_tokens": 3, "cache_creation_input_tokens": 7000, "cache_read_input_tokens": 0}}}]
+    jsonl(sessions / "rollout-b.jsonl", [
+        {"type": "session_meta", "payload": {"id": "sess-0", "cli_version": "0.163.0", "cwd": str(repo / "sub"), "timestamp": "2026-10-23T09:00:00Z"}},
+        {"type": "turn_context", "payload": {"model": "gpt-5"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Rotate %s today" % SECRET}]}},
+        {"type": "event_msg", "payload": {"type": "token_count", "info": {"last_token_usage": {"input_tokens": 9000}}}},
+    ])
+    jsonl(sessions / "rollout-wt.jsonl", [{"type": "session_meta", "payload": {"cwd": str(wt), "timestamp": "2026-10-24T11:00:00Z"}}])
+    jsonl(sessions / "rollout-elsewhere.jsonl", [{"type": "session_meta", "payload": {"cwd": str(root / "elsewhere"), "timestamp": "2026-10-24T11:00:00Z"}}])
+    jsonl(sessions / "rollout-guardian.jsonl", [{"type": "session_meta", "payload": {"cwd": str(repo), "parent_thread_id": "sess-1", "source": {"subagent": {"other": "guardian"}}}}])
+    jsonl(proj / "s0.jsonl", claude_session("s0", repo, "claude-haiku-5-5", "Older question"))
+    wt_proj = home / ".claude/projects" / cs.claude_project_slug(wt.resolve())  # git lists worktrees by their resolved path
+    wt_proj.mkdir()
+    jsonl(wt_proj / "w1.jsonl", claude_session("w1", wt, "claude-fable-5-1", "Worktree question"))
+    (proj / "s1/subagents").mkdir(parents=True)
+    shutil.copy(proj / "s1.jsonl", proj / "s1/subagents/agent-a1.jsonl")
+    now = time.time()
+    for path, age in ((sessions / "rollout-a.jsonl", 60), (proj / "s1.jsonl", 60), (sessions / "rollout-b.jsonl", 3600), (proj / "s0.jsonl", 3600)):
+        os.utime(path, (now - age, now - age))
     return home, repo
 
 
@@ -183,6 +216,27 @@ class CollectorTests(unittest.TestCase):
         self.assertTrue(all(s["lines"] is None for s in skills))
         self.assertTrue(all(s["evidence"]["state"] != "absent" for s in skills))
         self.assertIsNotNone(next(s for s in lite["sources"] if s["key"] == "instructions:repo")["lines"])
+
+    def test_session_list_orders_ranks_and_describes(self):
+        lists = self.data["sessions"]
+        self.assertEqual([(e["id"], e["rank"], e["auto"]) for e in lists["codex"]], [("rollout-wt", 0, False), ("rollout-a", 2, True), ("rollout-b", 1, False)],
+                         "newest first; a sibling worktree is listed but never auto-selected; another folder and a spawned guardian thread are left out")
+        self.assertEqual([(e["id"], e["rank"], e["auto"]) for e in lists["claude"]], [("w1", 0, False), ("s1", 2, True), ("s0", 2, False)],
+                         "a subagent transcript is not a session")
+        older = next(e for e in lists["codex"] if e["id"] == "rollout-b")
+        self.assertEqual((older["model"], older["cliVersion"], older["measured"], older["firstPrompt"]), ("gpt-5", "0.163.0", 9000, "Rotate [REDACTED TOKEN] today"))
+        older = next(e for e in lists["claude"] if e["id"] == "s0")
+        self.assertEqual((older["model"], older["cliVersion"], older["measured"], older["firstPrompt"]), ("claude-haiku-5-5", "2.1.300", 7003, "Older question"))
+        self.assertEqual(lists["selected"], {"codex": "rollout-a", "claude": "s1"})
+
+    def test_explicit_session_ids_and_fallback(self):
+        data = cs.collect(self.repo, self.home, codex_id="rollout-b", claude_id="s0")
+        self.assertEqual(data["sessions"]["selected"], {"codex": "rollout-b", "claude": "s0"})
+        self.assertEqual(data["evidence"]["codex"]["measured"]["tokens"], 9000)
+        self.assertEqual(data["evidence"]["claude"]["model"], "claude-haiku-5-5")
+        data = cs.collect(self.repo, self.home, codex_id="rollout-gone", claude_id="../s0")
+        self.assertEqual(data["sessions"]["selected"], {"codex": "rollout-a", "claude": "s1"}, "unknown ids fall back to the newest; ids never become paths")
+        self.assertEqual(sum("rollout-gone" in w or "../s0" in w for w in data["warnings"]), 2)
 
     def test_render_is_self_contained(self):
         page = cs.render(self.data)

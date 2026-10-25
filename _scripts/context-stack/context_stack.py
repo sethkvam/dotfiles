@@ -31,6 +31,7 @@ import tomllib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 HERE = Path(__file__).resolve().parent
 MAX_FILE = 512_000          # bytes of a source file we read
@@ -675,42 +676,243 @@ def _norm(path: str) -> str:
         return path
 
 
-def find_codex_rollout(scan: Scan) -> Path | None:
-    targets = {str(scan.cwd), str(scan.repo), str(scan.main_repo)}
-    best = None
+# ----------------------------------------------------------------------------
+# session discovery: which recorded sessions belong to this directory
+
+SESSION_HEAD_BYTES = 4_000_000   # bytes of a transcript (or rollout prefix) read to place or describe it
+SESSION_LIST_LIMIT = 30          # sessions offered per agent in the page's picker
+SESSION_FIELDS = ("id", "path", "started", "updated", "cwd", "model", "cliVersion", "firstPrompt", "rank", "measured", "sizeBytes", "auto")
+CLAUDE_HEAD_RECORD = re.compile(rb'"type":\s*"(?:user|assistant|api-request|api-request-shape)"')
+
+
+def session_scope(scan: Scan) -> list[tuple[str, int]]:
+    """Launch directories a session can belong to, with the rank a session launched there gets:
+    2 this directory, 1 this checkout or the main one, 0 another worktree of the same main repository."""
+    trees = [_norm(line[len("worktree "):]) for line in git(scan.cwd, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")]
+    return [(str(scan.cwd), 2), (str(scan.repo), 1), (str(scan.main_repo), 1)] + [(t, 0) for t in trees if t]
+
+
+def session_rank(scope: list[tuple[str, int]], cwd: str) -> int | None:
+    """Rank of a session launched in `cwd`. The deepest matching directory wins; a subfolder ranks at most 1."""
+    hits = [(len(base), rank, cwd == base) for base, rank in scope if cwd and (cwd == base or cwd.startswith(base.rstrip("/") + "/"))]
+    if not hits:
+        return None
+    _, rank, exact = max(hits)
+    return rank if exact else min(rank, 1)
+
+
+def _auto_session(entry: dict, exclude: str | None = None) -> bool:
+    """The one auto-select rule: the newest session launched in this directory or checkout (rank >= 1)."""
+    return (entry["rank"] or 0) >= 1 and entry["id"] != exclude
+
+
+def _prompt_line(text: str) -> str:
+    text = re.sub(r"\s+", " ", scrub(text)).strip()
+    return text if len(text) <= 120 else text[:119] + "…"
+
+
+def codex_rollout_head(path: Path) -> dict | None:
+    """The first record of a rollout (session_meta). Discovery reads nothing else of each file."""
+    try:
+        with open(path, "rb") as fh:
+            first = json.loads(fh.readline())
+    except (OSError, ValueError):
+        return None
+    p = first.get("payload") if isinstance(first, dict) else None
+    if not isinstance(p, dict):
+        return None
+    source = p.get("source")
+    return dict(path=str(path), id=path.stem, cwd=p.get("cwd") or "", started=p.get("timestamp") or first.get("timestamp"),
+                cliVersion=p.get("cli_version"), spawned=bool(p.get("parent_thread_id") or (isinstance(source, dict) and "subagent" in source)))
+
+
+def codex_candidates(scan: Scan, scope: list | None = None) -> list[dict]:
+    """Rollouts launched in this directory, its checkouts or a sibling worktree, newest write first.
+    Threads spawned by another thread (guardian reviews, subagents) are not sessions of their own."""
+    scope = scope or session_scope(scan)
+    out = []
     for f in glob.glob(str(scan.home / ".codex/sessions/*/*/*/*.jsonl")):
+        head = codex_rollout_head(Path(f))
+        rank = session_rank(scope, _norm(head["cwd"])) if head and not head["spawned"] else None
+        if rank is None:
+            continue
         try:
-            with open(f, "rb") as fh:
-                first = json.loads(fh.readline())
-            cwd = _norm((first.get("payload") or {}).get("cwd", ""))
-        except (OSError, ValueError):
+            st = os.stat(f)
+        except OSError:
             continue
-        rank = 2 if cwd in targets else 1 if cwd.startswith(str(scan.main_repo)) or str(scan.main_repo).startswith(cwd or "\0") else 0
-        if rank == 0:
+        out.append(head | dict(rank=rank, mtime=st.st_mtime, sizeBytes=st.st_size))
+    return sorted(out, key=lambda c: c["mtime"], reverse=True)
+
+
+def codex_rollout_summary(path: Path) -> dict:
+    """Model, first prompt and first measured request, read only up to the first token_count event."""
+    out = dict(model=None, firstPrompt=None, measured=None)
+    budget = SESSION_HEAD_BYTES
+    try:
+        with open(path, "rb") as fh:
+            for _ in range(MAX_RECORDS):
+                line = fh.readline(budget)
+                budget -= len(line)
+                if not line:
+                    break
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                kind, p = (rec.get("type"), rec.get("payload") or {}) if isinstance(rec, dict) else (None, {})
+                if kind == "turn_context":
+                    out["model"] = out["model"] or p.get("model")
+                elif kind == "response_item" and p.get("type") == "message" and p.get("role") == "user" and out["firstPrompt"] is None:
+                    texts = [c.get("text") for c in p.get("content") or [] if isinstance(c, dict) and c.get("text")]
+                    out["firstPrompt"] = next((_prompt_line(t) for t in texts if classify(t, "user")[0] == "user"), None)
+                elif kind == "event_msg" and p.get("type") == "token_count":
+                    info = p.get("info") or {}
+                    last = info.get("last_token_usage") or info.get("total_token_usage") or {}
+                    if last.get("input_tokens"):
+                        out["measured"] = last["input_tokens"]
+                        break
+                elif kind == "event_msg" and p.get("type") in ("task_complete", "task_completed"):
+                    break
+    except OSError:
+        pass
+    return out
+
+
+def find_codex_rollout(scan: Scan) -> Path | None:
+    return next((Path(c["path"]) for c in codex_candidates(scan) if _auto_session(c)), None)
+
+
+def _claude_prompt(content) -> str:
+    parts = [content] if isinstance(content, str) else [c.get("text") or "" for c in content or [] if isinstance(c, dict) and c.get("type") == "text"]
+    return " ".join(p.strip() for p in parts if p.strip() and not p.lstrip().startswith("<"))
+
+
+def claude_transcript_head(path: Path) -> dict | None:
+    """What the first SESSION_HEAD_BYTES of a transcript say. `valid` is the discovery test (a recorded request
+    shape and a model reply); the rest describes the session. Only records of the four types needed are parsed."""
+    head = dict(path=str(path), id=path.stem, started=None, cwd="", model=None, cliVersion=None, firstPrompt=None, measured=None, valid=False)
+    shape = replied = False
+    request_model = reply_model = None
+    budget = SESSION_HEAD_BYTES
+    try:
+        with open(path, "rb") as fh:
+            while not (shape and replied):
+                line = fh.readline(budget)
+                budget -= len(line)
+                if not line:
+                    break
+                if head["started"] and not CLAUDE_HEAD_RECORD.search(line):
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(rec, dict):
+                    continue
+                head["started"] = head["started"] or rec.get("timestamp")
+                head["cwd"] = head["cwd"] or rec.get("cwd") or ""
+                head["cliVersion"] = head["cliVersion"] or rec.get("version")
+                kind, msg = rec.get("type"), rec.get("message") if isinstance(rec.get("message"), dict) else {}
+                if kind == "api-request-shape":
+                    shape = True
+                elif kind == "api-request":
+                    request_model = request_model or (rec.get("params") or {}).get("model")
+                elif kind == "user" and head["firstPrompt"] is None and not rec.get("isMeta"):
+                    head["firstPrompt"] = _prompt_line(_claude_prompt(msg.get("content"))) or None
+                elif kind == "assistant" and not replied:
+                    replied, reply_model = True, msg.get("model")
+                    u = msg.get("usage") or {}
+                    head["measured"] = sum(u.get(k, 0) or 0 for k in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")) or None
+    except OSError:
+        return None
+    head["model"], head["valid"] = request_model or reply_model, shape and replied
+    return head
+
+
+def claude_candidates(scan: Scan, scope: list | None = None) -> list[dict]:
+    """Transcripts in the project folders of this directory, its checkouts (and their subfolders) and sibling
+    worktrees, newest write first. Only `<slug>/*.jsonl` is globbed, so subagent transcripts under
+    `<slug>/<session>/subagents/` are never sessions of their own."""
+    scope = scope or session_scope(scan)
+    root = scan.home / ".claude/projects"
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return []
+    slugs = [(claude_project_slug(Path(base)), rank) for base, rank in scope] + [(claude_project_slug(scan.given_cwd), 2)]
+    out = []
+    for name in names:
+        hits = [(len(slug), rank, name == slug) for slug, rank in slugs if name == slug or name.startswith(slug + "-")]
+        if not hits:
             continue
-        key = (rank, os.path.getmtime(f))
-        if best is None or key > best[0]:
-            best = (key, f)
-    return Path(best[1]) if best else None
+        _, rank, exact = max(hits)
+        for f in glob.glob(str(root / glob.escape(name) / "*.jsonl")):
+            try:
+                st = os.stat(f)
+            except OSError:
+                continue
+            out.append(dict(path=f, id=Path(f).stem, rank=rank if exact else min(rank, 1), mtime=st.st_mtime, sizeBytes=st.st_size))
+    return sorted(out, key=lambda c: c["mtime"], reverse=True)
+
+
+def _claude_entry(cand: dict, scope: list) -> dict | None:
+    """A candidate described by its transcript head and re-ranked by its recorded cwd; None when not loadable."""
+    head = claude_transcript_head(Path(cand["path"]))
+    if not head or not head["valid"]:
+        return None
+    return cand | head | dict(rank=session_rank(scope, _norm(head["cwd"])) if head["cwd"] else cand["rank"])
 
 
 def find_claude_transcript(scan: Scan, exclude: str | None = None) -> Path | None:
-    candidates = []
-    for base in dict.fromkeys([scan.given_cwd, scan.cwd, scan.repo, scan.main_repo]):
-        folder = scan.home / ".claude/projects" / claude_project_slug(base)
-        candidates += glob.glob(str(folder / "*.jsonl"))
-    candidates.sort(key=os.path.getmtime, reverse=True)
-    for f in candidates:
-        if exclude and Path(f).stem == exclude:
-            continue
-        try:
-            with open(f, "rb") as fh:
-                head = fh.read(4_000_000)
-            if b'"api-request-shape"' in head and b'"type":"assistant"' in head or b'"type": "assistant"' in head:
-                return Path(f)
-        except OSError:
-            continue
+    scope = session_scope(scan)
+    for cand in claude_candidates(scan, scope):
+        entry = _claude_entry(cand, scope) if _auto_session(cand, exclude) else None
+        if entry and _auto_session(entry, exclude):
+            return Path(cand["path"])
     return None
+
+
+def list_sessions(scan: Scan, exclude_claude: str | None = None, limit: int = SESSION_LIST_LIMIT) -> dict:
+    """Recent sessions per agent for the page's picker, newest write first, the auto-selected one marked `auto`
+    (it is kept even when older than `limit` others). Reads stay bounded: one record per rollout to place it and,
+    for listed rollouts only, up to the first token_count event; the first SESSION_HEAD_BYTES of a transcript."""
+    scope = session_scope(scan)
+    out = {}
+    for agent, cands, exclude in (("codex", codex_candidates(scan, scope), None), ("claude", claude_candidates(scan, scope), exclude_claude)):
+        entries, auto_seen = [], False
+        for cand in cands:
+            full = len(entries) >= limit
+            if full and (auto_seen or not _auto_session(cand, exclude)):
+                if auto_seen:
+                    break
+                continue
+            entry = cand | codex_rollout_summary(Path(cand["path"])) if agent == "codex" else _claude_entry(cand, scope)
+            if entry is None or entry["rank"] is None:
+                continue
+            entry["auto"] = not auto_seen and _auto_session(entry, exclude)
+            if full and not entry["auto"]:
+                continue
+            auto_seen = auto_seen or entry["auto"]
+            entry["updated"] = datetime.fromtimestamp(entry["mtime"], timezone.utc).isoformat(timespec="seconds")
+            entries.append({k: entry.get(k) for k in SESSION_FIELDS})
+        out[agent] = entries
+    return out
+
+
+def choose_session(scan: Scan, sessions: dict, agent: str, wanted: str | None, given: Path | None, notes: list[str]) -> Path | None:
+    """The session to read: an id picked in the page, else the --<agent>-session file, else the auto-selected one.
+    Ids are only ever matched against discovered file names, never turned into paths."""
+    if wanted:
+        hit = next((e["path"] for e in sessions[agent] if e["id"] == wanted), None)
+        if hit is None:  # older than the listed sessions
+            hit = next((c["path"] for c in (codex_candidates if agent == "codex" else claude_candidates)(scan) if c["id"] == wanted), None)
+        if hit:
+            return Path(hit)
+        notes.append(f"{'Codex' if agent == 'codex' else 'Claude Code'} session “{wanted[:80]}” is not recorded for this directory; "
+                     f"showing {'the --' + agent + '-session file' if given else 'the newest'} instead.")
+    if given:
+        return given
+    return next((Path(e["path"]) for e in sessions[agent] if e["auto"]), None)
 
 
 # ----------------------------------------------------------------------------
@@ -825,13 +1027,15 @@ def build_pairs(scan: Scan) -> list[dict]:
 # assembly
 
 def collect(cwd: Path, home: Path, codex_session: Path | None = None, claude_session: Path | None = None,
-            context_report: Path | None = None, exclude_claude_session: str | None = None) -> dict:
+            context_report: Path | None = None, exclude_claude_session: str | None = None,
+            codex_id: str | None = None, claude_id: str | None = None) -> dict:
     started = time.perf_counter()
     scan = Scan(cwd, home)
     scan.run()
     evidence: dict[str, dict | None] = {"codex": None, "claude": None}
     notes = []
-    codex_path = codex_session or find_codex_rollout(scan)
+    sessions = list_sessions(scan, exclude_claude_session)
+    codex_path = choose_session(scan, sessions, "codex", codex_id, codex_session, notes)
     if codex_path:
         try:
             evidence["codex"] = read_codex_rollout(codex_path)
@@ -839,7 +1043,8 @@ def collect(cwd: Path, home: Path, codex_session: Path | None = None, claude_ses
             notes.append(f"Codex rollout unreadable: {exc}")
     else:
         notes.append("No Codex session recorded for this repository. Pass --codex-session to point at a rollout.")
-    claude_path = claude_session or find_claude_transcript(scan, exclude_claude_session)
+    claude_path = choose_session(scan, sessions, "claude", claude_id, claude_session, notes)
+    sessions["selected"] = {"codex": codex_path.stem if codex_path else None, "claude": claude_path.stem if claude_path else None}
     if claude_path:
         try:
             evidence["claude"] = read_claude_transcript(claude_path, scan.home)
@@ -869,6 +1074,7 @@ def collect(cwd: Path, home: Path, codex_session: Path | None = None, claude_ses
         repoName=scan.main_repo.name, branch=git(scan.cwd, "branch", "--show-current") or "(detached)",
         layers=[dict(id=i, label=l, note=n) for i, l, n in LAYERS], kinds=[dict(id=i, label=l) for i, l in KINDS],
         sources=scan.sources, pairs=pairs, evidence=evidence, contextReport=report_text,
+        sessions=sessions,
         warnings=scan.warnings + notes, scanMs=round((time.perf_counter() - started) * 1000),
         versions=dict(python=sys.version.split()[0]),
     )
@@ -922,8 +1128,9 @@ def main(argv=None) -> int:
     if not args.cwd.is_dir() or not args.home.is_dir():
         ap.error("--cwd and --home must be directories")
 
-    def build():
-        data = collect(args.cwd, args.home, args.codex_session, args.claude_session, args.context_report, args.exclude_claude_session)
+    def build(codex_id=None, claude_id=None):
+        data = collect(args.cwd, args.home, args.codex_session, args.claude_session, args.context_report, args.exclude_claude_session,
+                       codex_id=codex_id, claude_id=claude_id)
         return lighten(data) if args.lite else data
 
     data = build()
@@ -953,13 +1160,27 @@ def main(argv=None) -> int:
             pass
 
         def do_GET(self):
-            if self.path.split("?")[0] not in ("/", "/index.html"):
+            url = urlsplit(self.path)
+            # Loopback only: the socket is bound to 127.0.0.1, and a foreign Host (DNS rebinding) is refused.
+            if (self.headers.get("Host") or "").rsplit(":", 1)[0] not in ("127.0.0.1", "localhost"):
+                self.send_response(403)
+                self.end_headers()
+                return
+            if url.path == "/api/sessions":
+                body = json.dumps(list_sessions(Scan(args.cwd, args.home), args.exclude_claude_session), ensure_ascii=False).encode("utf-8")
+                ctype = "application/json; charset=utf-8"
+            elif url.path in ("/", "/index.html"):
+                query = parse_qs(url.query)
+                data = build(codex_id=(query.get("codex") or [None])[0], claude_id=(query.get("claude") or [None])[0])
+                data["live"] = True  # the page may switch sessions through ?codex=&claude=
+                body = render(data).encode("utf-8")
+                ctype = "text/html; charset=utf-8"
+            else:
                 self.send_response(404)
                 self.end_headers()
                 return
-            body = render(build()).encode("utf-8")
             self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Type", ctype)
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
             self.wfile.write(body)

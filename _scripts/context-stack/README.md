@@ -54,9 +54,26 @@ configuration is written.
 | Catalog membership | skill names and paths parsed from the catalog block | `skill_listing.names`, tool names from `deferred_tools_delta` |
 | Files on disk | `~/.codex/{AGENTS.md,config.toml,hooks.json,rules,skills,.system,plugins/cache}`, `~/.agents/{AGENTS.md,skills}`, repo `AGENTS.md`/`AGENTS.override.md`, `.codex/config.toml`, `.agents/skills`, folder chain | `~/.claude/{CLAUDE.md,settings.json,skills,agents,rules,plugins}`, `~/.claude.json` MCP names, repo `CLAUDE.md`/`.claude/*`/`AGENTS.md` fallback, `.mcp.json`, auto-memory `MEMORY.md`, folder chain |
 
-The newest session whose recorded cwd is this directory, this repository, or
-its main checkout is used. Override with `--codex-session` /
-`--claude-session`. If none exists, that agent's column still shows what is
+**Which session.** By default each agent's newest session (by last write)
+launched in this directory, this checkout or the main checkout, or a subfolder
+of them, is used. Threads spawned by another thread never count: Codex rollouts
+with a `parent_thread_id` (guardian reviews, spawned agents) and Claude
+subagent transcripts under `<slug>/<session>/subagents/`. Each agent card has
+a dropdown of up to 30 recent sessions, grouped as this directory, this
+repository and other worktrees of the same main repository, each showing start
+time, model, CLI version, measured first-request tokens and the scrubbed first
+prompt. On a served page, choosing one reloads with `?codex=<id>&claude=<id>`
+(rollout file stem, transcript session id), so reload and Back keep it;
+**newest** clears the choice, and the last choice is remembered per repository
+and reapplied on a fresh visit while it is still listed. `GET /api/sessions`
+returns the lists, and the page refetches them when its tab regains focus. An
+id not recorded for this directory falls back to the newest with a warning. A
+static page lists the sessions but cannot switch; use `--codex-session` /
+`--claude-session` there. Discovery stays bounded: one record per rollout to
+place it, plus, for listed rollouts only, the records up to the first
+`token_count` event; at most the first 4 MB of a transcript. On this machine
+the lists for `~/.dotfiles` (319 rollouts, 111 transcripts) build in about
+60 ms. If no session exists, that agent's column still shows what is
 configured, marked "no session".
 
 Linking is by content: a source counts as **injected** when its text appears
@@ -81,7 +98,9 @@ same mechanism shows that Codex sends `developer_instructions` from
 
 Settings files are shown with `env`, headers and secret-looking keys redacted;
 all text passes a token-pattern scrub. The page still contains your private
-configuration and the first request of a real session. It is gitignored. Use
+configuration and the first request of a real session. It is gitignored. The
+server binds 127.0.0.1 and refuses requests whose `Host` is not `127.0.0.1` or
+`localhost`, so another website cannot read it through DNS rebinding. Use
 `--lite` for a smaller copy that drops skill bodies, trims long blocks and
 omits skills that neither agent lists.
 
@@ -93,13 +112,17 @@ make context-stack-test        # or python3 -B _scripts/context-stack/test_conte
 
 `python3 -B _scripts/check.py` runs the same suite with the rest of the repository checks.
 
-Eight tests build a disposable home and repository with a synthetic Codex
+Ten tests build a disposable home and repository with a synthetic Codex
 rollout and Claude transcript, then check: both sessions are discovered and
 measured; blocks are classified; instruction files are split and layered; the
 shared file is injected for Claude and not for Codex; disabled skills, catalog
 membership, MCP connection and hook execution are detected; shared symlinked
 skills pair as one file; secrets never reach the page; lite output drops only
-unlisted skill bodies. `--write-fixture-page` renders that fixture for a look at
+unlisted skill bodies. A second session per agent, a sibling git worktree, a
+spawned Codex thread, a Claude subagent transcript and a rollout from another
+folder check that the session list orders and ranks sessions, never
+auto-selects another worktree, and leaves out the rest; an explicit id loads
+that session, and an unknown one falls back to the newest with a warning. `--write-fixture-page` renders that fixture for a look at
 the viewer without real data.
 
 ## How this differs from the two earlier prototypes

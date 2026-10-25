@@ -38,6 +38,11 @@ header .where { color: var(--muted); }
 .agentcard b { font-size: 14px; }
 .agentcard .big { font-size: 20px; font-weight: 650; margin-top: 2px; }
 .agentcard .big small { font-size: 12px; font-weight: 400; color: var(--muted); margin-left: 6px; }
+.agentcard .picker { display: flex; gap: 4px; align-items: center; margin-top: 6px; }
+.agentcard .picker select { flex: 1; min-width: 0; max-width: 340px; font: 12px var(--sans); color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 2px 4px; }
+.agentcard .picker button { font-size: 12px; padding: 1px 7px; }
+.agentcard .picker :disabled { opacity: .6; cursor: not-allowed; }
+body.switching { cursor: progress; }
 section.block { padding: 14px 22px; border-bottom: 1px solid var(--line); }
 section.block h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; font-weight: 600; display: flex; gap: 12px; align-items: center; }
 section.block h2 .tools { margin-left: auto; display: flex; gap: 6px; text-transform: none; letter-spacing: 0; font-weight: 400; }
@@ -672,11 +677,12 @@ function renderHeader() {
   for (const a of AGENTS) {
     const ev = D.evidence[a]; const card = el('div', { class: 'agentcard ' + a });
     card.append(el('b', {}, AGENT_LABEL[a]));
-    if (!ev) { card.append(el('div', { class: 'muted small' }, 'no recorded session for this repo')); cards.append(card); continue; }
+    if (!ev) { card.append(el('div', { class: 'muted small' }, 'no recorded session for this repo')); appendSessionPicker(card, a); cards.append(card); continue; }
     const s = ev.session;
     card.append(el('div', { class: 'muted small' }, `${ev.model || '?'} · CLI ${s.cliVersion || '?'}${s.effort ? ' · ' + s.effort : ''}`));
     card.append(el('div', { class: 'big' }, fmt(ev.measured?.tokens || ev.estimatedTotal), el('small', {}, ev.measured ? 'tokens at first request' : 'est. tokens')));
     card.append(el('div', { class: 'muted small', title: ev.path }, `${s.cwd === D.cwd ? 'this directory' : 'from ' + s.cwd} · ${new Date(s.startedAt).toLocaleDateString()}`));
+    appendSessionPicker(card, a);
     cards.append(card);
   }
 }
@@ -687,6 +693,87 @@ function renderWarnings() {
 function renderAbout() {
   $('#about').innerHTML = `Generated ${D.generatedAt} in ${D.scanMs} ms · ${D.sources.length} sources · ${D.pairs.length} comparisons. Token estimates use chars ÷ 4 on the recorded request text; measured totals come from the agents' own usage records. “Injected” means the file text appears verbatim in the first request; “in catalog” means only its name and description do; “behavior” means it steers the agent locally and is not sent. Settings and transcripts are shown with sensitive fields redacted, but this page still contains your private configuration: keep it local.`;
 }
+
+// ---------------------------------------------------------------- session picker
+// One dropdown per agent card. Served pages switch through ?codex=<id>&claude=<id>, which rescans, so reload and
+// Back keep the choice. A static page lists the sessions but cannot switch.
+const SESSIONS = D.sessions || { codex: [], claude: [], selected: {} };
+const LIVE = !!D.live && /^https?:$/.test(location.protocol);
+const pickKey = storeKey + ':sessions';
+const loadPicks = () => { try { return JSON.parse(localStorage.getItem(pickKey) || '{}'); } catch (e) { return {}; } };
+const savePicks = picks => { try { localStorage.setItem(pickKey, JSON.stringify(picks)); } catch (e) {} };
+const RANK_LABEL = { 2: 'This directory', 1: 'This repository', 0: 'Other worktrees' };
+const pad2 = n => String(n).padStart(2, '0');
+function sessionLabel(e) {
+  const d = new Date(e.started || e.updated);
+  const when = isNaN(d) ? e.id : `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  const prompt = e.firstPrompt ? `"${e.firstPrompt.length > 60 ? e.firstPrompt.slice(0, 59) + '…' : e.firstPrompt}"` : null;
+  const tok = e.measured != null ? e.measured.toLocaleString('en-US') + ' tok' : null;
+  return [when, e.model || '?', (e.cliVersion || '?').replace(/\.0$/, ''), tok, prompt].filter(Boolean).join(' · ') + (e.auto ? ' (newest)' : '');
+}
+function sessionTitle(e) {
+  return [e.path, 'launched in ' + (e.cwd || '?'), `last written ${new Date(e.updated).toLocaleString()} · ${fmt(e.sizeBytes)} bytes`,
+    e.measured != null ? `first request: ${e.measured.toLocaleString('en-US')} tokens, measured by the agent` : 'first request: no usage record in the bytes read', e.firstPrompt].filter(Boolean).join('\n');
+}
+function appendSessionPicker(card, a) {
+  const list = SESSIONS[a] || []; const selected = SESSIONS.selected?.[a] || null;
+  if (!list.length && !selected) return;
+  const chosen = new URLSearchParams(location.search).get(a);
+  const auto = list.find(e => e.auto);
+  // autocomplete=off: Back/Forward must show the loaded session, not the browser's restored form value.
+  const sel = el('select', { 'aria-label': AGENT_LABEL[a] + ' session', autocomplete: 'off', onchange: () => chooseSession(a, sel.value) });
+  if (selected && !list.some(e => e.id === selected)) sel.append(el('option', { value: selected }, selected + ' (loaded)'));
+  for (const rank of [2, 1, 0]) {
+    const group = list.filter(e => e.rank === rank);
+    if (group.length) sel.append(el('optgroup', { label: RANK_LABEL[rank] }, group.map(e => el('option', { value: e.id, title: sessionTitle(e) }, sessionLabel(e)))));
+  }
+  sel.value = selected || '';
+  const newest = el('button', { onclick: () => chooseSession(a, null) }, 'newest');
+  if (!LIVE) {
+    sel.disabled = newest.disabled = true;
+    sel.title = newest.title = `Static page: pick a session with --${a}-session FILE, or serve the page (make context-stack) to switch here.`;
+  } else {
+    newest.disabled = !chosen && (!auto || auto.id === selected);
+    newest.title = newest.disabled ? 'Already showing the newest session' : 'Clear the choice and show the newest session';
+    sel.title = 'Recorded sessions for this directory, newest first. Tokens are the measured first request.';
+  }
+  card.append(el('div', { class: 'picker' }, sel, newest));
+}
+// Remembers the whole choice being navigated to, so a pick undone with Back cannot come back later.
+function chooseSession(a, id) {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set(a, id); else url.searchParams.delete(a);
+  savePicks(Object.fromEntries(AGENTS.filter(x => url.searchParams.get(x)).map(x => [x, url.searchParams.get(x)])));
+  document.body.classList.add('switching');
+  document.querySelectorAll('.picker select, .picker button').forEach(n => { n.disabled = true; });
+  location.assign(url.href);
+}
+// A remembered choice applies on a load without that parameter, never on Back/Forward, and only while it is listed.
+function applyRememberedSessions() {
+  if (!LIVE || performance.getEntriesByType?.('navigation')[0]?.type === 'back_forward') return;
+  const params = new URLSearchParams(location.search); const picks = loadPicks(); let changed = false;
+  for (const a of AGENTS) {
+    const id = picks[a];
+    if (!id || params.has(a) || id === SESSIONS.selected?.[a] || !(SESSIONS[a] || []).some(e => e.id === id)) continue;
+    params.set(a, id); changed = true;
+  }
+  if (changed) location.replace(location.pathname + '?' + params);
+}
+// Coming back to the tab refreshes the lists (no rescan), so a session started meanwhile shows up.
+let sessionsFetchedAt = Date.now();
+async function refreshSessions() {
+  if (!LIVE || Date.now() - sessionsFetchedAt < 5000) return;
+  sessionsFetchedAt = Date.now();
+  try {
+    const res = await fetch('/api/sessions', { cache: 'no-store' });
+    if (!res.ok) return;
+    const fresh = await res.json();
+    for (const a of AGENTS) SESSIONS[a] = fresh[a] || [];
+    renderHeader();
+  } catch (e) {}
+}
+window.addEventListener('focus', refreshSessions);
+applyRememberedSessions();
 
 // ---------------------------------------------------------------- wiring
 $('#filter').value = state.filter; $('#onlyDiff').checked = state.onlyDiff; $('#hideAbsent').checked = state.hideAbsent;
