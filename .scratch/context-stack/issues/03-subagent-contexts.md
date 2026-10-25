@@ -100,6 +100,31 @@ say so in the page. Keep the main two columns unchanged.
 
 ## Findings
 
-(empty)
+Claude Code 2.1.309, checked 2026-10-25 by spawning one `sweep` subagent from
+session `cf366883-5644-466c-83cf-411cff7ade87` (worktree slug
+`-Users-kvams--t3-worktrees--dotfiles-t3-221c53da`).
+
+- **Location.** `~/.claude/projects/<slug>/<sessionId>/subagents/agent-<agentId>.jsonl`
+  plus a sibling `agent-<agentId>.meta.json`. The parent transcript stays at
+  `<slug>/<sessionId>.jsonl`; `find_claude_transcript` globs only that level,
+  so subagent files are never mistaken for parents.
+- **Meta file.** `{"agentType": "sweep", "isBuiltIn": false, "description":
+  "<Agent tool description>", "toolUseId": "toolu_…", "spawnDepth": 1,
+  "requestShape": "foreground", "requestNonInteractive": true, "finished": true}`.
+  `toolUseId` is the parent's `Agent` tool_use id, which links the run to
+  `parentRecord`. `spawnDepth` covers nested spawns.
+- **Records.** Every record carries `isSidechain: true`, `agentId`, and the
+  parent's `sessionId`. The file has its own `api-request`, `api-request-shape`
+  (2 system blocks and 4 tools for `sweep`), `api-request-blob`, and
+  attachments `prompt_snapshot`, `instructions`, `sandbox_instructions`,
+  `environment`, `model`, `session_context`, `mcp_instructions_delta`,
+  `hook_success`. So the full block breakdown is available, parsed the same
+  way as a parent transcript.
+- **Measured.** First assistant usage: input 2, cache creation 8,285, cache
+  read 0 on `claude-haiku-5-5`, so 8,287 tokens for that sweep worker's first request.
+- **Older sessions.** No `subagents/` directories exist under
+  `-Users-kvams--dotfiles` sessions; either none spawned subagents or an older
+  CLI stored them elsewhere. Treat a missing directory as "no subagents".
+- **Codex.** Not yet checked; research item 2 still applies.
 
 ## Comments
