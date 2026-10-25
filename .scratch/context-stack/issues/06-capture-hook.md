@@ -110,6 +110,93 @@ Report elapsed time of the hook on a real transcript.
 
 ## Findings
 
-(empty)
+Checked 2026-10-25 against Claude Code 2.1.310 and codex-cli 0.164.0
+(`claude --version`, `codex --version`). The network allowed the doc fetches.
+
+1. **`/context` without a paste: partly.** No hook event and no status line
+   field carries the breakdown.
+   - Hooks (https://code.claude.com/docs/en/hooks): no input has per-category
+     counts. The only token field is `context_tokens`, which is a total. It
+     appears on `SessionStart` (resume or fork) and `PreModelSwitch`.
+   - Status line (https://code.claude.com/docs/en/statusline): `context_window`
+     has `total_input_tokens`, `total_output_tokens`, `context_window_size`,
+     `used_percentage`, `remaining_percentage` and `current_usage` (input,
+     output, cache creation, cache read). These are totals from the last
+     response, with no skills, tools or memory rows.
+   - `claude -p` (https://code.claude.com/docs/en/headless): `/context` is not
+     in the list of commands that work in `-p`. `claude --help` has no
+     context-export flag.
+   - `/context [all]` (https://code.claude.com/docs/en/commands) has no
+     output-file option.
+   - The Agent SDK has `getContextUsage()`, and a `/context` prompt sends back a
+     `context_usage` field (https://code.claude.com/docs/en/agent-sdk/typescript).
+     Both work only on a query the SDK itself runs. That means launching an
+     agent, which standing decision 2 rules out, and it cannot read the
+     interactive session that runs the hook.
+   - **The path that does exist:** when `/context` runs inside a session,
+     Claude Code writes the whole markdown report into the transcript. It is a
+     `{"type": "system", "subtype": "local_command"}` record whose `content`
+     is `<local-command-stdout>## Context Usage …` with the category, MCP tool,
+     custom agent, memory file and skill tables. The four such records in
+     `~/.claude/projects` are all from T3 Code sessions (`entrypoint: sdk-ts`,
+     2.1.289–2.1.301). None comes from the terminal CLI, so the CLI's record
+     shape is unverified.
+   - Design consequence: the page and `snapshot` read the newest recorded
+     report from the session transcript when no `--context-report` is given.
+     Running `/context` in the session is then enough, with no copy and paste.
+     The paste box stays for CLI sessions (unverified) and for reports from
+     elsewhere. This is still manual: someone has to run `/context`.
+2. **Claude hook inputs** (hooks doc, "Common input fields", "Stop input",
+   "SessionEnd input"):
+   - Every event gets `session_id`, `transcript_path`, `cwd`,
+     `hook_event_name`, `permission_mode`, and `prompt_id` once there is user
+     input.
+   - `SessionStart` adds `source` (`startup`, `resume`, `clear`, `compact`,
+     `fork`) and `model`.
+   - `Stop` adds `stop_hook_active`, `last_assistant_message`,
+     `background_tasks` and `session_crons`. `Stop` fires when the main agent
+     finishes responding. It does not fire after a user interrupt, and API
+     errors fire `StopFailure` instead.
+   - `SessionEnd` adds `reason` (`clear`, `resume`, `logout`,
+     `prompt_input_exit`, `other`) and has a 1.5 s default budget.
+   - Command hooks time out after 600 s by default. On `Stop`, exit 2 blocks the
+     stop; any other non-zero exit is a non-blocking error.
+   - `CLAUDE_PROJECT_DIR` is set to the launch directory.
+   - The docs warn that the transcript "may lag the in-memory conversation".
+   - Real `hook_success` attachments in 457 local transcripts (version 2.1.309
+     and earlier) show `PreToolUse`, `PostToolUse`, `Stop` (1,516),
+     `PostToolUseFailure` and `SessionStart` (906) firing. `SessionEnd` runs at
+     exit and is never recorded there.
+3. **Codex hooks** (https://learn.chatgpt.com/docs/hooks, the release reference
+   for 0.164.0):
+   - Events: `SessionStart`, `SessionEnd`, `Stop`, `UserPromptSubmit`,
+     `PreToolUse`, `PermissionRequest`, `PostToolUse`, `PreCompact`,
+     `PostCompact`, `SubagentStart`, `SubagentStop`, `Interrupt`.
+   - Every event gets `session_id`, `transcript_path` (the rollout path, or
+     `null`), `cwd`, `hook_event_name` and `model`. `Stop` adds `turn_id`,
+     `stop_hook_active` and `last_assistant_message`.
+   - Commands run with the session cwd as their working directory.
+   - `Stop` must print JSON or nothing on exit 0; plain text is invalid.
+   - `SessionEnd` has a 1 s default timeout and a 3 s maximum.
+   - Codex skips new or changed non-managed hooks until they are trusted in
+     `/hooks`.
+   - `~/.codex/hooks.json` is a Stow link to the tracked
+     `STOWED/agents/.codex/hooks.json`, which already registers `SessionStart`
+     and `Stop` (Orca, thread-island).
+   - So Codex gets the same `Stop` entry, with `--agent codex`.
+4. **Timing: `Stop` with an early-exit marker.**
+   - On `SessionStart` the transcript has no `api-request` and no usage yet.
+   - `SessionEnd` is a poor fit. Its budget is 1.5 s in Claude and 1–3 s in
+     Codex, and a snapshot takes about 1 s plus interpreter start. T3 sessions
+     stay open for days, and a crash or kill skips the event.
+   - The first `Stop` has both the first request and the first usage record.
+     Later `Stop`s exit on the marker.
+   - Because the transcript can lag, the hook writes nothing and retries on the
+     next `Stop` when the recorded session or its measured total is missing.
+   - The hook stays synchronous. The first turn pays about 1 s once, later turns
+     pay interpreter start plus a glob, and `-p` runs finish the capture.
+     Claude's `async: true` would kill an unfinished hook at `-p` teardown. A
+     hook-level `timeout: 15` guards the cases the script cannot, such as stdin
+     that never closes.
 
 ## Comments
