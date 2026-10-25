@@ -898,6 +898,234 @@ def lighten(data: dict, max_segment_chars: int = 2500) -> dict:
     return out
 
 
+# ----------------------------------------------------------------------------
+# snapshots and drift
+
+SNAPSHOT_SCHEMA = 1
+SNAPSHOT_DIR = Path("~/.local/state/context-stack/snapshots")
+SEGMENT_DRIFT = 0.05        # segment token changes at or below this fraction are not reported
+
+
+def scrub_all(value):
+    if isinstance(value, dict):
+        return {k: scrub_all(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [scrub_all(v) for v in value]
+    return scrub(value) if isinstance(value, str) else value
+
+
+def slim(data: dict) -> dict:
+    """Reduce collected data to a diffable snapshot: digests, sizes and token counts; no file text, block text, notes or descriptions."""
+    out = json.loads(json.dumps(data))
+    for s in out["sources"]:
+        s.pop("lines", None)
+        s.pop("note", None)
+        s["meta"].pop("description", None)
+    for p in out["pairs"]:
+        p.pop("opcodes", None)
+    for ev in out["evidence"].values():
+        if ev:
+            for seg in ev["segments"]:
+                seg.pop("text", None)
+            ev["catalog"] = [dict(name=c.get("name"), path=c.get("path", "")) for c in ev.get("catalog", [])]
+            ev["tools"] = [{k: t.get(k) for k in ("name", "namespace", "deferred", "tokens")} for t in ev.get("tools", [])]
+    tool = dict(version=git(HERE, "rev-parse", "--short", "HEAD") or "unknown", digest=sha(Path(__file__).read_bytes())[:16])
+    return {"schema": SNAPSHOT_SCHEMA, "tool": tool, **scrub_all(out)}
+
+
+def segment_key(seg: dict) -> tuple[str, str]:
+    """Segments match across snapshots by kind and label, ignoring trailing counts such as `· 42 skills`."""
+    return seg.get("kind", ""), re.sub(r" · \d+ \w+$", "", seg.get("label", ""))
+
+
+def write_snapshot(data: dict, root: Path) -> Path:
+    body = json.dumps(slim(data), ensure_ascii=False, indent=1)
+    folder = root / data["repoName"]
+    folder.mkdir(parents=True, exist_ok=True)
+    branch = re.sub(r"[^\w.-]+", "-", data["branch"]).strip("-") or "detached"
+    while True:
+        now = datetime.now(timezone.utc)
+        path = folder / f"{now:%Y-%m-%dT%H%M%S}.{now.microsecond // 1000:03d}Z-{branch}.json"
+        try:
+            with path.open("x", encoding="utf-8") as fh:
+                fh.write(body)
+            return path
+        except FileExistsError:
+            time.sleep(0.001)
+
+
+def resolve_snapshot(ref: str, folder: Path) -> Path | None:
+    """`latest`, `previous`, a path, or a file-name prefix such as `2026-10-18` (newest match)."""
+    files = sorted(folder.glob("*.json")) if folder.is_dir() else []
+    if ref in ("latest", "previous"):
+        back = 1 if ref == "latest" else 2
+        return files[-back] if len(files) >= back else None
+    if Path(ref).expanduser().is_file():
+        return Path(ref).expanduser()
+    matches = [f for f in files if f.name.startswith(ref)]
+    return matches[-1] if matches else None
+
+
+def load_snapshot(path: Path) -> dict:
+    data = json.loads(path.read_text("utf-8"))
+    schema = data.get("schema") if isinstance(data, dict) else None
+    if schema != SNAPSHOT_SCHEMA:
+        raise ValueError(f"unknown snapshot schema {schema!r} (expected {SNAPSHOT_SCHEMA})")
+    return data
+
+
+def diff_snapshots(a: dict, b: dict) -> dict:
+    """Per agent: totals, changed sources, catalog and tool names, and segments that moved by more than SEGMENT_DRIFT."""
+    layer_order = {k: i for i, (k, *_r) in enumerate(LAYERS)}
+    kind_order = {k: i for i, (k, _) in enumerate(KINDS)}
+    agents, changed = {}, False
+    for agent in ("codex", "claude"):
+        ea, eb = ((snap.get("evidence") or {}).get(agent) for snap in (a, b))
+        both = bool(ea and eb)
+        d = dict(session=[((e.get("session") or {}).get("sessionId") or "unknown") if e else None for e in (ea, eb)],
+                 measured=[((e or {}).get("measured") or {}).get("tokens") for e in (ea, eb)],
+                 estimated=[(e or {}).get("estimatedTotal") for e in (ea, eb)],
+                 compared=both, sources=[], catalog=dict(added=[], removed=[]), tools=dict(added=[], removed=[]), segments=[])
+        sa, sb = ({s["id"]: s for s in snap.get("sources", []) if s.get("agent") == agent} for snap in (a, b))
+        for sid in [*sa, *(k for k in sb if k not in sa)]:
+            x, y = sa.get(sid), sb.get(sid)
+            states = [(s.get("evidence") or {}).get("state") if s else None for s in (x, y)]
+            if x and y and (x.get("digest"), x.get("value")) != (y.get("digest"), y.get("value")):
+                change = "changed"
+            elif x and y and (x.get("visibility") != y.get("visibility") or both and states[0] != states[1]):
+                change = "state"
+            elif x and y:
+                continue
+            else:
+                change = "added" if y else "removed"
+            s = y or x
+            tokens = [((t.get("evidence") or {}).get("tokens") if t and states[i] == "injected" else None) for i, t in enumerate((x, y))]
+            d["sources"].append(dict(change=change, id=sid, layer=s.get("layer"), kind=s.get("kind"), key=s.get("key"), label=s.get("label"),
+                                     path=s.get("path"), state=states, tokens=tokens, value=[(t or {}).get("value") for t in (x, y)],
+                                     visibility=[(t or {}).get("visibility") for t in (x, y)]))
+        d["sources"].sort(key=lambda r: (layer_order.get(r["layer"], 9), kind_order.get(r["kind"], 99), (r["label"] or "").lower()))
+        if both:
+            for name in ("catalog", "tools"):
+                na, nb = ({c.get("name") for c in e.get(name) or []} - {None} for e in (ea, eb))
+                d[name] = dict(added=sorted(nb - na), removed=sorted(na - nb))
+            totals: dict[tuple, list] = {}
+            for i, e in ((1, eb), (0, ea)):
+                for seg in e.get("segments") or []:
+                    slot = totals.setdefault(segment_key(seg), [None, None])
+                    slot[i] = (slot[i] or 0) + (seg.get("tokens") or 0)
+            for (kind, label), (ta, tb) in totals.items():
+                if ta is None or tb is None or abs(tb - ta) > SEGMENT_DRIFT * ta:
+                    d["segments"].append(dict(kind=kind, label=label, tokens=[ta, tb]))
+        d["changed"] = d["measured"][0] != d["measured"][1] or d["estimated"][0] != d["estimated"][1] \
+            or bool(d["sources"] or d["segments"]) or any(d[n]["added"] or d[n]["removed"] for n in ("catalog", "tools"))
+        changed = changed or d["changed"]
+        agents[agent] = d
+    return dict(repo=b.get("repoName") or a.get("repoName"), changed=changed, agents=agents,
+                a=dict(generatedAt=a.get("generatedAt"), branch=a.get("branch")), b=dict(generatedAt=b.get("generatedAt"), branch=b.get("branch")))
+
+
+def render_diff(d: dict) -> str:
+    def num(v, est):
+        return "none" if v is None else ("≈" if est else "") + f"{v:,}"
+
+    def span(x, y, est=False):
+        if x == y:
+            return num(x, est)
+        step = f" ({'≈' if est else ''}{y - x:+,})" if x is not None and y is not None else ""
+        return f"{num(x, est)} → {num(y, est)}{step}"
+
+    layer_label = {k: lab for k, lab, _n in LAYERS}
+    out = [f"Context stack drift · {d['repo']}"]
+    for side in ("a", "b"):
+        out.append(f"  {side.upper()}  {d[side].get('path', '')}  ({d[side]['generatedAt']}, {d[side]['branch']})")
+    for agent, x in d["agents"].items():
+        sa, sb = x["session"]
+        out.append(f"\n{agent} · session " + ((sa or "none") if sa == sb else f"{sa or 'none'} → {sb or 'none'}"))
+        out.append(f"  totals     measured {span(*x['measured'])} · estimate {span(*x['estimated'], est=True)}")
+        out.append("  sources" + ("" if x["sources"] else "    no change"))
+        layer = None
+        for r in x["sources"]:
+            if r["layer"] != layer:
+                layer = r["layer"]
+                out.append(f"    {layer_label.get(layer, layer)}")
+            extra = f"  {r['value'][0]} → {r['value'][1]}" if r["change"] == "changed" and r["value"][0] != r["value"][1] and None not in r["value"] else ""
+            if r["change"] == "state" and r["visibility"][0] != r["visibility"][1]:
+                extra += f"  visibility {r['visibility'][0] or 'default'} → {r['visibility'][1] or 'default'}"
+            ta, tb = r["tokens"]
+            if ta is not None or tb is not None:
+                extra += f"  ≈{(tb or 0) - (ta or 0):+,} tok"
+            out.append(f"      {r['change']:<9} {r['kind']:<12} {r['label']}  {r['state'][0] or '·'} → {r['state'][1] or '·'}{extra}")
+        if not x["compared"]:
+            missing = "either snapshot" if sa is None and sb is None else ("A" if sa is None else "B")
+            out.append(f"  catalog, tools and segments not compared: no recorded session in {missing}")
+            continue
+        for name in ("catalog", "tools"):
+            names = [f"+ {n}" for n in x[name]["added"]] + [f"− {n}" for n in x[name]["removed"]]
+            out.append(f"  {name:<10} " + (", ".join(names) if names else "no change"))
+        out.append("  segments" + ("" if x["segments"] else "   no change"))
+        for s in x["segments"]:
+            ta, tb = s["tokens"]
+            note = "new" if ta is None else "gone" if tb is None else f"{(tb - ta) / ta:+.0%}" if ta else "new"
+            label = s["label"] if len(s["label"]) <= 60 else s["label"][:59] + "…"
+            out.append(f"    {label:<60} {num(ta, True)} → {num(tb, True)} ({note})")
+    out.append("\n" + ("Differences found." if d["changed"] else "No differences."))
+    return "\n".join(out)
+
+
+def add_subcommands(ap: argparse.ArgumentParser) -> None:
+    sub = ap.add_subparsers(dest="command", title="subcommands", description="Without a subcommand, write the page (or --serve it).")
+    where = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
+    where.add_argument("--cwd", type=Path, help="launch directory to inspect (default: current)")
+    where.add_argument("--home", type=Path)
+    where.add_argument("--dir", type=Path, default=SNAPSHOT_DIR, help=f"snapshot root; files land in <dir>/<repo>/ (default: {SNAPSHOT_DIR})")
+    snap = sub.add_parser("snapshot", parents=[where], argument_default=argparse.SUPPRESS, help="save a scrubbed snapshot without file or block text")
+    snap.add_argument("--codex-session", type=Path, help="a Codex rollout .jsonl; default: newest one recorded for this repo")
+    snap.add_argument("--claude-session", type=Path, help="a Claude Code transcript .jsonl; default: newest one recorded for this repo")
+    snap.add_argument("--exclude-claude-session", help="session id to skip when auto-selecting")
+    snap.set_defaults(handler=cmd_snapshot)
+    diff = sub.add_parser("diff", parents=[where], help="compare two snapshots; exit 0 same, 1 different, 2 missing or unreadable")
+    diff.add_argument("a", metavar="A", help="snapshot path, latest, previous, or a file-name prefix such as 2026-10-18")
+    diff.add_argument("b", metavar="B", help="as A")
+    diff.add_argument("--json", dest="as_json", action="store_true", help="print the structured diff")
+    diff.set_defaults(handler=cmd_diff)
+
+
+def cmd_snapshot(args) -> int:
+    data = collect(args.cwd, args.home, args.codex_session, args.claude_session, None, args.exclude_claude_session)
+    try:
+        path = write_snapshot(data, args.dir.expanduser())
+    except OSError as exc:
+        print(f"Cannot write a snapshot under {args.dir}: {exc}", file=sys.stderr)
+        return 1
+    print(f"Snapshot of {data['cwd']} → {path} ({len(data['sources'])} sources, {path.stat().st_size:,} bytes, {data['scanMs']} ms)")
+    for agent, e in data["evidence"].items():
+        if not e:
+            print(f"  {agent}: no recorded session")
+            continue
+        m = (e.get("measured") or {}).get("tokens")
+        print(f"  {agent}: session {e['session'].get('sessionId')}, ≈{e['estimatedTotal']:,} est" + (f" / {m:,} measured" if m else ""))
+    return 0
+
+
+def cmd_diff(args) -> int:
+    folder = args.dir.expanduser() / Scan(args.cwd, args.home).main_repo.name
+    picked = []
+    for ref in (args.a, args.b):
+        path = resolve_snapshot(ref, folder)
+        if path is None:
+            print(f"No snapshot matches {ref!r} in {folder}", file=sys.stderr)
+            return 2
+        try:
+            picked.append((path, load_snapshot(path)))
+        except (OSError, ValueError) as exc:
+            print(f"Cannot use {path}: {exc}", file=sys.stderr)
+            return 2
+    d = diff_snapshots(picked[0][1], picked[1][1])
+    d["a"]["path"], d["b"]["path"] = str(picked[0][0]), str(picked[1][0])
+    print(json.dumps(d, ensure_ascii=False, indent=1) if args.as_json else render_diff(d))
+    return 1 if d["changed"] else 0
+
+
 def render(data: dict) -> str:
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     payload = payload.replace("</", "<\\/").replace("<!--", "<\\!--").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
@@ -918,9 +1146,12 @@ def main(argv=None) -> int:
     ap.add_argument("--json", type=Path, help="also write the collected data as JSON")
     ap.add_argument("--lite", action="store_true", help="trim skill bodies and long blocks for a small, shareable page")
     ap.add_argument("--serve", type=int, metavar="PORT", help="serve on 127.0.0.1:PORT and rescan on every reload")
+    add_subcommands(ap)
     args = ap.parse_args(argv)
     if not args.cwd.is_dir() or not args.home.is_dir():
         ap.error("--cwd and --home must be directories")
+    if args.command:
+        return args.handler(args)
 
     def build():
         data = collect(args.cwd, args.home, args.codex_session, args.claude_session, args.context_report, args.exclude_claude_session)

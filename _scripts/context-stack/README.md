@@ -8,6 +8,8 @@ did each piece come from, and how do the two differ?**
 make context-stack                                   # serves http://127.0.0.1:4331 for this checkout; reload rescans
 make context-stack CONTEXT_STACK_CWD=~/code/other CONTEXT_STACK_PORT=4400
 make context-stack-page                              # writes _scripts/context-stack/context-stack.html (gitignored)
+make context-stack-snapshot                          # saves a scrubbed snapshot under ~/.local/state/context-stack/snapshots/
+make context-stack-diff                              # what changed between the previous and the latest snapshot
 python3 -B _scripts/context-stack/context_stack.py --cwd /path/to/repo --serve 4331   # without make
 ```
 
@@ -85,6 +87,62 @@ configuration and the first request of a real session. It is gitignored. Use
 `--lite` for a smaller copy that drops skill bodies, trims long blocks and
 omits skills that neither agent lists.
 
+## Snapshots and drift
+
+```sh
+make context-stack-snapshot                          # snapshot this checkout
+make context-stack-diff                              # A=previous B=latest
+make context-stack-diff A=2026-10-18 B=latest        # since a date; A and B also take paths
+python3 -B _scripts/context-stack/context_stack.py snapshot --cwd /path/to/repo --dir /tmp/snapshots
+python3 -B _scripts/context-stack/context_stack.py diff previous latest --json
+```
+
+A snapshot is the collected data without file or block text. Each source keeps
+its id, path, `digest`, `size`, `totalLines`, value, visibility and load state;
+each recorded segment keeps its label, kind, `chars` and `tokens`; catalog and
+tool entries keep their names; measured totals and warnings stay. Source notes,
+skill descriptions and the Codex-vs-Claude diff opcodes are dropped as well,
+and every remaining string passes the same token scrub as the page. The file
+starts with `schema: 1` and `tool` (the commit and a hash of
+`context_stack.py`). An agent without a recorded session still has its sources
+saved, with `evidence` set to `null`.
+
+Files land in `~/.local/state/context-stack/snapshots/<repo>/<UTC time>-<branch>.json`,
+outside the repository. `<repo>` is the main checkout's directory name, so
+worktrees share one folder. Override the root with `--dir DIR` or
+`make … CONTEXT_STACK_SNAPSHOTS=DIR`. A snapshot of this repository is about
+540 KB. Nothing prunes old snapshots yet.
+
+`diff A B` takes a path, `latest`, `previous` (the one before latest), or a
+file-name prefix such as `2026-10-18`, which picks the newest snapshot from that
+day. For each agent it reports:
+
+1. **Totals**: measured and estimated (`≈`) first-request tokens, with the delta.
+2. **Sources**, grouped by layer: `added`, `removed`, `changed` (the content
+   digest or the value differs) or `state` (same content, different load state
+   or visibility, such as `advertised → disabled`), with the token delta of
+   injected text.
+3. **Catalog**: skill names added to or removed from the recorded catalog.
+4. **Tools**: tool definitions and deferred tool names added or removed,
+   including MCP tools.
+5. **Segments** whose tokens moved by more than 5 percent, matched by kind and
+   label with trailing counts such as `· 42 skills` ignored, and segments that
+   appeared or disappeared.
+
+Catalog, tools and segments come from the recorded first request, so they move
+only after a new session is recorded. Disabling a Codex skill in `config.toml`
+shows at once as a changed `config.toml` and a visibility change on the skill's
+row. The catalog removal and the row's move from `advertised` to `disabled`
+follow with the next Codex session. When one snapshot has no session for an
+agent, the totals say so and that agent's catalog, tools and segments are not
+compared.
+
+`diff` exits 0 when nothing differs, 1 when something does, and 2 when a
+snapshot is missing, unreadable or has an unknown `schema`. `--json` prints the
+structured form. `make context-stack-diff` therefore ends with `Error 1` when
+the snapshots differ, and `make` itself exits 2 for any failed recipe, so
+scripts that branch on the status should call `context_stack.py diff` directly.
+
 ## Checks
 
 ```sh
@@ -93,13 +151,18 @@ make context-stack-test        # or python3 -B _scripts/context-stack/test_conte
 
 `python3 -B _scripts/check.py` runs the same suite with the rest of the repository checks.
 
-Eight tests build a disposable home and repository with a synthetic Codex
+Ten tests build a disposable home and repository with a synthetic Codex
 rollout and Claude transcript, then check: both sessions are discovered and
 measured; blocks are classified; instruction files are split and layered; the
 shared file is injected for Claude and not for Codex; disabled skills, catalog
 membership, MCP connection and hook execution are detected; shared symlinked
 skills pair as one file; secrets never reach the page; lite output drops only
-unlisted skill bodies. `--write-fixture-page` renders that fixture for a look at
+unlisted skill bodies. Two more cover drift. A snapshot holds no file or block
+text or secrets. After `CLAUDE.md` is edited, a Codex skill is disabled in
+`config.toml` and Claude gains a tool, the diff reports exactly those changes
+with exit codes 0, 1 and 2 where they belong. `latest`, `previous` and date
+prefixes resolve to the right files, and snapshots carrying keys from later
+features still diff. `--write-fixture-page` renders that fixture for a look at
 the viewer without real data.
 
 ## How this differs from the two earlier prototypes

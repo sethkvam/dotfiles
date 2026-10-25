@@ -3,6 +3,8 @@
 
 Run:  python3 -B _scripts/context-stack/test_context_stack.py
 """
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -189,6 +191,94 @@ class CollectorTests(unittest.TestCase):
         self.assertIn("window.DATA = {", page)
         self.assertNotIn("/*__DATA__*/", page)
         self.assertNotIn("</script>", json.dumps(self.data).replace("</", "<\\/"))
+
+
+
+def cli(*args) -> tuple[int, str]:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+        code = cs.main([str(a) for a in args])
+    return code, out.getvalue()
+
+
+def edit(path: Path, *pairs):
+    text = path.read_text()
+    for old, new in pairs:
+        assert old in text, old
+        text = text.replace(old, new)
+    path.write_text(text)
+
+
+def j(text: str) -> str:
+    """A string as it appears inside a JSONL record."""
+    return json.dumps(text)[1:-1]
+
+
+class SnapshotTests(unittest.TestCase):
+    def test_diff_reports_exactly_the_changes_between_snapshots(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, repo = make_fixture(Path(tmp))
+            where = ("--cwd", repo, "--home", home, "--dir", Path(tmp) / "snapshots")
+            self.assertEqual(cli("snapshot", *where)[0], 0)
+            self.assertEqual(cli("diff", *where, "previous", "latest")[0], 2, "a single snapshot has no previous")
+            self.assertEqual(cli("snapshot", *where)[0], 0)
+            self.assertEqual(cli("diff", *where, "previous", "latest"), (0, cli("diff", *where, "previous", "latest")[1]))
+            snap = json.loads(cs.resolve_snapshot("latest", Path(tmp) / "snapshots" / repo.name).read_text())
+            self.assertEqual(snap["schema"], 1)
+            self.assertNotIn(SECRET, json.dumps(snap))
+            self.assertFalse(any("lines" in s for s in snap["sources"]))
+            self.assertFalse(any("text" in seg for ev in snap["evidence"].values() for seg in ev["segments"]))
+
+            # Then: CLAUDE.md grows, Codex disables shared-skill in config.toml, Claude gains a tool,
+            # and both agents record a session that reflects it.
+            claude_md = home / ".claude/CLAUDE.md"
+            old = claude_md.read_text()
+            new = old + "Prefer small, reviewable diffs over large rewrites of whole files.\n"
+            claude_md.write_text(new)
+            edit(home / ".claude/projects" / cs.claude_project_slug(repo) / "s1.jsonl", (j(old), j(new)),
+                 ('"tools": [{"name": "Bash"', '"tools": [{"name": "Grep", "description": "Search files", "input_schema": {"type": "object"}}, {"name": "Bash"'),
+                 ('"cache_creation_input_tokens": 20000', '"cache_creation_input_tokens": 20250'))
+            edit(home / ".codex/config.toml", ("enabled = false }]", 'enabled = false }, { path = "%s", enabled = false }]' % (home / ".agents/skills/shared-skill/SKILL.md")))
+            edit(home / ".codex/sessions/2026/10/24/rollout-a.jsonl", (j("- shared-skill: Shared skill used by both agents. (file: r1/shared-skill/SKILL.md)\n"), ""),
+                 ('"input_tokens": 12345', '"input_tokens": 12000'))
+            self.assertEqual(cli("snapshot", *where)[0], 0)
+            code, out = cli("diff", *where, "previous", "latest", "--json")
+            self.assertEqual(code, 1)
+            codex, claude = json.loads(out)["agents"].values()
+            self.assertEqual(codex["measured"], [12345, 12000])
+            self.assertLess(codex["estimated"][1], codex["estimated"][0])
+            self.assertEqual({(r["change"], r["key"], tuple(r["state"])) for r in codex["sources"]},
+                             {("changed", "settings:global", ("behavior", "behavior")), ("state", "skill:shared-skill", ("advertised", "disabled"))})
+            self.assertEqual(codex["catalog"], {"added": [], "removed": ["shared-skill"]})
+            self.assertEqual(codex["tools"], {"added": [], "removed": []})
+            self.assertEqual([s["label"] for s in codex["segments"]], ["Skills catalog"])
+            self.assertEqual(claude["measured"], [25002, 25252])
+            self.assertGreater(claude["estimated"][1], claude["estimated"][0])
+            [source] = claude["sources"]
+            self.assertEqual((source["change"], source["key"], source["state"]), ("changed", "instructions:global", ["injected", "injected"]))
+            self.assertGreater(source["tokens"][1], source["tokens"][0])
+            self.assertEqual(claude["catalog"], {"added": [], "removed": []})
+            self.assertEqual(claude["tools"], {"added": ["Grep"], "removed": []})
+            self.assertEqual({s["label"].split(" ·")[0] for s in claude["segments"]}, {"CLAUDE.md", "Tool definitions"})
+            text = cli("diff", *where, "previous", "latest")[1]
+            for line in ("measured 12,345 → 12,000 (-345)", "catalog    − shared-skill", "tools      + Grep", "advertised → disabled", "Differences found."):
+                self.assertIn(line, text)
+
+    def test_snapshot_refs_resolve_newest_first(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "repo"
+            folder.mkdir()
+            names = ["2026-10-18T090000.000Z-main.json", "2026-10-18T170000.000Z-main.json", "2026-10-25T080000.000Z-feature-x.json"]
+            later = {"schema": 1, "sessions": [{"id": "s2"}], "evidence": {"codex": {"turns": [{"input": 9}], "segments": []}, "claude": None}}
+            for name in names:
+                (folder / name).write_text(json.dumps(later))
+            self.assertEqual(cs.resolve_snapshot("latest", folder).name, names[2])
+            self.assertEqual(cs.resolve_snapshot("previous", folder).name, names[1])
+            self.assertEqual(cs.resolve_snapshot("2026-10-18", folder).name, names[1], "a date prefix picks that day's newest")
+            self.assertIsNone(cs.resolve_snapshot("2026-09", folder))
+            self.assertEqual(cli("diff", folder / names[1], folder / names[2])[0], 0, "keys added by later features are ignored")
+            (folder / names[0]).write_text('{"schema": 99}')
+            self.assertEqual(cli("diff", folder / names[0], folder / names[2])[0], 2, "unknown schema")
 
 
 if __name__ == "__main__":
