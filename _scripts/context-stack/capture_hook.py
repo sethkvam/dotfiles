@@ -61,7 +61,7 @@ def capture(agent: str, root: Path, raw: str, home: str | None, started: float) 
         done = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               timeout=max(BUDGET - (time.perf_counter() - started), 0.5))
     except subprocess.TimeoutExpired:
-        return f"{tag}: snapshot timed out after {BUDGET:.0f} s; nothing marked, next Stop retries"
+        return f"{tag}: snapshot hit the {BUDGET:g} s budget and was stopped; nothing marked, next Stop retries"
     lines = (done.stdout.strip() or done.stderr.strip()).splitlines()
     return f"{tag}: exit {done.returncode} " + (lines[-1] if lines else "")
 

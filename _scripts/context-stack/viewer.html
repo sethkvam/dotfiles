@@ -708,6 +708,7 @@ $('#reportClear').addEventListener('click', () => { state.report = null; state.m
 document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#inspector').classList.remove('open'); if (e.key === '/' && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') { e.preventDefault(); $('#filter').focus(); } });
 
 if (D.contextReport && !state.report) { const rep = parseReport(D.contextReport); if (rep) { state.report = rep; $('#reportText').value = D.contextReport; } }
+if (D.capture || D.contextReportFrom) $('#reportBox p').after(el('p', { class: 'small', title: D.capture ? 'by-session marker → ' + D.capture.snapshot : 'system local_command record in ' + D.evidence.claude.path }, (D.capture ? `Totals and blocks were captured automatically at ${new Date(D.capture.capturedAt).toLocaleString()}; ` : '') + (D.contextReportFrom ? `${D.capture ? 'the' : 'The'} /context report this session recorded at ${new Date(D.contextReportFrom.at).toLocaleString()} is loaded below.` : 'run /context in this session, or paste a report, for per-skill measured counts.')));
 ROWS = buildRows();
 renderHeader(); renderWarnings(); renderComposition(); renderStack(); renderInspector(); renderTimeline(); renderAbout();
 console.log('context-stack ready', { sources: D.sources.length, pairs: D.pairs.length, rows: ROWS.length });

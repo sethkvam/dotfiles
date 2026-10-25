@@ -232,6 +232,17 @@ existing entry, including a host symlink, and only creates a missing file.
 Changing the seed does not register the guard or update permissions on an
 existing Mac; merge those chosen settings deliberately in its local file.
 
+The seed also registers the context stack's `Stop` capture hook
+(`_scripts/context-stack/capture_hook.py`). It snapshots each session's first
+request under `~/.local/state/context-stack/`.
+- Until you merge it, the drift check reports `hooks.Stop` as `missing`. A
+  host that already has another `Stop` hook, such as Orca's, shows `differs`
+  before and after the merge, because hook lists are compared as a whole.
+- The [context stack README](../_scripts/context-stack/README.md#turning-it-on)
+  has the backup-and-append `jq` merge, which is safe to rerun.
+- Codex's entry is in the Stow-linked `STOWED/agents/.codex/hooks.json`. After
+  pulling it, trust the new hook in Codex's `/hooks`.
+
 Claude Code imports the shared `AGENTS.md` from its own linked
 `~/.claude/CLAUDE.md`. Its skills are a curated subset: each entry in
 `STOWED/agents/.claude/skills/` is a relative link to a shared skill folder, and
