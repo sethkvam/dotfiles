@@ -134,7 +134,9 @@ def make_fixture(root: Path):
         {"type": "assistant", "timestamp": "2026-10-24T10:01:05Z", "message": {"id": "m2", "model": "claude-fable-5-1", "usage": claude_usage(25600), "content": [{"type": "tool_use", "id": "tu1", "name": "Read", "input": {"file_path": str(repo / "build.log")}}]}},
         {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu1", "content": BIG_LOG}]}},
         {"type": "assistant", "message": {"id": "m3", "model": "claude-fable-5-1", "usage": claude_usage(45700), "content": [{"type": "tool_use", "id": "tu2", "name": "Bash", "input": {"command": "git status"}}]}},
+        {"type": "assistant", "message": {"id": "m3", "model": "claude-fable-5-1", "usage": claude_usage(45700), "content": [{"type": "tool_use", "id": "tu-sub", "name": "Agent", "input": {"subagent_type": "sweep", "description": "Find the build log", "prompt": "Find where the build log is written."}}]}},
         {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu2", "content": "nothing to commit"}]}},
+        {"type": "user", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "tu-sub", "content": "make writes build.log."}]}, "toolUseResult": {"status": "completed", "agentId": "a1"}},
         {"type": "assistant", "message": {"id": "m4", "model": "claude-fable-5-1", "usage": claude_usage(46000), "content": [{"type": "text", "text": "Build passes."}]}},
         {"type": "system", "subtype": "compact_boundary", "content": "Conversation compacted", "compactMetadata": {"trigger": "auto", "preTokens": 46000, "postTokens": 4000}},
         {"type": "user", "isCompactSummary": True, "message": {"role": "user", "content": "This session is being continued from a previous conversation that ran out of context."}},
@@ -168,8 +170,37 @@ def make_fixture(root: Path):
     wt_proj = home / ".claude/projects" / cs.claude_project_slug(wt.resolve())  # git lists worktrees by their resolved path
     wt_proj.mkdir()
     jsonl(wt_proj / "w1.jsonl", claude_session("w1", wt, "claude-fable-5-1", "Worktree question"))
+    # Subagents. Claude Code 2.1.309 writes each run of s1 to s1/subagents/agent-<id>.jsonl beside a .meta.json; a custom
+    # agent's system prompt is its definition's body. Codex writes each spawned thread as a rollout naming its parent.
+    (home / ".claude/agents").mkdir()
+    sweep_body = "You search a codebase or logs and report what you found, with paths and line numbers."
+    (home / ".claude/agents/sweep.md").write_text("---\nname: sweep\ndescription: Read-only search on Haiku.\ntools: Read, Bash\nmodel: haiku\n---\n\n" + sweep_body + "\n")
+    notes = "Notes:\n- Agent threads always have their cwd reset between bash calls."
     (proj / "s1/subagents").mkdir(parents=True)
-    shutil.copy(proj / "s1.jsonl", proj / "s1/subagents/agent-a1.jsonl")
+    side = {"isSidechain": True, "agentId": "a1", "sessionId": "s1"}
+    jsonl(proj / "s1/subagents/agent-a1.jsonl", [r | side for r in (
+        {"type": "attachment", "attachment": {"type": "prompt_snapshot", "systemPrompt": [sweep_body, notes]}},
+        {"type": "attachment", "attachment": {"type": "environment", "snapshot": {"workingDirectory": str(repo)}}},
+        {"type": "api-request-shape", "shapeHash": "h2", "shape": {"system": [{"type": "text", "text": sweep_body + "\n" + notes}],
+                                                                   "tools": [{"name": "Read", "description": "Read a file", "input_schema": {"type": "object"}}]}},
+        {"type": "api-request-blob", "hash": "b3", "message": {"role": "user", "content": [{"type": "text", "text": reminder}, {"type": "text", "text": "Find where the build log is written."}]}},
+        {"type": "api-request", "timestamp": "2026-10-24T10:01:30Z", "version": "2.1.309", "querySource": "agent:custom:sweep", "shapeHash": "h2", "params": {"model": "claude-haiku-5-5"}, "tail": ["b3"]},
+        {"type": "assistant", "message": {"id": "sm1", "model": "claude-haiku-5-5", "usage": {"input_tokens": 2, "cache_creation_input_tokens": 8285, "cache_read_input_tokens": 0}, "content": [{"type": "text", "text": "Searching."}]}},
+        {"type": "assistant", "message": {"id": "sm2", "model": "claude-haiku-5-5", "usage": claude_usage(9400), "content": [{"type": "text", "text": "make writes build.log."}]}},
+    )])
+    (proj / "s1/subagents/agent-a1.meta.json").write_text(json.dumps({"agentType": "sweep", "description": "Find the build log", "toolUseId": "tu-sub", "spawnDepth": 1,
+                                                                      "requestShape": "foreground", "requestNonInteractive": True, "finished": True}))
+    agents_block = "# AGENTS.md instructions for %s\n\n<INSTRUCTIONS>\n%s</INSTRUCTIONS>" % (repo, (home / ".codex/AGENTS.md").read_text())
+    jsonl(sessions / "rollout-child.jsonl", [   # forked: the parent's session_meta is copied in as record 2
+        {"type": "session_meta", "payload": {"id": "sess-1-child", "parent_thread_id": "sess-1", "forked_from_id": "sess-1", "thread_source": "subagent", "agent_role": "explorer",
+                                             "agent_nickname": "Noether", "cli_version": "0.164.0", "cwd": str(repo), "timestamp": "2026-10-24T10:00:30Z", "base_instructions": {"text": BASE_PROMPT}}},
+        {"type": "session_meta", "payload": {"id": "sess-1", "cli_version": "0.164.0", "cwd": str(repo), "timestamp": "2026-10-24T10:00:00Z", "base_instructions": {"text": BASE_PROMPT}}},
+        {"type": "turn_context", "payload": {"model": "gpt-6-mini"}},
+        {"type": "response_item", "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": agents_block}]}},
+        {"type": "response_item", "payload": {"type": "agent_message", "content": [{"type": "input_text", "text": "Find every caller of build()."}]}},
+        {"type": "response_item", "payload": {"type": "reasoning", "summary": []}},
+        codex_usage(9100),
+    ])
     now = time.time()
     for path, age in ((sessions / "rollout-a.jsonl", 60), (proj / "s1.jsonl", 60), (sessions / "rollout-b.jsonl", 3600), (proj / "s0.jsonl", 3600)):
         os.utime(path, (now - age, now - age))
@@ -309,6 +340,29 @@ class CollectorTests(unittest.TestCase):
                 self.assertEqual(by[cause], added)
                 self.assertEqual(by["user prompt"], (sizes[1] - sizes[0] + sizes[5] - sizes[4], 2))
 
+    def test_subagent_runs_are_read_and_linked(self):
+        [run] = self.data["evidence"]["claudeSubagents"]
+        self.assertEqual((run["agentType"], run["model"], run["measured"]["tokens"]), ("sweep", "claude-haiku-5-5", 8287), "measured at the run's first reply")
+        parent = (self.home / ".claude/projects" / cs.claude_project_slug(self.repo) / "s1.jsonl").read_text().splitlines()
+        self.assertIn('"tu-sub"', parent[run["parentRecord"]["line"] - 1])
+        self.assertIn('"agentId": "a1"', parent[run["parentRecord"]["resultLine"] - 1])
+        first = run["segments"][0]
+        self.assertEqual((first["kind"], first["layer"], first["label"]), ("agents", "global", "Agent definition · sweep.md"), "a custom agent's base prompt is its definition")
+        self.assertNotIn(first["text"], "\n".join(s["text"] for s in self.data["evidence"]["claude"]["segments"]))
+        shared = self.by[("claude", "instructions:shared")]["evidence"]
+        self.assertEqual((shared["state"], shared["subagents"]["sweep"]["state"]), ("injected", "injected"), "one file, linked into the parent and the subagent")
+        self.assertIn(shared["subagents"]["sweep"]["segmentId"], {s["id"] for s in run["segments"]})
+        sweep = self.by[("claude", "agent:sweep")]["evidence"]
+        self.assertEqual((sweep["state"], sweep["subagents"]["sweep"]["state"]), ("advertised", "injected"), "the main column keeps its own state")
+        codex = {r["agentType"]: r for r in self.data["evidence"]["codexSubagents"]}
+        child = codex["explorer"]
+        self.assertEqual((child["session"]["sessionId"], child["measured"]["tokens"], child["forked"]), ("sess-1-child", 9100, True), "a forked child is not its copied parent")
+        self.assertEqual(child["segments"][-1]["label"], "Message from the parent agent")
+        self.assertEqual(self.by[("codex", "instructions:global")]["evidence"]["subagents"]["explorer"]["state"], "injected")
+        self.assertIn("guardian", codex)
+        quiet = cs.collect(self.repo, self.home, codex_id="rollout-b", claude_id="s0")["evidence"]
+        self.assertEqual((quiet["codexSubagents"], quiet["claudeSubagents"]), ([], []), "sessions that spawned nothing have empty lists, not missing data")
+
     def test_session_growth_streams_large_transcripts(self):
         calls, chunk = 2000, "x" * 2500
         with tempfile.TemporaryDirectory() as tmp:
@@ -363,8 +417,11 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(snap["schema"], 1)
             self.assertNotIn(SECRET, json.dumps(snap))
             self.assertFalse(any("lines" in s for s in snap["sources"]))
-            self.assertFalse(any("text" in seg for ev in snap["evidence"].values() for seg in ev["segments"]))
-            turns = [t for ev in snap["evidence"].values() for t in (ev.get("turns") or {}).get("turns", [])]
+            runs = cs.evidence_runs(snap["evidence"])
+            self.assertEqual(sorted(r["agentType"] for r in runs[2:]), ["explorer", "guardian", "sweep"], "snapshots keep subagent runs")
+            self.assertFalse(any("text" in seg for ev in runs for seg in ev["segments"]), "no block text, subagent blocks included")
+            self.assertFalse(any("description" in ev for ev in runs), "no task descriptions written by the parent model")
+            turns = [t for ev in runs for t in (ev.get("turns") or {}).get("turns", [])]
             self.assertTrue(turns, "snapshots keep per-turn sizes")
             self.assertFalse(any("causeText" in t for t in turns), "snapshots drop the raw records behind growth steps")
 

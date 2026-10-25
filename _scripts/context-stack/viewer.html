@@ -164,6 +164,22 @@ pre.text { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-
 .growth .readout { min-height: 34px; font-size: 12px; margin: 4px 0 6px; font-variant-numeric: tabular-nums; }
 .growth .key { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
 @media (max-width: 980px) { .growth { grid-template-columns: 1fr; } }
+/* subagents */
+#subagents { margin-top: 16px; }
+#subagents h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 8px; font-weight: 600; }
+#subagents h3 span { text-transform: none; letter-spacing: 0; font-weight: 400; margin-left: 6px; }
+.subbars { display: grid; grid-template-columns: 150px 1fr 170px; gap: 6px 12px; align-items: center; margin-bottom: 10px; }
+.subbars .who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.subbars .who.parent { color: var(--muted); }
+.subbars .who.active { box-shadow: inset 3px 0 0 var(--accent); padding-left: 6px; }
+.subbars .bar { height: 18px; cursor: pointer; }
+.subbars .bar.parent { opacity: .45; }
+.subbars .note { grid-column: 1 / -1; font-size: 12px; color: var(--muted); }
+.subbars .bartotal { font-size: 12.5px; }
+.cell .also { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.runhead { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: 12px; margin: -2px 0 8px; }
+.runhead button { font-size: 11.5px; padding: 0 7px; }
+@media (max-width: 980px) { .subbars { grid-template-columns: 110px 1fr 110px; } }
 .warn { background: color-mix(in srgb, var(--absent) 12%, var(--panel)); border: 1px solid color-mix(in srgb, var(--absent) 50%, var(--line)); border-radius: 8px; padding: 8px 12px; margin: 10px 22px; font-size: 12.5px; }
 .empty-inspector { color: var(--muted); padding: 30px 10px; text-align: center; }
 kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; }
@@ -196,6 +212,7 @@ kbd { font: 11px var(--mono); border: 1px solid var(--line); border-bottom-width
     <span class="tools"><button id="modeEst" class="active" title="Bars sized by chars ÷ 4 from the recorded request">estimate</button><button id="modeReport" title="Bars sized by a pasted /context report">reported</button></span>
   </h2>
   <div class="bars" id="bars"></div>
+  <div id="subagents"></div>
   <div class="legend" id="legend"></div>
   <table class="compare" id="compare"></table>
   <details class="report" id="reportBox">
@@ -500,6 +517,7 @@ function cellFor(s, a) {
   if (s.meta?.duplicates?.length) meta.append(el('span', { class: 'muted', title: s.meta.duplicates.join('\n') }, `+${s.meta.duplicates.length} dup`));
   if (s.meta?.cabinet) meta.append(cabinetLink(s, 'cabinet ↗'));
   c.append(meta);
+  const also = alsoIn(s); if (also) c.append(also);
   return c;
 }
 function segCell(segs, a) {
@@ -669,6 +687,7 @@ function renderContext(body, r) {
     }
     body.append(box);
   }
+  appendSubagentContext(body, r);
   body.append(el('div', { id: 'segtarget' }));
 }
 function showSegment(seg, quiet) {
@@ -679,8 +698,8 @@ function showSegment(seg, quiet) {
   if (!quiet) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function renderSegmentDetail(target, seg) {
-  const matched = D.sources.filter(s => s.evidence?.segmentId === seg.id);
-  target.append(el('h3', { style: 'margin-top:14px;font-size:14px;color:var(--' + seg.agent + ')' }, `${AGENT_LABEL[seg.agent]} block #${seg.order}: ${seg.label}`));
+  const matched = D.sources.filter(s => s.evidence?.segmentId === seg.id || Object.values(s.evidence?.subagents || {}).some(x => x.segmentId === seg.id));
+  target.append(el('h3', { style: 'margin-top:14px;font-size:14px;color:var(--' + seg.agent + ')' }, `${AGENT_LABEL[seg.agent]}${seg.meta?.agentType ? ' · ' + typeLabel(seg.meta.agentType) + ' subagent' : ''} block #${seg.order}: ${seg.label}`));
   target.append(el('div', { class: 'sub small' }, `${seg.role} · ${KIND_LABEL[seg.kind] || seg.kind} · ${fmt(seg.chars)} chars ≈ ${fmt(seg.tokens)} tokens · transcript line ${seg.record}`, seg.meta?.note ? ' · ' + seg.meta.note : ''));
   if (matched.length) target.append(el('div', { class: 'small', style: 'margin-bottom:6px' }, 'Contains verbatim: ', matched.map(s => el('code', { style: 'margin-right:6px' }, s.path))));
   target.append(el('pre', { class: 'text' }, seg.text));
@@ -690,8 +709,9 @@ function renderSegmentDetail(target, seg) {
 function renderTimeline() {
   const root = $('#timeline'); root.innerHTML = '';
   for (const a of AGENTS) {
-    const ev = D.evidence[a]; const col = el('div');
+    const run = runById[timelineRun[a]], ev = run || D.evidence[a]; const col = el('div');
     col.append(el('h4', { style: 'color:var(--' + a + ')' }, AGENT_LABEL[a], ev ? el('span', { class: 'muted small', style: 'font-weight:400;margin-left:8px' }, `${ev.segments.length} blocks · ${new Date(ev.session.startedAt).toLocaleString()} · ${ev.path.split('/').pop()}`) : ''));
+    if (run) col.append(runHeader(a, run));
     if (!ev) { col.append(el('div', { class: 'muted small' }, 'No recorded session for this repository. Start one in this directory, or pass --' + a + '-session.')); root.append(col); continue; }
     const grid = el('div', { class: 'tl' }); let cum = 0; const max = Math.max(...ev.segments.map(s => s.tokens), 1);
     for (const s of ev.segments) {
@@ -739,6 +759,7 @@ function openGrowthCause(a, t) {
   const box = $('#inspector'); box.innerHTML = '';
   box.append(el('button', { id: 'closeInspector', onclick: () => box.classList.remove('open') }, 'Close'), el('div', { id: 'segtarget' }));
   showSegment(seg); box.classList.add('open');
+  appendGrowthRunLink(a, t, $('#segtarget'));
 }
 function growthChart(a, g, readout) {
   const W = 640, H = 220, L = 42, R = 14, T = 34, B = 20;
@@ -815,6 +836,111 @@ function renderGrowth() {
     col.append(growthCauses(g));
     root.append(col);
   }
+}
+
+// ---------------------------------------------------------------- subagents
+// The first request of every thread the chosen sessions spawned: one bar per agent type, the parent for scale.
+// A bar opens that run in the order-of-assembly timeline; source rows say which subagent requests they are also in.
+const RUNS = { codex: D.evidence.codexSubagents ?? null, claude: D.evidence.claudeSubagents ?? null };
+const runById = {};
+for (const a of AGENTS) for (const r of RUNS[a] || []) { runById[r.agentId] = r; for (const s of r.segments) segments[s.id] = s; }
+const timelineRun = { codex: null, claude: null };   // agentId shown in the timeline instead of the session
+const typeLabel = t => t === 'guardian' ? 'guardian review' : t;
+const runSize = ev => ev.measured?.tokens || ev.estimatedTotal || 0;
+const joined = (parts, sep) => parts.flatMap((p, i) => i ? [sep, p] : [p]);
+function runsByType(a) {
+  const out = new Map();
+  for (const r of RUNS[a] || []) { if (!out.has(r.agentType)) out.set(r.agentType, []); out.get(r.agentType).push(r); }
+  return out;
+}
+function stackBar(ev, max, cls, onclick) {
+  const t = {}; for (const s of ev.segments) t[s.kind] = (t[s.kind] || 0) + s.tokens;
+  const sum = Object.values(t).reduce((x, y) => x + y, 0), measured = ev.measured?.tokens || 0, whole = Math.max(sum, measured) || 1;
+  const bar = el('div', { class: 'bar ' + cls, onclick, style: `width:${Math.max(1, whole / max * 100).toFixed(1)}%` });
+  for (const k of Object.keys(t).sort((x, y) => KIND_ORDER[x] - KIND_ORDER[y]))
+    bar.append(el('div', { class: 'seg', style: `width:${(t[k] / whole * 100).toFixed(2)}%;background:${KIND_COLOR[k] || '#999'}`, title: `${KIND_LABEL[k] || k}: ≈${fmt(t[k])} tokens` }));
+  if (measured > sum) bar.append(el('div', { class: 'seg rest', style: `width:${((measured - sum) / whole * 100).toFixed(2)}%`, title: `${fmt(measured - sum)} tokens measured but not in the recorded blocks` }));
+  return bar;
+}
+function sizeCell(ev, extra) {
+  const m = ev.measured?.tokens;
+  return el('div', { class: 'bartotal', title: m ? `Measured: ${ev.measured.source}` : 'No usage record: chars ÷ 4 of the recorded blocks' },
+    el('div', {}, el('b', {}, m ? fmt(m) : '≈' + fmt(ev.estimatedTotal)), el('span', { class: 'muted small' }, m ? ' measured' : ' est.')),
+    el('div', { class: 'muted small' }, [ev.model || 'model not recorded', extra].filter(Boolean).join(' · ')));
+}
+function runTitle(r, i, n) {
+  const p = r.parentRecord;
+  return [`${typeLabel(r.agentType)} run ${i + 1} of ${n}${r.description ? ': ' + r.description : ''}`,
+    `${r.model || 'model not recorded'} · first request ${r.measured ? r.measured.tokens.toLocaleString() + ' tokens, measured' : '≈' + r.estimatedTotal.toLocaleString() + ' tokens, estimated'}`,
+    p?.line ? `spawned by ${p.tool || 'a call'} at line ${p.line} of ${p.file}${p.resultLine ? `, result at line ${p.resultLine}` : ''}` : r.agentType === 'guardian' ? 'started by Codex to review an approval request' : 'spawning call not found in the parent',
+    r.path].join('\n');
+}
+function recordsNote(a, ev) {
+  const n = (RUNS[a] || []).length, ver = ev.session?.cliVersion || '?';
+  return a === 'claude'
+    ? `Claude Code ${ver} writes each subagent run to <session>/subagents/agent-<id>.jsonl with a .meta.json naming its type and spawning call; ${n ? `${n} run${n === 1 ? '' : 's'} recorded, each read up to its first reply` : 'none recorded for this session'}.`
+    : `Codex CLI ${ver} writes each spawned agent and each guardian review as its own rollout whose session_meta names this session in parent_thread_id; ${n ? n + ' found' : 'none found for this session'}.`;
+}
+function renderSubagents() {
+  const root = $('#subagents'); root.innerHTML = '';
+  root.append(el('h3', {}, 'Subagents', el('span', {}, '· the first request of each agent type the sessions above spawned, next to the parent; click a bar for its blocks')));
+  const max = Math.max(1, ...AGENTS.flatMap(a => D.evidence[a] ? [runSize(D.evidence[a]), ...(RUNS[a] || []).map(runSize)] : []));
+  for (const a of AGENTS) {
+    const ev = D.evidence[a], grid = el('div', { class: 'subbars', 'data-agent': a });
+    grid.append(el('div', { class: 'note' }, el('b', { class: 'barlabel ' + a }, AGENT_LABEL[a]), ' · ', ev ? recordsNote(a, ev) : 'No recorded session, so no spawned threads to show.'));
+    if (!ev) { root.append(grid); continue; }
+    const back = () => openRun(a, null);
+    grid.append(el('div', { class: 'who parent' + (timelineRun[a] ? '' : ' active'), title: 'The parent session, for scale', onclick: back }, 'parent session'),
+      stackBar(ev, max, 'parent', back), sizeCell(ev));
+    const types = runsByType(a);
+    if (!types.size) grid.append(el('div', { class: 'note' }, `No subagents in this session. Spawn one and ${LIVE ? 'reload' : 'rebuild this page'}.`));
+    for (const [type, runs] of types) {
+      const first = runs[0], open = () => openRun(a, first.agentId);
+      const shown = runs.find(r => r.agentId === timelineRun[a]);
+      grid.append(el('div', { class: 'who' + (shown ? ' active' : ''), title: runs.map((r, i) => runTitle(r, i, runs.length)).join('\n\n'), onclick: open },
+        el('b', {}, typeLabel(type)), runs.length > 1 ? el('span', { class: 'muted small' }, ` ×${runs.length}`) : null),
+        stackBar(first, max, '', open), sizeCell(first, runs.length > 1 ? `first of ${runs.length} runs` : ''));
+    }
+    root.append(grid);
+  }
+}
+function openRun(a, id) {
+  timelineRun[a] = id;
+  renderSubagents(); renderTimeline();
+  if (id) $('#timeline').closest('section').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+// Above a subagent run's timeline: what it is, where it was spawned, its sibling runs, and the way back.
+function runHeader(a, r) {
+  const runs = runsByType(a).get(r.agentType) || [r], i = runs.indexOf(r), p = r.parentRecord;
+  return el('div', { class: 'runhead' },
+    el('b', {}, `${typeLabel(r.agentType)} subagent`),
+    el('span', { class: 'muted' }, [r.builtIn ? 'built in' : r.agentType === 'guardian' ? null : 'custom agent', p?.line ? `spawned at line ${p.line} of the parent` : null, r.description ? `“${r.description}”` : null].filter(Boolean).join(' · ')),
+    runs.length > 1 ? el('span', {}, 'run ', joined(runs.map((x, k) => el('button', { class: k === i ? 'active' : '', title: runTitle(x, k, runs.length), onclick: () => openRun(a, x.agentId) }, k + 1)), ' ')) : null,
+    el('button', { onclick: () => openRun(a, null) }, '← parent session'));
+}
+// "also in: sweep, Explore (listed)" under a source cell: the subagent requests that carry this file too.
+function alsoIn(s) {
+  const hits = Object.entries(s.evidence?.subagents || {});
+  if (!hits.length) return null;
+  return el('div', { class: 'also' }, 'also in: ', joined(hits.map(([t, x]) =>
+    el('span', { title: `${x.detail || ''}${x.tokens ? ` ≈${fmt(x.tokens)} tokens` : ''}` }, typeLabel(t) + (x.state === 'injected' ? '' : ' (listed)'))), ', '));
+}
+function appendSubagentContext(body, r) {
+  for (const a of AGENTS) for (const [t, x] of Object.entries(r[a]?.evidence?.subagents || {})) {
+    const run = runById[x.run], seg = segments[x.segmentId];
+    const box = el('div', { class: 'evidence' }, el('b', { style: 'color:var(--' + a + ')' }, `${AGENT_LABEL[a]} · ${typeLabel(t)} subagent`, stateChip({ evidence: x })));
+    box.append(el('div', { class: 'small' }, x.detail || ''));
+    if (seg) box.append(el('div', { class: 'small muted', style: 'margin:6px 0 4px' }, `Block #${seg.order} “${seg.label}” · ≈${fmt(seg.tokens)} tokens · line ${seg.record} of ${run?.path.split('/').pop() || 'the run'}`),
+      el('button', { class: 'small', onclick: () => showSegment(seg) }, 'Show the block'), ' ');
+    if (run) box.append(el('button', { class: 'small', onclick: () => openRun(a, run.agentId) }, 'Open the run'));
+    body.append(box);
+  }
+}
+// A growth step caused by a subagent result points at the run whose spawning call or result is that record.
+function appendGrowthRunLink(a, t, box) {
+  if (t.cause !== 'subagent result' || !t.causeRecord) return;
+  const run = (RUNS[a] || []).find(r => r.spawnDepth === 1 && (r.parentRecord?.line === t.causeRecord || r.parentRecord?.resultLine === t.causeRecord));
+  if (run) box.append(el('button', { style: 'margin-top:8px', onclick: () => openRun(a, run.agentId) }, `Open the ${typeLabel(run.agentType)} subagent's first request`));
 }
 
 // ---------------------------------------------------------------- header, warnings, about
@@ -945,6 +1071,7 @@ if (D.contextReport && !state.report) { const rep = parseReport(D.contextReport)
 if (D.capture || D.contextReportFrom) $('#reportBox p').after(el('p', { class: 'small', title: D.capture ? 'by-session marker → ' + D.capture.snapshot : 'system local_command record in ' + D.evidence.claude.path }, (D.capture ? `Totals and blocks were captured automatically at ${new Date(D.capture.capturedAt).toLocaleString()}; ` : '') + (D.contextReportFrom ? `${D.capture ? 'the' : 'The'} /context report this session recorded at ${new Date(D.contextReportFrom.at).toLocaleString()} is loaded below.` : 'run /context in this session, or paste a report, for per-skill measured counts.')));
 ROWS = buildRows();
 renderHeader(); renderWarnings(); renderComposition(); renderStack(); renderInspector(); renderTimeline(); renderGrowth(); renderAbout();
+renderSubagents();
 $('#reportApply').addEventListener('click', renderGrowth); $('#reportClear').addEventListener('click', renderGrowth); // a pasted report can supply Claude's window
 console.log('context-stack ready', { sources: D.sources.length, pairs: D.pairs.length, rows: ROWS.length });
 })();
