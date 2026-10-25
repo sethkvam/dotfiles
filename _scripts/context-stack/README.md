@@ -46,6 +46,9 @@ configuration is written.
    and per-file counts to the rows. Deferred tool definitions stay out of the
    "used" total, as the report itself does. `~160` and `< 20` are preserved as
    approximate and upper-bound values. `--context-report FILE` preloads one.
+   Without it, the page loads the newest `/context` report recorded in the
+   Claude transcript, so running `/context` in that session is enough (see
+   [Automatic capture](#automatic-capture)).
 6. **Session growth.** Why a session got expensive: one sparkline per agent
    of the context size of every model call in the recorded session, with the
    context window as a dashed line, compaction points marked, and the five
@@ -144,8 +147,11 @@ saved, with `evidence` set to `null`.
 Files land in `~/.local/state/context-stack/snapshots/<repo>/<UTC time>-<branch>.json`,
 outside the repository. `<repo>` is the main checkout's directory name, so
 worktrees share one folder. Override the root with `--dir DIR` or
-`make … CONTEXT_STACK_SNAPSHOTS=DIR`. A snapshot of this repository is about
-540 KB. Nothing prunes old snapshots yet.
+`make … CONTEXT_STACK_SNAPSHOTS=DIR`; the page, `snapshot`, `diff` and the
+capture hook also read `CONTEXT_STACK_SNAPSHOTS` from the environment. A
+snapshot of this repository is about 540 KB. A manual snapshot is never pruned;
+the capture hook keeps the newest 200 per repository. When the Claude
+transcript holds a `/context` report, the snapshot keeps it as `contextReport`.
 
 `diff A B` takes a path, `latest`, `previous` (the one before latest), or a
 file-name prefix such as `2026-10-18`, which picks the newest snapshot from that
@@ -177,6 +183,94 @@ structured form. `make context-stack-diff` therefore ends with `Error 1` when
 the snapshots differ, and `make` itself exits 2 for any failed recipe, so
 scripts that branch on the status should call `context_stack.py diff` directly.
 
+## Automatic capture
+
+`capture_hook.py` is a `Stop` hook for Claude Code and Codex. After the first
+turn of a session it snapshots that session's first request, so the drift
+history fills itself in:
+
+```sh
+# what the agents run, with the hook JSON on stdin
+python3 -B "$HOME/.dotfiles/_scripts/context-stack/capture_hook.py"                 # Claude Code
+python3 -B "$HOME/.dotfiles/_scripts/context-stack/capture_hook.py" --agent codex   # Codex
+tail ~/.local/state/context-stack/capture.log                                       # one line per run, with elapsed ms
+```
+
+- **Once per session.** The hook reads `session_id` and `transcript_path` from
+  stdin. If `snapshots/*/by-session/<agent>-<session_id>.json` exists, it
+  exits at once (2 ms in the script, about 40 ms with interpreter start).
+  Otherwise it runs
+  `context_stack.py snapshot --cwd <dir> --<agent>-session <transcript> --session <agent>:<id>`.
+  For Claude, `<dir>` is `$CLAUDE_PROJECT_DIR`; for Codex it is the hook's
+  `cwd`. That command writes the dated snapshot and the marker, then prunes.
+  The marker lives in `by-session/`, so `latest` and `previous` never pick it.
+- **Not ready yet.** When the transcript does not yet hold the first request
+  and its usage record (transcripts can lag), the command writes nothing and
+  exits 3. The next `Stop` tries again.
+- **No duplicates.** When the newest snapshot for the repository records the
+  same Codex and Claude session ids and `diff` finds no change, only the
+  marker is written, pointing at that snapshot (`"reused": true`). A Codex
+  turn right after a Claude turn in the same checkout usually lands here.
+- **Retention.** After each capture the hook keeps the newest 200 dated
+  snapshots per repository, about 110 MB at this repository's size. Markers
+  are about 270 bytes each and are kept.
+- **Never in the way.** The whole run is capped at 10 s
+  (`subprocess.run(timeout=…)`), and the settings add `"timeout": 15` as a
+  harness-level guard. Every path exits 0 with empty stdout; Codex rejects
+  plain text from a `Stop` hook. Errors go to the log, not to the turn.
+  - On this repository the first turn of a session pays about 1.2 s once.
+  - The hook script runs on Python 3.9, but `context_stack.py` needs 3.11 or
+    newer. If an agent's `PATH` resolves `python3` to macOS's 3.9, the hook logs
+    `needs Python 3.11+` and skips.
+
+### `/context` without a paste
+
+No hook input, status line field or `claude -p` output carries the `/context`
+breakdown (Claude Code 2.1.310). The Agent SDK's `getContextUsage()` works only
+on a session the SDK runs itself. Running `/context` inside a session,
+however, writes the full markdown report into the transcript as a `system`
+record with `subtype: "local_command"`. This is verified for T3 Code sessions
+(`entrypoint: sdk-ts`, 2.1.289–2.1.301); the terminal CLI's record shape is
+unverified.
+
+When no `--context-report` is given, the page and `snapshot` load the newest
+such report from the Claude transcript. To get measured per-skill, per-tool
+and per-file counts, run `/context` in that session and reload the page. The
+paste box stays for other cases. Once the hook has captured the page's Claude
+session, the box says "Totals and blocks were captured automatically at
+<time>". It also names the recorded `/context` report it loaded, if any.
+
+### Turning it on
+
+The seeds register the hook. New installs get it from
+`_templates/claude/settings.json`. Codex gets it from
+`STOWED/agents/.codex/hooks.json`, which is Stow-linked, so merging this repo
+updates it.
+
+On an existing Mac, `~/.claude/settings.json` belongs to the host and is not
+rewritten by setup. Back it up, then append the seed's `Stop` group. The
+command below is idempotent and keeps the file's mode and any existing `Stop`
+hooks:
+
+```sh
+cd ~/.dotfiles
+cp -p ~/.claude/settings.json ~/.claude/settings.json.before-capture-hook
+new=$(mktemp)
+jq --slurpfile seed _templates/claude/settings.json \
+  'if (.hooks.Stop // [] | tostring | contains("capture_hook.py")) then . else .hooks.Stop = ((.hooks.Stop // []) + $seed[0].hooks.Stop) end' \
+  ~/.claude/settings.json > "$new" && cat "$new" > ~/.claude/settings.json
+```
+
+Then start a new Claude Code session, finish one turn, and check
+`tail -1 ~/.local/state/context-stack/capture.log`. For Codex, open `/hooks`
+and trust the new `Stop` entry; Codex skips new hooks until you do.
+
+Until the merge, `_scripts/local-config-drift-check.py` reports
+`missing .claude/settings.json: hooks.Stop`. On a host that has other `Stop`
+hooks (Orca's, here), it reports `differs` both before and after the merge.
+The checker compares lists as a whole, as it already does for
+`hooks.PreToolUse`.
+
 ## Checks
 
 ```sh
@@ -185,7 +279,7 @@ make context-stack-test        # or python3 -B _scripts/context-stack/test_conte
 
 `python3 -B _scripts/check.py` runs the same suite with the rest of the repository checks.
 
-Fourteen tests build a disposable home and repository with a synthetic Codex
+Seventeen tests build a disposable home and repository with a synthetic Codex
 rollout and Claude transcript, then check: both sessions are discovered and
 measured; blocks are classified; instruction files are split and layered; the
 shared file is injected for Claude and not for Codex; disabled skills, catalog
@@ -203,8 +297,23 @@ auto-selects another worktree, and leaves out the rest; an explicit id loads
 that session, and an unknown one falls back to the newest with a warning.
 Session growth counts each billed call once, pins the biggest step on the
 large tool result, finds the compaction and sums causes; a 5 MB transcript and
-rollout each stream in under 3 s. `--write-fixture-page` renders that fixture
-for a look at the viewer without real data.
+rollout each stream in under 3 s.
+
+Three cover automatic capture.
+
+- The hook, fed a Stop payload, writes one snapshot and its marker, and the
+  page finds that marker.
+- A second run exits under 100 ms and leaves every file untouched.
+- A Codex Stop for the same sessions reuses the snapshot, and an edited
+  `CLAUDE.md` gets a new one.
+- Bad JSON, a missing transcript and a transcript without usage yet all exit 0
+  with empty stdout and leave no marker.
+- Pruning keeps the newest dated files and the markers.
+- A `/context` report recorded in the transcript loads without a paste, a
+  quoted look-alike is ignored, and an explicit report wins.
+
+`--write-fixture-page` renders that fixture for a look at the viewer without
+real data.
 
 ## How this differs from the two earlier prototypes
 

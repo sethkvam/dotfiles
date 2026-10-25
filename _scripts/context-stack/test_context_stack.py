@@ -419,6 +419,93 @@ class SnapshotTests(unittest.TestCase):
             self.assertEqual(cli("diff", folder / names[0], folder / names[2])[0], 2, "unknown schema")
 
 
+HOOK = Path(__file__).resolve().parent / "capture_hook.py"
+
+
+def hook(root: Path, home: Path, payload, *args) -> subprocess.CompletedProcess:
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDE_PROJECT_DIR", "CONTEXT_STACK_SNAPSHOTS")}
+    stdin = payload if isinstance(payload, str) else json.dumps(payload)
+    return subprocess.run([sys.executable, "-B", str(HOOK), "--dir", str(root / "snapshots"), "--home", str(home), *args],
+                          input=stdin, capture_output=True, text=True, env=env, timeout=30)
+
+
+class CaptureHookTests(unittest.TestCase):
+    def test_hook_captures_each_session_once_and_never_fails_the_turn(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home, repo = make_fixture(root)
+            snaps, log = root / "snapshots" / repo.name, root / "capture.log"
+            transcript = home / ".claude/projects" / cs.claude_project_slug(repo) / "s1.jsonl"
+            stop = {"session_id": "s1", "transcript_path": str(transcript), "cwd": str(repo), "hook_event_name": "Stop"}
+
+            first = hook(root, home, stop)
+            self.assertEqual((first.returncode, first.stdout), (0, ""))
+            [dated] = snaps.glob("*.json")
+            marker = json.loads((snaps / "by-session/claude-s1.json").read_text())
+            self.assertEqual((marker["snapshot"], marker["reused"], marker["measured"]), (dated.name, False, 25002))
+            self.assertEqual(cs.find_capture(cs.collect(repo, home), root / "snapshots")["snapshot"], dated.name, "the page finds the marker")
+            self.assertEqual(cs.resolve_snapshot("latest", snaps), dated, "markers never count as snapshots")
+
+            before = {p: p.stat().st_mtime_ns for p in snaps.rglob("*.json")}
+            self.assertEqual(hook(root, home, stop).returncode, 0)
+            self.assertEqual({p: p.stat().st_mtime_ns for p in snaps.rglob("*.json")}, before)
+            ms, _, rest = log.read_text().splitlines()[-1].split(" ", 1)[1].partition(" ms ")
+            self.assertLess(int(ms), 100, rest)
+            self.assertIn("already captured", rest)
+
+            # A Codex Stop for the same recorded sessions and unchanged files reuses the dated snapshot.
+            rollout = home / ".codex/sessions/2026/10/24/rollout-a.jsonl"
+            self.assertEqual(hook(root, home, {**stop, "session_id": "sess-1", "transcript_path": str(rollout)}, "--agent", "codex").returncode, 0)
+            self.assertEqual(list(snaps.glob("*.json")), [dated])
+            self.assertTrue(json.loads((snaps / "by-session/codex-sess-1.json").read_text())["reused"])
+            # Same sessions but an edited CLAUDE.md is drift, so it gets its own snapshot.
+            (home / ".claude/CLAUDE.md").write_text("Edited.\n")
+            self.assertEqual(hook(root, home, {**stop, "session_id": "sess-1b", "transcript_path": str(rollout)}, "--agent", "codex").returncode, 0)
+            self.assertEqual(len(list(snaps.glob("*.json"))), 2)
+
+            # Every failure path exits 0 with empty stdout, writes no marker, and logs why.
+            lagging = transcript.with_name("s2.jsonl")
+            lagging.write_text("".join(l for l in transcript.read_text().splitlines(True) if '"type": "assistant"' not in l))
+            failures = [("not json", "not JSON"), ({**stop, "session_id": "s3", "transcript_path": str(root / "gone.jsonl")}, "transcript not found"),
+                        ({**stop, "session_id": "s2", "transcript_path": str(lagging)}, "exit 3 claude session s2: first request or usage not recorded yet")]
+            for payload, why in failures:
+                done = hook(root, home, payload)
+                self.assertEqual((done.returncode, done.stdout), (0, ""))
+                self.assertIn(why, log.read_text().splitlines()[-1])
+            self.assertEqual(sorted(p.name for p in (snaps / "by-session").iterdir()), ["claude-s1.json", "codex-sess-1.json", "codex-sess-1b.json"])
+
+    def test_prune_keeps_the_newest_dated_snapshots_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            names = ["2026-10-18T090000.000Z-main.json", "2026-10-19T090000.000Z-main.json", "2026-10-20T090000.000Z-main.json"]
+            for name in names:
+                (folder / name).write_text("{}")
+            (folder / "by-session").mkdir()
+            (folder / "by-session/claude-old.json").write_text("{}")
+            self.assertEqual([p.name for p in cs.prune_snapshots(folder, keep=2)], names[:1])
+            self.assertEqual(sorted(p.name for p in folder.glob("*.json")), names[1:])
+            self.assertTrue((folder / "by-session/claude-old.json").exists())
+
+    def test_recorded_context_report_overlays_without_a_paste(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, repo = make_fixture(Path(tmp))
+            transcript = home / ".claude/projects" / cs.claude_project_slug(repo) / "s1.jsonl"
+            report = "## Context Usage\n\n**Tokens:** 25k / 1m (2%)\n\n### Estimated usage by category\n\n| Category | Tokens | Percentage |\n|---|---|---|\n| Skills | 1.2k | 0.1% |\n"
+            with transcript.open("a") as fh:
+                for rec in ({"type": "system", "subtype": "local_command", "timestamp": "2026-10-24T10:01:00Z", "content": "<local-command-stdout>" + report + "</local-command-stdout>"},
+                            {"type": "user", "message": {"content": 'quoted "local_command" and ## Context Usage'}}):
+                    fh.write(json.dumps(rec, separators=(",", ":")) + "\n")
+            data = cs.collect(repo, home)
+            cs.attach_recorded_report(data)
+            self.assertEqual(data["contextReport"], report.strip())
+            self.assertEqual(data["contextReportFrom"], {"source": "transcript", "at": "2026-10-24T10:01:00Z"})
+            pasted = Path(tmp) / "pasted.md"
+            pasted.write_text("## Context Usage\n\npasted\n")
+            data = cs.collect(repo, home, context_report=pasted)
+            cs.attach_recorded_report(data)
+            self.assertNotIn("contextReportFrom", data, "an explicit --context-report wins")
+
+
 if __name__ == "__main__":
     if "--write-fixture-page" in sys.argv:
         tmp = tempfile.mkdtemp()

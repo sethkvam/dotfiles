@@ -1420,8 +1420,9 @@ def lighten(data: dict, max_segment_chars: int = 2500) -> dict:
 # snapshots and drift
 
 SNAPSHOT_SCHEMA = 1
-SNAPSHOT_DIR = Path("~/.local/state/context-stack/snapshots")
+SNAPSHOT_DIR = Path(os.environ.get("CONTEXT_STACK_SNAPSHOTS") or "~/.local/state/context-stack/snapshots")
 SEGMENT_DRIFT = 0.05        # segment token changes at or below this fraction are not reported
+SNAPSHOT_KEEP = 200         # dated snapshots kept per repository after a hook capture
 
 
 def scrub_all(value):
@@ -1593,6 +1594,104 @@ def render_diff(d: dict) -> str:
     return "\n".join(out)
 
 
+def session_marker(root: Path, repo: str, agent: str, session_id: str) -> Path:
+    """`<root>/<repo>/by-session/<agent>-<id>.json`; capture_hook.py globs the same name, and `latest` never sees it."""
+    return root / repo / "by-session" / (agent + "-" + re.sub(r"[^\w.-]+", "-", session_id) + ".json")
+
+
+def snapshot_sessions(snap: dict) -> dict:
+    return {a: ((e or {}).get("session") or {}).get("sessionId") for a, e in (snap.get("evidence") or {}).items()}
+
+
+def unchanged_latest(snap: dict, folder: Path) -> Path | None:
+    """The newest dated snapshot, when it records the same sessions as `snap` and diffs clean against it."""
+    latest = resolve_snapshot("latest", folder)
+    try:
+        old = load_snapshot(latest) if latest else None
+    except (OSError, ValueError):
+        return None
+    if old is None or snapshot_sessions(old) != snapshot_sessions(snap) or diff_snapshots(old, snap)["changed"]:
+        return None
+    return latest
+
+
+def prune_snapshots(folder: Path, keep: int = SNAPSHOT_KEEP) -> list[Path]:
+    """Delete all but the newest `keep` dated snapshots in a repository folder; markers stay."""
+    files = sorted(folder.glob("*.json"))
+    old = files[:max(len(files) - keep, 0)]
+    for f in old:
+        f.unlink(missing_ok=True)
+    return old
+
+
+def recorded_context_report(path: Path) -> dict | None:
+    """The newest `/context` report Claude Code wrote into a transcript (a system `local_command` record)."""
+    found = None
+    try:
+        with path.open("rb") as fh:
+            for line in fh:
+                if b'"local_command"' not in line or b"Context Usage" not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                text = rec.get("content")
+                if rec.get("type") == "system" and rec.get("subtype") == "local_command" and isinstance(text, str) and "## Context Usage" in text:
+                    found = dict(text=re.sub(r"</?local-command-stdout>", "", text).strip(), at=rec.get("timestamp"))
+    except OSError:
+        return None
+    return found
+
+
+def attach_recorded_report(data: dict) -> None:
+    """Without --context-report, overlay the newest `/context` report recorded in the Claude session itself."""
+    ev = data["evidence"].get("claude")
+    if data.get("contextReport") or not ev:
+        return
+    found = recorded_context_report(Path(ev["path"]))
+    if found:
+        data["contextReport"] = scrub(found["text"][:400_000])
+        data["contextReportFrom"] = dict(source="transcript", at=found["at"])
+
+
+def find_capture(data: dict, root: Path = SNAPSHOT_DIR) -> dict | None:
+    """The capture hook's marker for the page's Claude session, if the hook has captured it."""
+    sid = ((data["evidence"].get("claude") or {}).get("session") or {}).get("sessionId")
+    try:
+        return json.loads(session_marker(root.expanduser(), data["repoName"], "claude", sid).read_text("utf-8")) if sid else None
+    except (OSError, ValueError):
+        return None
+
+
+def capture_session(data: dict, root: Path, agent: str, session_id: str) -> int:
+    """Hook path of `snapshot --session`: one dated snapshot (or a reused identical one) plus the session marker.
+    Exit 3 without writing anything while the session's first request or usage is not in the transcript yet."""
+    ev = data["evidence"].get(agent)
+    if not ev or not ev.get("measured"):
+        print(f"{agent} session {session_id}: first request or usage not recorded yet; nothing written", file=sys.stderr)
+        return 3
+    folder = root / data["repoName"]
+    try:
+        path = unchanged_latest(slim(data), folder)
+        reused = path is not None
+        path = path or write_snapshot(data, root)
+        marker = session_marker(root, data["repoName"], agent, session_id)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        body = dict(schema=SNAPSHOT_SCHEMA, agent=agent, sessionId=session_id, snapshot=path.name, reused=reused,
+                    capturedAt=datetime.now(timezone.utc).isoformat(timespec="seconds"), measured=ev["measured"].get("tokens"),
+                    contextReportAt=(data.get("contextReportFrom") or {}).get("at"))
+        tmp = marker.with_suffix(".tmp")
+        tmp.write_text(json.dumps(body, indent=1), "utf-8")
+        os.replace(tmp, marker)
+        pruned = prune_snapshots(folder)
+    except OSError as exc:
+        print(f"Cannot capture under {root}: {exc}", file=sys.stderr)
+        return 1
+    print(f"{'reused' if reused else 'wrote'} {path.name}, marker {marker.name}" + (f", pruned {len(pruned)}" if pruned else "") + f" ({data['scanMs']} ms scan)")
+    return 0
+
+
 def add_subcommands(ap: argparse.ArgumentParser) -> None:
     sub = ap.add_subparsers(dest="command", title="subcommands", description="Without a subcommand, write the page (or --serve it).")
     where = argparse.ArgumentParser(add_help=False, argument_default=argparse.SUPPRESS)
@@ -1603,6 +1702,7 @@ def add_subcommands(ap: argparse.ArgumentParser) -> None:
     snap.add_argument("--codex-session", type=Path, help="a Codex rollout .jsonl; default: newest one recorded for this repo")
     snap.add_argument("--claude-session", type=Path, help="a Claude Code transcript .jsonl; default: newest one recorded for this repo")
     snap.add_argument("--exclude-claude-session", help="session id to skip when auto-selecting")
+    snap.add_argument("--session", metavar="AGENT:ID", default=None, help="capture hook mode: once per session, with a by-session marker and pruning")
     snap.set_defaults(handler=cmd_snapshot)
     diff = sub.add_parser("diff", parents=[where], help="compare two snapshots; exit 0 same, 1 different, 2 missing or unreadable")
     diff.add_argument("a", metavar="A", help="snapshot path, latest, previous, or a file-name prefix such as 2026-10-18")
@@ -1613,6 +1713,10 @@ def add_subcommands(ap: argparse.ArgumentParser) -> None:
 
 def cmd_snapshot(args) -> int:
     data = collect(args.cwd, args.home, args.codex_session, args.claude_session, None, args.exclude_claude_session)
+    attach_recorded_report(data)
+    if args.session:
+        agent, _, session_id = args.session.partition(":")
+        return capture_session(data, args.dir.expanduser(), agent, session_id)
     try:
         path = write_snapshot(data, args.dir.expanduser())
     except OSError as exc:
@@ -1677,6 +1781,8 @@ def main(argv=None) -> int:
     def build(codex_id=None, claude_id=None):
         data = collect(args.cwd, args.home, args.codex_session, args.claude_session, args.context_report, args.exclude_claude_session,
                        codex_id=codex_id, claude_id=claude_id)
+        attach_recorded_report(data)
+        data["capture"] = find_capture(data)
         return lighten(data) if args.lite else data
 
     data = build()
