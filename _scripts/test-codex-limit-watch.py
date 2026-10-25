@@ -2,6 +2,7 @@
 """Regression coverage for account resets, durable delivery, and installation."""
 from __future__ import annotations
 
+import atexit
 from contextlib import ExitStack
 from dataclasses import asdict
 import importlib.util
@@ -11,16 +12,23 @@ import json
 import os
 from pathlib import Path
 import plistlib
+import socket
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import http.client
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / 'STOWED/codex-limit-watch'
+# Never read the host's rules.json: a missing file means today's default behavior.
+_RULES_HOME = tempfile.TemporaryDirectory(prefix='limit-watch-rules-')
+atexit.register(_RULES_HOME.cleanup)
+os.environ['CODEX_LIMIT_WATCH_RULES'] = str(Path(_RULES_HOME.name) / 'rules.json')
 
 
 def load_module(name, path):
@@ -32,6 +40,7 @@ def load_module(name, path):
 
 
 w = load_module('codex_limit_watch', PACKAGE / '.local/lib/codex-limit-watch/codex_limit_watch.py')
+portal = load_module('limit_watch_portal', PACKAGE / '.local/lib/codex-limit-watch/limit_watch_portal.py')
 installer = load_module('install_limit_watch', ROOT / '_scripts/install-codex-limit-watch.py')
 
 
@@ -782,6 +791,531 @@ class FeedAndInstallationTest(unittest.TestCase):
             command.chmod(0o700)
             result = subprocess.run(job['ProgramArguments'], env={'HOME': root, **job['EnvironmentVariables']}, capture_output=True, text=True, check=True)
         self.assertEqual(result.stdout.strip(), 'check')
+
+
+def write_rules(path, document, mode=0o600):
+    path.write_text(json.dumps(document))
+    path.chmod(mode)
+
+
+class RulesTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / 'rules.json'
+        patcher = mock.patch.dict(os.environ, {'CODEX_LIMIT_WATCH_RULES': str(self.path)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_missing_file_is_todays_behavior(self):
+        rules = w.load_rules()
+        self.assertEqual(rules, w.default_rules())
+        self.assertEqual(rules['revision'], 0)
+        for rule_id in w.RULE_IDS:
+            with self.subTest(rule=rule_id):
+                rule = rules['rules'][rule_id]
+                self.assertTrue(rule['on'])
+                self.assertEqual(rule['priority'], 4)
+                self.assertEqual(rule['channels'], {'ntfy': True, 'mac': True})
+        self.assertEqual(rules['rules']['forecast']['percent'], w.FORECAST_ALERT_PERCENT)
+        self.assertEqual(len(rules['rules']['bank_expiry']['thresholds']), 7)
+        self.assertFalse(rules['quietHours']['on'])
+
+    def test_validation_rejects_bad_values_and_fills_omissions(self):
+        partial = w.validate_rules({'version': 1, 'rules': {'timing': {'priority': 2}}})
+        self.assertEqual(partial['rules']['timing']['priority'], 2)
+        self.assertEqual(partial['rules']['reset'], w.default_rules()['rules']['reset'])
+        bad = [
+            {'version': 2},
+            {'version': 1, 'revision': -1},
+            {'version': 1, 'extra': True},
+            {'version': 1, 'rules': {'unknown': {}}},
+            {'version': 1, 'rules': {'timing': {'colour': 'red'}}},
+            {'version': 1, 'rules': {'timing': {'priority': 0}}},
+            {'version': 1, 'rules': {'timing': {'priority': 6}}},
+            {'version': 1, 'rules': {'timing': {'priority': True}}},
+            {'version': 1, 'rules': {'timing': {'on': 1}}},
+            {'version': 1, 'rules': {'timing': {'minShiftSeconds': 5}}},
+            {'version': 1, 'rules': {'forecast': {'percent': 83}}},
+            {'version': 1, 'rules': {'bank_expiry': {'thresholds': [999]}}},
+            {'version': 1, 'rules': {'bank_expiry': {'thresholds': [3600, 3600]}}},
+            {'version': 1, 'rules': {'reset': {'windows': {'codex.monthly': True}}}},
+            {'version': 1, 'channels': {'sms': True}},
+            {'version': 1, 'quietHours': {'from': '7:00'}},
+            {'version': 1, 'quietHours': {'from': '07:00', 'to': '07:00'}},
+        ]
+        for document in bad:
+            with self.subTest(document=document), self.assertRaises(w.WatchError):
+                w.validate_rules(document)
+
+    def test_private_file_required_and_invalid_rules_never_silence_alerts(self):
+        write_rules(self.path, {'version': 1, 'rules': {'news': {'on': False}}}, mode=0o644)
+        rules, error = w.effective_rules()
+        self.assertEqual(rules, w.default_rules())
+        self.assertIn('permissions', error)
+        self.path.chmod(0o600)
+        self.assertFalse(w.load_rules()['rules']['news']['on'])
+        real = Path(self.tmp.name) / 'real.json'
+        self.path.rename(real)
+        self.path.symlink_to(real)
+        self.assertIn('symlink', w.effective_rules()[1])
+
+    def test_save_requires_current_revision_and_writes_private_file(self):
+        document = w.default_rules()
+        document['rules']['timing']['priority'] = 2
+        saved = w.save_rules(document, 0)
+        self.assertEqual(saved['revision'], 1)
+        self.assertEqual(stat.S_IMODE(self.path.stat().st_mode), 0o600)
+        self.assertEqual(w.load_rules()['rules']['timing']['priority'], 2)
+        with self.assertRaises(w.RevisionConflict):
+            w.save_rules(document, 0)
+        self.assertEqual(w.save_rules(document, 1)['revision'], 2)
+
+
+class WouldSendTest(unittest.TestCase):
+    def rules(self, **changes):
+        rules = w.default_rules()
+        for rule_id, settings in changes.items():
+            rules['rules'][rule_id].update(settings)
+        return rules
+
+    def test_default_rules_send_everything_and_legacy_events(self):
+        rules = w.default_rules()
+        for event in ({'rule': 'reset', 'window': 'claude.five_hour'}, {'rule': 'timing', 'shift': 60},
+                      {'rule': 'bank_expiry', 'threshold': 1200}, {'rule': 'forecast', 'percent': 80},
+                      {'rule': 'health'}, {'rule': None}, {}):
+            with self.subTest(event=event):
+                self.assertTrue(w.would_send(event, rules))
+
+    def test_rule_settings_filter_events(self):
+        rules = self.rules(reset={'windows': {**w.default_rules()['rules']['reset']['windows'], 'claude.five_hour': False}},
+                           timing={'minShiftSeconds': 3600}, bank_expiry={'thresholds': [86400]},
+                           forecast={'percent': 90}, news={'on': False})
+        self.assertFalse(w.would_send({'rule': 'reset', 'window': 'claude.five_hour'}, rules))
+        self.assertTrue(w.would_send({'rule': 'reset', 'window': 'codex.weekly'}, rules))
+        self.assertFalse(w.would_send({'rule': 'timing', 'shift': 1800}, rules))
+        self.assertTrue(w.would_send({'rule': 'timing'}, rules))  # The first announcement has no shift.
+        self.assertTrue(w.would_send({'rule': 'timing', 'shift': 7200}, rules))
+        self.assertFalse(w.would_send({'rule': 'bank_expiry', 'threshold': 3600}, rules))
+        self.assertTrue(w.would_send({'rule': 'bank_expiry', 'threshold': 86400}, rules))
+        self.assertFalse(w.would_send({'rule': 'forecast', 'percent': 85}, rules))
+        self.assertFalse(w.would_send({'rule': 'news'}, rules))
+
+    def test_no_enabled_channel_means_muted(self):
+        rules = self.rules(health={'channels': {'ntfy': False, 'mac': False}})
+        self.assertFalse(w.would_send({'rule': 'health'}, rules))
+        rules = w.default_rules()
+        rules['channels'] = {'ntfy': False, 'mac': False}
+        self.assertFalse(w.would_send({'rule': 'reset'}, rules))
+        rules['channels']['mac'] = True
+        self.assertTrue(w.would_send({'rule': 'reset'}, rules))
+        self.assertEqual(w.event_channels({'rule': 'reset'}, rules, True), ['macos'])
+
+
+class QuietHoursTest(unittest.TestCase):
+    def setUp(self):
+        previous = os.environ.get('TZ')
+        os.environ['TZ'] = 'America/Los_Angeles'
+        time.tzset()
+        def restore():
+            if previous is None:
+                os.environ.pop('TZ', None)
+            else:
+                os.environ['TZ'] = previous
+            time.tzset()
+        self.addCleanup(restore)
+        self.rules = w.default_rules()
+        self.rules['quietHours'] = {'on': True, 'from': '23:00', 'to': '07:00', 'urgentBreaksThrough': True}
+
+    @staticmethod
+    def at(iso):
+        return w.datetime.fromisoformat(iso).timestamp()
+
+    def test_hold_until_local_end_and_release_outside(self):
+        self.assertEqual(w.quiet_hold_until(self.at('2026-10-25T23:30:00-07:00'), self.rules, 4),
+                         self.at('2026-10-26T07:00:00-07:00'))
+        self.assertEqual(w.quiet_hold_until(self.at('2026-10-26T03:00:00-07:00'), self.rules, 4),
+                         self.at('2026-10-26T07:00:00-07:00'))
+        self.assertIsNone(w.quiet_hold_until(self.at('2026-10-26T07:00:00-07:00'), self.rules, 4))
+        self.assertIsNone(w.quiet_hold_until(self.at('2026-10-26T22:59:00-07:00'), self.rules, 4))
+        self.rules['quietHours']['on'] = False
+        self.assertIsNone(w.quiet_hold_until(self.at('2026-10-25T23:30:00-07:00'), self.rules, 4))
+
+    def test_urgent_breaks_through_only_when_allowed(self):
+        night = self.at('2026-10-25T23:30:00-07:00')
+        self.assertIsNone(w.quiet_hold_until(night, self.rules, 5))
+        self.rules['quietHours']['urgentBreaksThrough'] = False
+        self.assertIsNotNone(w.quiet_hold_until(night, self.rules, 5))
+
+    def test_daylight_saving_change_ends_at_local_wall_clock(self):
+        # Nov 1 2026: 02:00 PDT becomes 01:00 PST; 07:00 is PST that morning.
+        for start in ('2026-10-31T23:30:00-07:00', '2026-11-01T01:30:00-07:00', '2026-11-01T01:30:00-08:00'):
+            with self.subTest(start=start):
+                self.assertEqual(w.quiet_hold_until(self.at(start), self.rules, 4), self.at('2026-11-01T07:00:00-08:00'))
+
+    def test_daytime_window_does_not_wrap(self):
+        self.rules['quietHours'].update({'from': '09:00', 'to': '17:00'})
+        self.assertEqual(w.quiet_hold_until(self.at('2026-10-26T10:00:00-07:00'), self.rules, 3),
+                         self.at('2026-10-26T17:00:00-07:00'))
+        self.assertIsNone(w.quiet_hold_until(self.at('2026-10-26T08:00:00-07:00'), self.rules, 3))
+
+
+class DeliveryRulesTest(unittest.TestCase):
+    """Lifecycle checks with rules.json present."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name)
+        self.path = self.directory / 'state.json'
+        self.rules_path = self.directory / 'rules.json'
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(mock.patch.dict(os.environ, {'CODEX_LIMIT_WATCH_STATE_DIR': str(self.directory),
+                                                              'CODEX_LIMIT_WATCH_RULES': str(self.rules_path)}))
+        self.stack.enter_context(mock.patch('sys.stdout', new_callable=io.StringIO))
+        self.stack.enter_context(mock.patch('sys.stderr', new_callable=io.StringIO))
+        self.codex = self.stack.enter_context(mock.patch.object(w, 'read_account_rate_limits', return_value=codex()))
+        self.claude = self.stack.enter_context(mock.patch.object(w, 'read_claude_usage', return_value=claude()))
+        self.stack.enter_context(mock.patch.object(w, 'fetch_bytes', side_effect=lambda request: (
+            json.dumps(forecast()).encode() if isinstance(request, w.url_request.Request) else feed())))
+        self.stack.enter_context(mock.patch.object(w, 'load_ntfy_config', return_value=w.NtfyConfig('https://ntfy.sh', 'synthetic-topic', enabled=True)))
+        self.publish = self.stack.enter_context(mock.patch.object(w, 'publish_ntfy'))
+        self.macos = self.stack.enter_context(mock.patch.object(w, 'notify_macos'))
+
+    def rules(self, **changes):
+        document = w.default_rules()
+        for key, value in changes.items():
+            if key in w.RULE_CATALOG:
+                document['rules'][key].update(value)
+            else:
+                document[key] = value
+        write_rules(self.rules_path, document)
+
+    def reset_codex(self):
+        w.check_once()
+        self.codex.return_value = codex(0)
+        return w.check_once()
+
+    def test_rule_priority_reaches_ntfy_and_log_records_delivery(self):
+        self.rules(reset={'priority': 2})
+        self.assertEqual(self.reset_codex(), 0)
+        self.assertEqual(self.publish.call_args.kwargs['priority'], 'low')
+        records = w.read_deliveries(self.directory)
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual((record['status'], record['rule'], record['window'], record['priority']), ('sent', 'reset', 'codex.weekly', 2))
+        self.assertEqual(set(record['channels']), {'ntfy', 'macos'})
+        self.assertTrue(all(record['channels'].values()))
+        self.assertEqual(stat.S_IMODE((self.directory / 'delivered.jsonl').stat().st_mode), 0o600)
+        self.assertNotIn('synthetic-topic', (self.directory / 'delivered.jsonl').read_text())
+
+    def test_muted_event_is_logged_not_sent_and_channels_follow_rules(self):
+        self.rules(reset={'windows': {**w.default_rules()['rules']['reset']['windows'], 'codex.weekly': False}})
+        self.reset_codex()
+        self.publish.assert_not_called()
+        self.macos.assert_not_called()
+        self.assertEqual(self.read()['pending'], [])
+        self.assertEqual(w.read_deliveries(self.directory)[0]['status'], 'muted')
+        self.rules(reset={'channels': {'ntfy': False, 'mac': True}})
+        self.codex.return_value = codex(30)
+        w.check_once()
+        self.codex.return_value = codex(0)
+        w.check_once()
+        self.publish.assert_not_called()
+        self.assertEqual(self.macos.call_count, 1)
+
+    def test_quiet_hours_hold_then_release_with_receipts(self):
+        self.rules(quietHours={'on': True, 'from': '23:00', 'to': '07:00', 'urgentBreaksThrough': True})
+        hold = 1_900_003_600.0
+        with mock.patch.object(w, 'quiet_hold_until', return_value=hold):
+            self.reset_codex()
+        self.publish.assert_not_called()
+        pending = self.read()['pending']
+        self.assertEqual(len(pending), 1)
+        self.assertEqual(pending[0]['holdUntil'], hold)
+        with mock.patch.object(w, 'quiet_hold_until', return_value=None):
+            self.assertEqual(w.check_once(), 0)
+        self.assertEqual(self.publish.call_count, 1)
+        self.assertEqual(self.read()['pending'], [])
+        self.assertEqual(w.read_deliveries(self.directory)[0]['holdUntil'], hold)
+
+    def test_invalid_rules_fall_back_to_defaults_and_report(self):
+        self.rules_path.write_text('{not json')
+        self.rules_path.chmod(0o600)
+        self.assertEqual(self.reset_codex(), 1)
+        self.assertEqual(self.publish.call_args.kwargs['priority'], 'high')
+        self.assertIn('rules.json invalid', self.read()['lastError'])
+
+    def test_replaying_logged_week_with_unchanged_rules_matches_what_was_sent(self):
+        self.rules(reset={'windows': {**w.default_rules()['rules']['reset']['windows'], 'claude.five_hour': False}})
+        self.reset_codex()
+        self.claude.return_value = claude(weekly=0, short=0)
+        w.check_once()
+        records = w.read_deliveries(self.directory, time.time() - 7 * 86400)
+        self.assertEqual(sorted(record['status'] for record in records), ['muted', 'sent', 'sent'])
+        live = w.load_rules()
+        self.assertEqual(sum(w.would_send(record, live) for record in records),
+                         sum(record['status'] == 'sent' for record in records))
+
+    def test_health_alert_names_the_changelog_source(self):
+        state = {'sources': {}, 'pending': []}
+        w.record_source_error(state, 'announcements', 'official changelog unavailable', 0)
+        w.record_source_error(state, 'announcements', 'official changelog unavailable', 900)
+        self.assertEqual(state['pending'][0]['title'], 'Official changelog monitoring needs attention')
+        self.assertEqual(state['pending'][0]['rule'], 'health')
+
+    def test_delivery_log_rotates_and_reads_both_files(self):
+        with mock.patch.object(w, 'DELIVERY_LOG_LIMIT', 200):
+            for index in range(4):
+                w.append_delivery(self.directory, {'id': f'synthetic-{index}', 'rule': 'news', 'title': 'Synthetic',
+                                                   'message': 'x' * 120}, 'sent', 4)
+        self.assertTrue((self.directory / 'delivered.jsonl.1').exists())
+        self.assertGreaterEqual(len(w.read_deliveries(self.directory)), 2)
+
+    def read(self):
+        return json.loads(self.path.read_text())
+
+
+class UpcomingTest(unittest.TestCase):
+    now = 1_900_000_000
+
+    def state(self):
+        key = 'a' * 64
+        return {
+            'windows': {
+                'codex.weekly': {'limit_id': 'codex.weekly', 'used_percent': 19.0, 'resets_at': self.now + 6 * 86400, 'window_duration_mins': 10080},
+                'claude.weekly': {'limit_id': 'claude.weekly', 'used_percent': 0.0, 'resets_at': self.now + 3 * 86400, 'window_duration_mins': 10080},
+            },
+            'resetBanks': {'codex': {'grants': {key: {'key': key, 'expires_at': self.now + 4 * 86400, 'remaining': 1}},
+                                     'reminders': {key: {'expiresAt': self.now + 4 * 86400, 'thresholds': [432000]}}}},
+        }
+
+    def test_future_reminders_and_scheduled_resets(self):
+        items = w.upcoming(self.state(), w.default_rules(), self.now)
+        thresholds = [item['threshold'] for item in items if item['rule'] == 'bank_expiry']
+        self.assertEqual(thresholds, [259200, 172800, 86400, 28800, 3600, 1200])
+        resets = [item['window'] for item in items if item['rule'] == 'reset']
+        self.assertEqual(resets, ['codex.weekly'])  # The unused Claude window has no anchored deadline.
+        self.assertEqual(items, sorted(items, key=lambda item: item['at']))
+        self.assertTrue(all(item['wouldSend'] and item['deliverAt'] == item['at'] for item in items))
+        self.assertIn('3 days reminder', items[0]['message'])
+
+    def test_rules_mute_and_quiet_hours_shift_delivery(self):
+        rules = w.default_rules()
+        rules['rules']['bank_expiry']['thresholds'] = [86400]
+        held = self.now + 999
+        with mock.patch.object(w, 'quiet_hold_until', side_effect=lambda at, rules, priority: held if priority < 5 else None):
+            items = w.upcoming(self.state(), rules, self.now)
+        muted = {item['threshold'] for item in items if item['rule'] == 'bank_expiry' and not item['wouldSend']}
+        self.assertEqual(muted, {259200, 172800, 28800, 3600, 1200})
+        self.assertTrue(all(item['deliverAt'] == held for item in items))
+
+
+class PortalApiTest(unittest.TestCase):
+    topic = 'codex-reset-0123456789abcdef0123456789abcdef'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.state_dir = root / 'state'
+        self.state_dir.mkdir(mode=0o700)
+        self.rules_path = root / 'config/rules.json'
+        self.rules_path.parent.mkdir(mode=0o700)
+        ntfy = root / 'config/ntfy.json'
+        ntfy.write_text(json.dumps({'baseUrl': 'https://ntfy.sh', 'topic': self.topic, 'enabled': True}))
+        ntfy.chmod(0o600)
+        self.stack = ExitStack()
+        self.addCleanup(self.stack.close)
+        self.stack.enter_context(mock.patch.dict(os.environ, {
+            'CODEX_LIMIT_WATCH_STATE_DIR': str(self.state_dir), 'CODEX_LIMIT_WATCH_RULES': str(self.rules_path),
+            'CODEX_LIMIT_WATCH_NTFY_CONFIG': str(ntfy)}))
+        self.publish = self.stack.enter_context(mock.patch.object(w, 'publish_ntfy'))
+        self.macos = self.stack.enter_context(mock.patch.object(w, 'notify_macos'))
+        w.save_state(self.state_dir / 'state.json', {'version': w.STATE_VERSION, 'windows': {}, 'pending': [], 'sources': {}})
+        for index, (rule, status, extra) in enumerate((('reset', 'sent', {'window': 'claude.five_hour'}),
+                                                      ('reset', 'sent', {'window': 'codex.weekly'}),
+                                                      ('timing', 'sent', {'shift': 1800}),
+                                                      ('news', 'muted', {}))):
+            w.append_delivery(self.state_dir, {'id': f'synthetic-{index}', 'rule': rule, 'title': f'Synthetic {rule}',
+                                               'message': 'Synthetic message', **extra}, status, 4)
+        self.server = portal.make_server(w, 0, ('https://mac.example.ts.net:8779',), 'owner@example.com')
+        self.port = self.server.server_address[1]
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.bodies = []
+
+    def call(self, method, path, body=None, **headers):
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=5)
+        headers = {'Host': f'127.0.0.1:{self.port}', **headers}
+        payload = None
+        if body is not None:
+            payload = json.dumps(body).encode()
+            headers.setdefault('Content-Type', 'application/json')
+            headers.setdefault('X-Limit-Watch', '1')
+            headers.setdefault('Origin', f'http://127.0.0.1:{self.port}')
+        connection.request(method, path, body=payload, headers=headers)
+        response = connection.getresponse()
+        data = response.read().decode()
+        connection.close()
+        self.bodies.append(data)
+        return response.status, (json.loads(data) if response.getheader('Content-Type') == 'application/json' else data), response
+
+    def test_pages_and_reads(self):
+        for path in ('/', '/settings', '/static/app.js', '/static/portal.css'):
+            with self.subTest(path=path):
+                self.assertEqual(self.call('GET', path)[0], 200)
+        status, state, response = self.call('GET', '/api/state')
+        self.assertEqual(status, 200)
+        self.assertIn("frame-ancestors 'none'", response.getheader('Content-Security-Policy'))
+        self.assertEqual(state['delivery']['ntfy']['server'], 'ntfy.sh')
+        self.assertEqual(len(self.call('GET', '/api/history?days=7')[1]['items']), 4)
+        self.assertEqual(self.call('GET', '/api/history?days=99')[0], 400)
+        self.assertEqual(self.call('GET', '/api/upcoming')[0], 200)
+        self.assertEqual(self.call('GET', '/api/rules')[1]['rules'], w.default_rules())
+
+    def test_foreign_origin_host_and_unverified_proxy_are_refused(self):
+        self.assertEqual(self.call('GET', '/api/state', Origin='https://evil.example')[0], 403)
+        self.assertEqual(self.call('GET', '/api/state', Host='evil.example')[0], 403)
+        self.assertEqual(self.call('GET', '/api/state', Host='mac.example.ts.net:8779')[0], 403)
+        self.assertEqual(self.call('GET', '/api/state', Host='mac.example.ts.net:8779', **{'Tailscale-User-Login': 'someone@example.com'})[0], 403)
+        self.assertEqual(self.call('GET', '/api/state', Host='mac.example.ts.net:8779', **{'Tailscale-User-Login': 'owner@example.com'})[0], 200)
+        document = w.default_rules()
+        self.assertEqual(self.call('PUT', '/api/rules', document, Origin='https://evil.example')[0], 403)
+        self.assertEqual(self.call('PUT', '/api/rules', document, **{'X-Limit-Watch': '0'})[0], 403)
+        self.assertEqual(self.call('POST', '/api/preview', document, **{'Content-Type': 'text/plain'})[0], 403)
+
+    def test_save_conflict_and_validation(self):
+        document = w.default_rules()
+        document['rules']['timing']['priority'] = 2
+        status, saved, _ = self.call('PUT', '/api/rules', document)
+        self.assertEqual(status, 200)
+        self.assertEqual(saved['rules']['revision'], 1)
+        self.assertEqual(stat.S_IMODE(self.rules_path.stat().st_mode), 0o600)
+        status, conflict, _ = self.call('PUT', '/api/rules', document)  # Still claims revision 0.
+        self.assertEqual(status, 409)
+        self.assertEqual(conflict['rules']['revision'], 1)
+        document['revision'] = 1
+        document['rules']['timing']['priority'] = 9
+        self.assertEqual(self.call('PUT', '/api/rules', document)[0], 400)
+
+    def test_preview_counts_come_from_would_send(self):
+        _, live, _ = self.call('POST', '/api/preview', w.default_rules())
+        self.assertEqual(live['counts']['sentActual'], 3)
+        self.assertEqual(live['counts']['wouldSend'], 4)  # The muted news alert would send under defaults.
+        draft = w.default_rules()
+        draft['rules']['reset']['windows']['claude.five_hour'] = False
+        draft['rules']['timing']['minShiftSeconds'] = 3600
+        draft['rules']['news']['on'] = False
+        _, preview, _ = self.call('POST', '/api/preview', draft)
+        records = w.read_deliveries(self.state_dir)
+        expected = sum(w.would_send(record, w.validate_rules(draft)) for record in records)
+        self.assertEqual(preview['counts']['wouldSend'], expected)
+        self.assertEqual(preview['counts']['wouldSend'], 1)
+        self.assertEqual({item['id']: item['wouldSend'] for item in preview['history']}['synthetic-0'], False)
+
+    def test_rule_test_uses_rule_priority_and_is_rate_limited(self):
+        document = w.default_rules()
+        document['rules']['timing']['priority'] = 2
+        self.call('PUT', '/api/rules', document)
+        status, result, _ = self.call('POST', '/api/test?rule=timing', {})
+        self.assertEqual(status, 200)
+        self.assertEqual(result['channels'], ['ntfy', 'macos'])
+        self.assertEqual(self.publish.call_args.kwargs['priority'], 'low')
+        self.assertTrue(self.publish.call_args.kwargs['title'].startswith('Test · '))
+        status, _, response = self.call('POST', '/api/test?rule=timing', {})
+        self.assertEqual(status, 429)
+        self.assertTrue(response.getheader('Retry-After'))
+        self.assertEqual(w.read_deliveries(self.state_dir)[0]['testOf'], 'timing')
+
+    def tearDown(self):
+        # The shared-secret topic never appears in any response from any test.
+        for body in self.bodies:
+            self.assertNotIn(self.topic, body)
+            self.assertNotIn('0123456789abcdef0123456789abcdef', body)
+
+
+class PortalInstallTest(unittest.TestCase):
+    def test_installer_ships_every_page_and_asset(self):
+        shipped = {name.rsplit('/', 1)[-1] for name in installer.FILES if '/web/' in name}
+        self.assertEqual(shipped, {name for name, _ in portal.ASSETS.values()} | set(portal.PAGES.values()))
+
+    def test_portal_agent_keeps_serve_running_at_login(self):
+        job = plistlib.loads((PACKAGE / 'Library/LaunchAgents/com.kvams.codex-limit-watch.web.plist').read_bytes())
+        self.assertTrue(job['RunAtLoad'])
+        self.assertTrue(job['KeepAlive'])
+        with tempfile.TemporaryDirectory(prefix='home with spaces ') as root:
+            command = Path(root) / '.local/bin/codex-limit-watch'
+            command.parent.mkdir(parents=True)
+            command.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            command.chmod(0o700)
+            result = subprocess.run(job['ProgramArguments'], env={'HOME': root, **job['EnvironmentVariables']},
+                                    capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), 'serve')
+
+    def test_installed_copy_serves_the_portal_outside_the_checkout(self):
+        with tempfile.TemporaryDirectory(prefix='portal home ') as root:
+            target = Path(root)
+            installer.install(target, start=False)
+            with socket.socket() as probe:
+                probe.bind(('127.0.0.1', 0))
+                port = probe.getsockname()[1]
+            env = {**os.environ, 'HOME': root}
+            for key in ('CODEX_LIMIT_WATCH_STATE_DIR', 'CODEX_LIMIT_WATCH_NTFY_CONFIG', 'CODEX_LIMIT_WATCH_RULES'):
+                env.pop(key, None)
+            server = subprocess.Popen([str(target / '.local/bin/codex-limit-watch'), 'serve', '--port', str(port)],
+                                      env=env, cwd=root, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            def stop():
+                server.terminate()
+                server.communicate(timeout=5)
+            self.addCleanup(stop)
+            body = None
+            for _ in range(50):
+                try:
+                    connection = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
+                    connection.request('GET', '/api/rules')
+                    response = connection.getresponse()
+                    body = json.loads(response.read())
+                    break
+                except (ConnectionError, OSError):
+                    time.sleep(0.1)
+            if body is None:
+                server.terminate()
+                self.fail(server.communicate(timeout=5)[1].decode())
+            connection.close()
+            self.assertEqual(body['rules'], w.default_rules())
+            connection = http.client.HTTPConnection('127.0.0.1', port, timeout=2)
+            connection.request('GET', '/static/app.js')
+            response = connection.getresponse()
+            response.read()
+            connection.close()
+            self.assertEqual(response.status, 200)
+
+
+class NtfyParityScriptTest(unittest.TestCase):
+    def test_log_and_cache_match_or_report_differences(self):
+        script = load_module('ntfy_parity', ROOT / '_scripts/check-limit-watch-ntfy-parity.py')
+        with tempfile.TemporaryDirectory() as root, mock.patch('sys.stdout', new_callable=io.StringIO) as output:
+            ntfy = Path(root) / 'ntfy.json'
+            ntfy.write_text(json.dumps({'baseUrl': 'https://ntfy.sh', 'topic': 'synthetic-topic', 'enabled': True}))
+            ntfy.chmod(0o600)
+            with mock.patch.dict(os.environ, {'CODEX_LIMIT_WATCH_STATE_DIR': root, 'CODEX_LIMIT_WATCH_NTFY_CONFIG': str(ntfy)}), \
+                    mock.patch.object(sys, 'argv', ['check']):
+                w.append_delivery(Path(root), {'id': 'synthetic', 'rule': 'reset', 'title': 'Codex weekly limit reset',
+                                               'message': 'Codex weekly is back to 100% remaining.',
+                                               'deliveredAt': {'ntfy': w.utc_now(), 'macos': w.utc_now()}}, 'sent', 4)
+                cached = [{'event': 'message', 'time': time.time(), 'title': 'Codex weekly limit reset',
+                           'message': 'Codex weekly is back to 100% remaining.'}]
+                with mock.patch.object(script, 'cached_messages', return_value=cached):
+                    self.assertEqual(script.main(), 0)
+                cached.append({'event': 'message', 'time': time.time(), 'title': 'Unlogged', 'message': 'x'})
+                with mock.patch.object(script, 'cached_messages', return_value=cached):
+                    self.assertEqual(script.main(), 1)
+        self.assertIn('in cache, not logged: Unlogged', output.getvalue())
+        self.assertNotIn('synthetic-topic', output.getvalue())
 
 
 if __name__ == '__main__':
