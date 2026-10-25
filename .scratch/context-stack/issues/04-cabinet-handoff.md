@@ -89,14 +89,14 @@ name. The two tools already read the same roots (`~/.codex/skills`,
 
 ## Acceptance criteria
 
-- [ ] Skill rows in the context stack link to the cabinet's Library with the
+- [x] Skill rows in the context stack link to the cabinet's Library with the
       skill panel open, when the cabinet database exists.
-- [ ] `make cabinet-context-cost` writes `data/context-cost.json`; the cabinet
+- [x] `make cabinet-context-cost` writes `data/context-cost.json`; the cabinet
       Library shows per-agent catalog-line estimates and measured values
       with the `≈` rule from the spec.
-- [ ] A skill disabled in Codex `config.toml` shows "not listed" for Codex
+- [x] A skill disabled in Codex `config.toml` shows "not listed" for Codex
       in the cabinet after refresh.
-- [ ] Both test suites pass (`make context-stack-test`, `bun test
+- [x] Both test suites pass (`make context-stack-test`, `bun test
       _experiments/skill-catalog/catalog.test.ts`).
 
 ## Out of scope
@@ -113,3 +113,86 @@ sides. Use the Bun version pinned by mise for cabinet tests. Report elapsed
 times for both suites.
 
 ## Comments
+
+2026-10-25: Implemented both sides, the Makefile target, docs and tests.
+
+Facts checked first. The cabinet database is
+`_experiments/skill-catalog/data/catalog.sqlite3` (the real one is in the main
+checkout), `data/` is ignored by `_experiments/skill-catalog/.gitignore`, and
+`skills.path` is the absolute `realpathSync` of `SKILL.md`, with
+`id = sha256(path)[:24]`. With the cabinet's WAL sidecars present, Python opens
+it with `file:…?mode=ro` in about 15 ms.
+
+Context stack (`_scripts/context-stack/`):
+
+- New "skill cabinet hand-off" block between `cmd_diff` and `render`:
+  `cabinet_skills` reads `skills` read-only, and `link_cabinet` adds one key,
+  `meta.cabinet` (`id`, `match`: `path`/`name`/`none`/`no-db`, `url`). Matching
+  uses the resolved path first, then a name only one listed Library row has.
+  Otherwise the link is `#library?q=<name>`. `skills_cost`,
+  `render_skills_cost`, `report_skill_tokens` (same table rules as the viewer's
+  `parseReport`) and `cmd_skills_cost` complete the block.
+- `skills-cost [--json]` is a subparser in `add_subcommands`. Each row has
+  `state`, `tokens` (≈), `measured` (the `/context` figure and its text, Claude
+  only), `visibility`, `listed`, `cabinetId`, `path` and `basis`. `listed`
+  is `false` when settings now hide a skill the recorded catalog still has.
+  That is how "disabled in `config.toml`" shows before a new Codex session.
+- `main()`: `--cabinet-db` (default: next to the checkout running the tool) and
+  `--cabinet-url`, plus one `link_cabinet` line in `build()`. Snapshots are
+  unchanged; `skills-cost` does not read them, because they carry no per-skill
+  measurement.
+- `viewer.html`: a **cabinet ↗** link in each skill cell, and **Open in
+  cabinet** with the match basis in the inspector.
+
+Cabinet (`_experiments/skill-catalog/`): `GET /api/context-cost` reads
+`context-cost.json` next to the database, returns `{}` without it, and returns
+a 400 with a refresh hint when it is malformed. The Library rows (a list, not a
+table) get a third grid column of chips: `Codex ≈N`, `Claude N` when measured,
+or grey `not listed` / `no session`, with the basis on hover. A note under
+the Library heading gives the source directory, the time and the refresh
+command. The panel gets an **In context** section, which shows the estimate
+beside a measured value without summing them. `#library?skill=<id>` opens the
+panel, on load and on hash change. `#library?q=<text>` fills the search.
+Closing the panel drops the query from the address. An unknown id shows a toast.
+
+Commands and timings:
+
+- Baseline on 8641ff53 before edits: `make context-stack-test` 10 OK in 0.79s;
+  `bun test _experiments/skill-catalog/catalog.test.ts` (Bun 1.4.4 via mise)
+  28 pass in 8.98s.
+- After: `make context-stack-test` 11 OK in 0.65s; cabinet 29 pass, 0 fail
+  in 4.27s. No test failed for lack of Unix sockets. Those tests are in
+  `later.test.ts`, which this change does not touch.
+- `skills-cost --cwd ~/.dotfiles` against the main database took 1.14s for 412
+  rows, 365 with a cabinet id. The 47 without one are Claude skills under
+  `~/.claude/plugins/synced`, which the cabinet does not index; they get the
+  name search. `make cabinet-context-cost` took 1.15s, wrote the ignored file,
+  and left `git status` clean of data.
+- Real-data smoke test (`--cwd . --output $TMPDIR/cs.html`) took 1.24s.
+  `git diff --check` is clean.
+- Browser check (T3 preview, `preview_evaluate`) against a disposable cabinet
+  on port 4390 (`--db $TMPDIR/cab/…`; ids are path hashes, so they match the
+  real catalog), with a synthetic `/context` report:
+  - the deep link opened the `animate` panel;
+  - chips read `Codex ≈74` and `Claude 96`, and a `~110` report value kept its
+    notation;
+  - the Claude-disabled `domain-modeling` row read `not listed`;
+  - the context stack page on 4391 linked both cells and the inspector to
+    `#library?skill=<id>`, and clicking the link did not select the row.
+
+Notes and gaps:
+
+- The issue assumed a cabinet browser test harness. There is none, so the
+  deep link is checked by hand as above, not by a test.
+- "Disabled in Codex `config.toml`" is verified in two parts. The fixture test
+  disables the shared skill in `config.toml` without a new session and gets
+  `listed: false`. In the browser, `listed: false` rows render as `not listed`.
+  I did not edit the real `config.toml`.
+- `validate-mermaid.sh` cannot run in the sandbox: Chrome does not start
+  (Puppeteer reports "browser is already running", even with a fresh profile).
+  A structural check found every edge endpoint defined. Run the validator
+  locally.
+- The phone layout (chips wrap under the name below the breakpoint) was not
+  viewed at phone size.
+- The cabinet AGENTS.md TypeSafe guidance was not used: this is exact
+  lookup and display, with no inference.

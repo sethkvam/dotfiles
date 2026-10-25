@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 import time
@@ -31,6 +32,7 @@ import tomllib
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.parse import quote
 
 HERE = Path(__file__).resolve().parent
 MAX_FILE = 512_000          # bytes of a source file we read
@@ -1088,6 +1090,16 @@ def add_subcommands(ap: argparse.ArgumentParser) -> None:
     diff.add_argument("b", metavar="B", help="as A")
     diff.add_argument("--json", dest="as_json", action="store_true", help="print the structured diff")
     diff.set_defaults(handler=cmd_diff)
+    cost = sub.add_parser("skills-cost", argument_default=argparse.SUPPRESS, help="per skill and agent: load state and catalog-line tokens, with cabinet ids")
+    cost.add_argument("--cwd", type=Path, help="launch directory to inspect (default: current)")
+    cost.add_argument("--home", type=Path)
+    cost.add_argument("--codex-session", type=Path, help="a Codex rollout .jsonl; default: newest one recorded for this repo")
+    cost.add_argument("--claude-session", type=Path, help="a Claude Code transcript .jsonl; default: newest one recorded for this repo")
+    cost.add_argument("--exclude-claude-session", help="session id to skip when auto-selecting")
+    cost.add_argument("--context-report", type=Path, help="a saved Claude /context report; adds its measured per-skill tokens")
+    cost.add_argument("--cabinet-db", type=Path, help=f"skill cabinet SQLite, opened read-only (default: {CABINET_DB})")
+    cost.add_argument("--json", dest="as_json", action="store_true", default=False, help="print JSON for the cabinet's data/context-cost.json")
+    cost.set_defaults(handler=cmd_skills_cost)
 
 
 def cmd_snapshot(args) -> int:
@@ -1126,6 +1138,154 @@ def cmd_diff(args) -> int:
     return 1 if d["changed"] else 0
 
 
+# ----------------------------------------------------------------------------
+# skill cabinet hand-off
+
+CABINET_DB = HERE.parent.parent / "_experiments/skill-catalog/data/catalog.sqlite3"
+CABINET_URL = "http://127.0.0.1:4317"
+COST_SCHEMA = 1
+HIDDEN = {"off", "user-invocable-only"}     # visibility values that keep a skill out of the model's catalog
+
+
+def absolute(shown: str, data: dict) -> str:
+    """Undo Scan.show(): `./`, `<repo>/` and `~/` back to absolute paths."""
+    for prefix, base in (("./", data["cwd"]), ("<repo>/", data["repo"]), ("~/", data["home"])):
+        if shown.startswith(prefix):
+            return base + "/" + shown[len(prefix):]
+    return shown
+
+
+def cabinet_skills(db: Path, warnings: list[str]) -> tuple[dict, dict] | None:
+    """Read the cabinet's `skills` table without writing to it: SKILL.md realpath -> id, and name -> ids of rows the Library lists."""
+    if not db.is_file():
+        return None
+    try:
+        con = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True)
+        try:
+            rows = con.execute("SELECT id, name, path, available, superseded_by FROM skills").fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error as exc:
+        warnings.append(f"Skill cabinet database unreadable ({db}): {exc}")
+        return None
+    by_path, by_name = {}, {}
+    for sid, name, path, available, superseded in rows:
+        by_path[path] = sid
+        if available and not superseded:
+            for key in {name, Path(path).parent.name}:
+                by_name.setdefault(key, []).append(sid)
+    return by_path, by_name
+
+
+def link_cabinet(data: dict, db: Path, url: str = CABINET_URL) -> None:
+    """Give each skill source `meta.cabinet`: its cabinet id, matched on the resolved SKILL.md path and
+    then on a unique Library name, and a link that opens it in the Library (a name search without an id)."""
+    found = cabinet_skills(db, data["warnings"])
+    for s in data["sources"]:
+        if s["kind"] != "skills":
+            continue
+        cid, match = None, "none" if found else "no-db"
+        if found:
+            by_path, by_name = found
+            cid = by_path.get(absolute(s["resolved"] or s["path"], data))
+            if cid:
+                match = "path"
+            elif len(by_name.get(s["label"], [])) == 1:
+                cid, match = by_name[s["label"]][0], "name"
+        query = f"skill={quote(cid)}" if cid else f"q={quote(s['label'])}"
+        s["meta"]["cabinet"] = dict(id=cid, match=match, url=f"{url.rstrip('/')}/#library?{query}")
+
+
+def report_skill_tokens(text: str) -> dict[str, dict]:
+    """Skill rows of a Claude `/context` report: name -> tokens and the report's own notation (`~160`, `< 20`).
+    Same table rules as parseReport() in viewer.html."""
+    out, section = {}, ""
+    for line in (raw.strip() for raw in text.splitlines()):
+        if m := re.match(r"^#{2,4}\s*(.+)$", line):
+            section = m[1].lower()
+            continue
+        if "skill" not in section or any(k in section for k in ("category", "mcp tools", "agent", "memory")):
+            continue
+        if not line.startswith("|") or re.match(r"^\|\s*-+", line) or re.match(r"^\|\s*skill\s*\|", line, re.I):
+            continue
+        cells = [c.strip() for c in line.split("|")[1:-1]]
+        m = re.match(r"^(~|<\s*)?\s*([\d.]+)\s*([km])?$", cells[2], re.I) if len(cells) >= 3 else None
+        if m:
+            scale = {"k": 1000, "m": 1_000_000}.get((m[3] or "").lower(), 1)
+            out[cells[0]] = dict(tokens=round(float(m[2]) * scale), text=cells[2])
+    return out
+
+
+def skills_cost(data: dict) -> dict:
+    """One row per skill source: the recorded load state, the catalog-line estimate (`≈`, chars ÷ 4), the
+    `/context` measurement when the report has one (Claude only), and whether the next request should list it."""
+    measured = report_skill_tokens(data["contextReport"]) if data.get("contextReport") else {}
+    rows = []
+    for s in data["sources"]:
+        if s["kind"] != "skills":
+            continue
+        agent, ev = s["agent"], s["evidence"]
+        session = data["evidence"][agent]
+        state = ev.get("state", "unknown")
+        in_catalog = state in ("advertised", "injected")
+        hidden = s.get("visibility") in HIDDEN
+        m = None
+        if agent == "claude":
+            m = measured.get(s["label"]) or next((v for k, v in measured.items() if k.split(":")[-1] == s["label"]), None)
+        basis = ev.get("detail", "")
+        if session and in_catalog and hidden:
+            basis = (f"Set to {s['visibility']} in settings, but the recorded session still listed it at ≈{ev.get('tokens')} tokens. "
+                     "The next session should leave it out.")
+        elif in_catalog:
+            basis += " ≈ is chars ÷ 4 of that text." + (f" The /context report measured {m['text']}." if m else "")
+        rows.append(dict(agent=agent, name=s["label"], cabinetId=(s["meta"].get("cabinet") or {}).get("id"),
+                         path=absolute(s["resolved"] or s["path"], data), layer=s["layer"], state=state,
+                         visibility=s.get("visibility"), listed=None if session is None else in_catalog and not hidden,
+                         tokens=ev.get("tokens") if in_catalog else None, measured=m, basis=basis))
+    rows.sort(key=lambda r: (r["name"].lower(), r["agent"]))
+    sessions = {a: dict(id=e["session"].get("sessionId"), startedAt=e["session"].get("startedAt"), model=e.get("model"), path=e.get("path"))
+                if e else None for a, e in data["evidence"].items()}
+    return dict(schema=COST_SCHEMA, generatedAt=data["generatedAt"], cwd=data["cwd"], repo=data["repo"], sessions=sessions, skills=rows)
+
+
+def render_skills_cost(cost: dict) -> str:
+    def cell(r):
+        if r is None:
+            return "—"
+        if r["listed"] is None:
+            return "no session"
+        text = r["state"] + (f" ≈{r['tokens']:,}" if r["tokens"] is not None else "")
+        if r["measured"]:
+            text += f" · {r['measured']['text']} measured"
+        return text + (f" ({r['visibility']})" if r["visibility"] else "")
+
+    names: dict[str, dict] = {}
+    for r in cost["skills"]:
+        names.setdefault(r["name"], {})[r["agent"]] = r
+    width = max([len(n) for n in names] + [5])
+    out = [f"Skill catalog cost · {cost['cwd']}"]
+    for agent, label in (("codex", "Codex"), ("claude", "Claude Code")):
+        sess = cost["sessions"][agent]
+        out.append(f"  {label}: " + (f"session {sess['id']} ({sess['startedAt'] or 'start unknown'})" if sess else "no recorded session"))
+    out.append(f"\n{'skill':<{width}}  {'Codex':<34}  Claude Code")
+    for name, sides in names.items():
+        out.append(f"{name:<{width}}  {cell(sides.get('codex')):<34}  {cell(sides.get('claude'))}")
+    listed = {a: sum(r["tokens"] or 0 for r in cost["skills"] if r["agent"] == a and r["listed"]) for a in ("codex", "claude")}
+    out.append(f"\nListed catalog lines: Codex ≈{listed['codex']:,} · Claude Code ≈{listed['claude']:,} tokens. "
+               "≈ marks chars ÷ 4 estimates; measured values come from the /context report and are never added to them.")
+    return "\n".join(out)
+
+
+def cmd_skills_cost(args) -> int:
+    data = collect(args.cwd, args.home, args.codex_session, args.claude_session, args.context_report, args.exclude_claude_session)
+    link_cabinet(data, args.cabinet_db)
+    cost = skills_cost(data)
+    cost["cabinet"] = dict(db=str(args.cabinet_db), found=args.cabinet_db.is_file(), matched=sum(1 for r in cost["skills"] if r["cabinetId"]))
+    cost["contextReport"] = str(args.context_report) if args.context_report else None
+    print(json.dumps(cost, ensure_ascii=False, indent=1) if args.as_json else render_skills_cost(cost))
+    return 0
+
+
 def render(data: dict) -> str:
     payload = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
     payload = payload.replace("</", "<\\/").replace("<!--", "<\\!--").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
@@ -1142,6 +1302,8 @@ def main(argv=None) -> int:
     ap.add_argument("--claude-session", type=Path, help="a Claude Code transcript .jsonl; default: newest one recorded for this repo")
     ap.add_argument("--exclude-claude-session", help="session id to skip when auto-selecting (e.g. the one running this)")
     ap.add_argument("--context-report", type=Path, help="a saved Claude /context report (markdown) to overlay measured tokens")
+    ap.add_argument("--cabinet-db", type=Path, default=CABINET_DB, help="skill cabinet SQLite, opened read-only, for skill links (default: next to this checkout)")
+    ap.add_argument("--cabinet-url", default=CABINET_URL, help=f"skill cabinet address for those links (default: {CABINET_URL})")
     ap.add_argument("--output", type=Path, default=HERE / "context-stack.html")
     ap.add_argument("--json", type=Path, help="also write the collected data as JSON")
     ap.add_argument("--lite", action="store_true", help="trim skill bodies and long blocks for a small, shareable page")
@@ -1155,6 +1317,7 @@ def main(argv=None) -> int:
 
     def build():
         data = collect(args.cwd, args.home, args.codex_session, args.claude_session, args.context_report, args.exclude_claude_session)
+        link_cabinet(data, args.cabinet_db, args.cabinet_url)
         return lighten(data) if args.lite else data
 
     data = build()

@@ -1,4 +1,4 @@
-.PHONY: tracker cabinet cabinet-build cabinet-rebuild cabinet-serve context-stack context-stack-page context-stack-test context-stack-snapshot context-stack-diff
+.PHONY: tracker cabinet cabinet-build cabinet-rebuild cabinet-serve cabinet-context-cost context-stack context-stack-page context-stack-test context-stack-snapshot context-stack-diff
 
 TRACKER_ADDR ?= 127.0.0.1:8765
 TRACKER_BROWSER ?= Safari
@@ -40,6 +40,16 @@ cabinet-serve:
 
 # Shorthand for cabinet-serve.
 cabinet: cabinet-serve
+
+# Record what each skill's catalog line costs in the Codex and Claude Code first
+# request for CONTEXT_STACK_CWD, for the cabinet Library's Context column. Reads the
+# cabinet database read-only; refresh by hand. Measured Claude numbers need
+# CONTEXT_REPORT=FILE, a saved /context report.
+cabinet-context-cost:
+	@mkdir -p '$(CABINET)/data'
+	python3 -B $(CONTEXT_STACK)/context_stack.py skills-cost --json --cwd '$(CONTEXT_STACK_CWD)' --cabinet-db '$(CABINET_DB)' $(if $(CONTEXT_REPORT),--context-report '$(CONTEXT_REPORT)') > '$(CABINET)/data/context-cost.json.tmp'
+	mv '$(CABINET)/data/context-cost.json.tmp' '$(CABINET)/data/context-cost.json'
+	@echo "Wrote $(CABINET)/data/context-cost.json; reload the cabinet Library."
 
 # Serve the Codex vs Claude context stack for a directory (default: this checkout)
 # at http://127.0.0.1:$(CONTEXT_STACK_PORT); reloading the page rescans.

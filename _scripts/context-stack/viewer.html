@@ -98,6 +98,7 @@ table.compare th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .chip.same { color: var(--same); } .chip.differs { color: var(--differs); } .chip.shared { color: var(--shared); } .chip.codex-only, .chip.claude-only { color: var(--only); }
 .chip.fill { color: #fff; border-color: transparent; }
 .tok { font-variant-numeric: tabular-nums; font-family: var(--mono); font-size: 11px; }
+a.cab:hover { text-decoration: underline; }
 .status { text-align: right; }
 /* inspector */
 #inspector h3 { margin: 0 0 2px; font-size: 15px; }
@@ -445,6 +446,16 @@ function reportTokensFor(s) {
   if (s.kind === 'instructions' || s.kind === 'memory') { for (const [p, t] of Object.entries(rep.byMemory)) if (p.endsWith(s.path.replace(/^(~|<repo>|\.)\//, '/').split('/').slice(-2).join('/'))) return t; }
   return null;
 }
+const CABINET_MATCH = {
+  path: 'Matched on the resolved SKILL.md path in the skill cabinet database.',
+  name: 'Matched by name: this path is not in the cabinet database, and one Library skill has the name.',
+  none: 'Not in the cabinet database; the link searches the Library by name.',
+  'no-db': 'No cabinet database was found (--cabinet-db); the link searches the Library by name.',
+};
+function cabinetLink(s, text) {
+  const c = s.meta.cabinet;
+  return el('a', { class: 'cab', href: c.url, target: '_blank', rel: 'noopener', title: `${CABINET_MATCH[c.match] || ''} Needs the cabinet server (make cabinet).`, onclick: e => e.stopPropagation() }, text);
+}
 function cellFor(s, a) {
   if (!s) return el('div', { class: 'cell empty' }, '— not configured');
   const c = el('div', { class: 'cell' });
@@ -459,6 +470,7 @@ function cellFor(s, a) {
   if (s.value) meta.append(el('span', {}, s.value));
   if (s.visibility) meta.append(el('span', { class: 'chip ' + (s.visibility === 'off' ? 'disabled' : 'behavior') }, s.visibility));
   if (s.meta?.duplicates?.length) meta.append(el('span', { class: 'muted', title: s.meta.duplicates.join('\n') }, `+${s.meta.duplicates.length} dup`));
+  if (s.meta?.cabinet) meta.append(cabinetLink(s, 'cabinet ↗'));
   c.append(meta);
   return c;
 }
@@ -534,6 +546,7 @@ function renderInspector() {
     if (s.visibility) kv.append(el('span', {}, 'visibility'), el('span', {}, s.visibility));
     kv.append(el('span', {}, 'in context'), el('span', {}, stateChip(s), ' ', el('span', { class: 'small' }, s.evidence?.detail || '')));
     const rt = reportTokensFor(s); if (rt) kv.append(el('span', {}, 'reported'), el('span', {}, fmtTok(rt) + ' tokens in /context'));
+    if (s.meta?.cabinet) kv.append(el('span', {}, 'cabinet'), el('span', {}, cabinetLink(s, 'Open in cabinet ↗'), ' ', el('span', { class: 'small muted' }, CABINET_MATCH[s.meta.cabinet.match] || '')));
     f.append(kv);
     if (s.note) f.append(el('div', { class: 'muted small', style: 'margin-top:6px' }, s.note));
     facts.append(f);
