@@ -75,14 +75,14 @@ before it reads a single file, or which instruction files it inherits.
 
 ## Acceptance criteria
 
-- [ ] Findings section records the transcript location and record types with
+- [x] Findings section records the transcript location and record types with
       a real example path (session id only, no content).
-- [ ] For a session that spawned an Explore agent, the page shows a Subagents
+- [x] For a session that spawned an Explore agent, the page shows a Subagents
       bar with measured tokens from that agent's first assistant usage.
-- [ ] Instruction files injected into the subagent request show the
+- [x] Instruction files injected into the subagent request show the
       "also in" marker on their row.
-- [ ] Codex column states plainly what the CLI records.
-- [ ] Tests pass under `make context-stack-test`.
+- [x] Codex column states plainly what the CLI records.
+- [x] Tests pass under `make context-stack-test`.
 
 ## Out of scope
 
@@ -245,3 +245,167 @@ message text was read into the repository.
   is part of the binary (layer runtime).
 
 ## Comments
+
+### 2026-10-25 · implementation (Claude Code subagent, worktree `t3-af18917a`)
+
+**Built.**
+
+- `context_stack.py`, new block "subagent runs" after issue 05's `read_turns`
+  block (before `_norm`):
+  - `read_claude_subagents(parent, home, notes)` reads every
+    `<session>/subagents/agent-<id>.jsonl` with its `.meta.json` through
+    `read_claude_transcript(..., first_call_only=True)`, which stops at the
+    first assistant record. Segment ids become `claude-<agentId>-seg-<n>`; the
+    subagent's prompt is labelled "Task from the parent agent".
+  - For `agent:custom:<type>` runs, `_mark_definition` finds the definition
+    file (project `.claude/agents` from the run's cwd upward, then
+    `~/.claude/agents`, then plugin `agents/`). The system block holding its
+    body becomes kind `agents` in that file's layer.
+  - `_claude_parent_records` scans the parent once for lines containing
+    `"agentId"`, `"Agent"` or `"Task"`, and records the first `Agent` call
+    (`line`, `subagentType`, `model`) and the result (`resultLine`, `status`,
+    `command`). A nested run is looked up in its parent subagent's transcript.
+  - `read_codex_subagents` opens only the first line of rollouts from the
+    parent's day on, and reads those whose `parent_thread_id` is the session
+    id. It does four things for each child:
+    - takes the child's identity from record 1, because a forked child
+      repeats the parent's `session_meta` and the main reader keeps the last;
+    - adds the parent's `agent_message` as a "Message from the parent agent"
+      block;
+    - merges a guardian review's dozens of user parts into one "Review
+      request · N parts" block;
+    - types the child by `agent_role`, or as `guardian`.
+  - `_codex_parent_records` finds the `spawn_agent` call through the
+    `SubAgentActivity` event. Guardian reviews keep `parentRecord: null`.
+  - At most 50 runs per session are kept, oldest first, with a warning beyond.
+  - `link_subagents` runs `link()` per run over copies of that agent's
+    sources (`_SourceView`). It stores `injected` / `advertised` hits under
+    `source.evidence.subagents[<type>]`; the first injecting run wins, then
+    the first listing one. An agent-definition row counts as injected into
+    its own run.
+  - Also new: `evidence_runs()` and `subagent_summary()` (CLI line).
+- Changes outside that block, for merging:
+  - `read_claude_transcript` gains `first_call_only` (3 lines).
+  - `link()` caches each segment's whitespace-normalized text per call
+    (3 lines). This made the extra passes affordable: before it, linking one
+    guardian run took 493 ms and the page took 2.5–2.7 s.
+  - `collect()` gains three lines after the `estimatedTotal` loop:
+    `evidence.claudeSubagents` / `codexSubagents` are a list, or `None` when
+    that agent has no session.
+  - `lighten()` and `slim()` loop over `evidence_runs()`; `slim()` also drops
+    a run's `description`.
+  - `cmd_snapshot` prints a subagent line for list values. `main()` adds a
+    subagent summary line.
+  - **Anything else that iterates `data["evidence"].values()` must now
+    expect lists; use `evidence_runs()`.**
+- `viewer.html`:
+  - New: `<div id="subagents">` under `#bars`, CSS under `/* subagents */`,
+    and a script block `// ---- subagents` after `renderGrowth` with these
+    functions:
+    - `renderSubagents`: one bar per type, with the parent bar for scale,
+      model and measured or `≈` size, and the note on what each CLI records;
+    - `openRun` and `runHeader`: open a run in the timeline, with sibling-run
+      buttons and "← parent session";
+    - `alsoIn`, `appendSubagentContext` and `appendGrowthRunLink`.
+  - One- or two-line hooks in existing code: `cellFor`, `renderContext`,
+    `renderSegmentDetail`, `renderTimeline` and `openGrowthCause`.
+    `renderSubagents()` runs on its own line after the init line.
+  - The empty state says "No subagents in this session. Spawn one and
+    reload." on a served page and "…rebuild this page." on a static one.
+- Tests (14 → 15): `test_subagent_runs_are_read_and_linked`, plus the
+  snapshot test extended to subagent runs.
+  - The fixture's placeholder (a copy of `s1.jsonl` in `s1/subagents/`) is
+    replaced by a synthetic sweep run with its meta file and
+    `~/.claude/agents/sweep.md`.
+  - The parent `s1.jsonl` gains an `Agent` call and its result inside call 3.
+    Call 4's cause becomes `subagent result`; the growth assertions are
+    unchanged.
+  - New `rollout-child.jsonl`: a forked Codex child, with a copied
+    `session_meta` and an `agent_message`.
+  - Each of six mutations fails at least one test:
+    - the link pass off;
+    - the definition rule off;
+    - the forked-identity fix off;
+    - parent records off;
+    - subagents not collected;
+    - `slim` skipping subagent runs.
+  - `import shutil` is now unused in the test file. I kept it so a parallel
+    branch that uses it cannot lose it at merge.
+- README: subagent bullets in "What it shows" items 1, 2 and 6, a Subagents
+  row in "Where the evidence comes from", and a paragraph on per-subagent
+  linking. Privacy, snapshot and Checks text updated. The architecture
+  overview is unchanged: the inputs node already names both session
+  directories, and no boundary, target or check changed.
+
+**Commands and timings** (this machine; real home):
+
+- Research probes (structure only):
+  - all 123 Claude subagent transcripts: 0.92 s, then 1.57 s for parent
+    links, then 1.40 s parsing every run with the existing reader;
+  - all 319 rollout heads: 0.04 s; parsing all 168 spawned rollouts: 0.84 s.
+- Real-data page, `context_stack.py --cwd /Users/kvams/.dotfiles --output
+  $TMPDIR/…`:
+
+  | Page | Before | After | Size before → after |
+  | --- | --- | --- | --- |
+  | Default sessions (Codex session with 3 guardian reviews, Claude session without runs) | 1.23 s, 1.11 s, 1.08 s | 0.96 s, 0.68 s, 0.67 s | 4.72 MB → 4.89 MB |
+  | `--claude-session` on `72ff0ac5…` (an Explore and a sweep run) | 1.23 s, 1.11 s, 1.10 s | 0.74 s, 0.73 s, 0.76 s | 4.92 MB → 5.13 MB |
+  | `--cwd .` (this worktree), after | | 0.69 s | |
+
+  The 72ff0ac5 session, in worktree `t3-8819f24c`, prints `claude
+  subagents: 2 runs: Explore 22,504, sweep 8,307` and `codex subagents:
+  3 runs: guardian ×3 27,132`.
+- Reader cost:
+  - Claude: 2 runs, 17 ms. 8 Explore runs under a 17 MB parent: 211 ms with
+    a regex prefilter, 51 ms with substring markers.
+  - The 353 MB skiattle parent with 18 runs: 3,868 ms → 672–708 ms.
+  - Codex: 141 ms cold, then 30 ms, for parents on 2026-10-19 with 2
+    children each.
+- `make context-stack-test`: 15 tests OK in 0.86 s (0.95 s wall).
+  `node --check` on the page script: OK. `git diff --check`: clean.
+- DOM checks with `preview_evaluate` over a loopback `http.server`:
+  - **Fixture page.** Both groups render, with 3 Codex bars and 2 Claude
+    bars. "also in" marks appear on Global, Shared and Repository
+    instructions, Memory and `sweep`.
+  - Clicking the sweep bar switches the Claude timeline to `agent-a1.jsonl`
+    (9 blocks). The header reads "custom agent · spawned at line 17 of the
+    parent · “Find the build log”".
+  - Its first block opens as "Claude Code · sweep subagent block #0: Agent
+    definition · sweep.md". "← parent session" returns.
+  - The Shared instructions row's In context tab lists a "Claude Code · sweep
+    subagent INJECTED" box.
+  - Growth jump 4 offers "Open the sweep subagent's first request", which
+    opens the run.
+  - **Sessions without subagents** (`s0`, `rollout-b`): one empty line per
+    agent.
+  - **Real 72ff0ac5 page.** Explore shows "23k measured ·
+    claude-haiku-5-5", sweep "8.3k measured", and the parent "37k
+    measured". There are 99 "also in" marks (89 of them skills listed in
+    Explore's catalog).
+  - Opening Explore shows 13 blocks spawned at parent line 365 and "Measured
+    23k tokens (first assistant usage…)".
+  - **Served fixture** (`--serve 4398`): `/?codex=rollout-b&claude=s0` shows
+    "No subagents in this session. Spawn one and reload." Fetching
+    `/?claude=s1&codex=rollout-a` returns `sweep` and
+    `guardian, explorer`.
+
+**Not done, and limits.**
+
+- `diff` does not compare subagent runs; snapshots keep them.
+- The phone layout of the Subagents group was not checked.
+- No Plan run and no `fork` run exist on this machine, so those types are
+  unverified.
+- Codex 0.163 children carry no tool definitions, so their estimate misses
+  them (the existing warning says so).
+- In a guardian review, `link()`'s MCP rule can report a server as listed
+  when the copied transcript only mentions its tool names (seen once on real
+  data).
+- `read_codex_rollout` keeps the last `session_meta`, so a *root* rollout
+  that was itself forked (2 on this machine) shows the copied parent's id in
+  the main card. The subagent reader works around this for children; the
+  main reader was left alone.
+- Both scratch servers are still running: `http.server` on 4397 (PID 1718)
+  and `context_stack.py --serve 4398` (PID 4608). The sandbox refused to
+  signal them (`kill` and `os.kill`: operation not permitted). Port 4397's
+  folder no longer holds real-data pages, because I emptied them; port 4398
+  serves the synthetic fixture. Stop them with `kill 1718 4608`.

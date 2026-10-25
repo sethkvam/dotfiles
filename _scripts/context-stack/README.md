@@ -25,6 +25,18 @@ configuration is written.
    estimate; the hatched remainder is what the request contained but the
    transcript did not itemise (tool schemas, framing). A table compares the two
    agents block by block. Click a block to focus the stack on that kind.
+   Under the two bars, a **Subagents** group shows the first request of
+   each agent type the chosen sessions spawned. That covers Claude Code
+   subagents (Explore, general-purpose, custom agents such as `sweep`) and
+   Codex spawned agents and guardian reviews, each next to its parent
+   session's bar for scale.
+   - Each bar carries its model and measured first-request tokens, or an
+     `≈` estimate when the run recorded no usage.
+   - Click a bar to open that run in the order-of-assembly timeline, with
+     the parent line that spawned it, its sibling runs and a way back.
+   - A custom agent's first block is its definition file's body, so it shows
+     as an Agents block in the global or repository layer.
+   - A session that spawned nothing says so in one line.
 2. **The stack.** Collapsible layers in load order: Runtime → Global → Shared
    (`~/.agents`) → Repository → Working folder → Session. Inside each layer,
    collapsible groups by kind, then one row per artifact with a Codex cell and a
@@ -35,6 +47,10 @@ configuration is written.
    - **disabled** / **not loaded** — on disk, but absent from the request
    - The right-hand chip compares the two sides: same file, same text, `±N lines`,
      or only one agent has it.
+   - A cell whose file also reached a subagent's request gains a line such
+     as `also in: sweep, Explore (listed)`. Plain names mean injected;
+     `(listed)` means only named in that request's catalog or tool list. The
+     **In context** tab shows each of those blocks.
 3. **Inspector.** Select a row for a git-style diff (unified or side by side,
    `−` Codex / `+` Claude, folded unchanged lines), either source, and an **In
    context** tab that shows the exact request block the file landed in, with the
@@ -59,6 +75,8 @@ configuration is written.
    `CAUSES` table in `context_stack.py`. Claude transcripts do not record the
    window: it is drawn as 1M when the transcript's `cost-state` records name
    the model only with the `[1m]` suffix, or from a pasted `/context` report.
+   When a jump is a `subagent result`, the inspector offers that subagent's
+   first request.
 
 ## Where the evidence comes from
 
@@ -67,6 +85,7 @@ configuration is written.
 | Recorded first request | `~/.codex/sessions/**/rollout-*.jsonl`: `session_meta.base_instructions`, developer/user `response_item` messages (config `developer_instructions`, memory instructions, `<skills_instructions>` catalog with its roots table, AGENTS.md block, `<environment_context>`, harness blocks), `additional_tools` (CLI ≥ 0.164), `turn_context` collaboration mode | `~/.claude/projects/<slug>/*.jsonl`: `api-request-shape` (system blocks and tool definitions), `api-request-blob` messages of the first `api-request` (instruction-file system-reminder, session context, the prompt, and the system message carrying sandbox text, deferred tool names, agent roster, MCP instructions and the skills listing), plus `prompt_snapshot`, `skill_listing`, `deferred_tools_delta`, `instructions`, `hook_success` attachments |
 | Measured size | first `token_count` event (`input_tokens`, `model_context_window`) | first assistant `usage`: input + cache creation + cache read |
 | Session growth | every `token_count` event (`last_token_usage.input_tokens`, which already includes `cached_input_tokens`; zero resets after a compaction and repeated events skipped); cause from the `response_item`s between two response starts, since a call's `token_count` is written after its own tool output; `compacted` records mark compactions | every assistant `usage`, one per `message.id` (streamed content blocks are separate records with the same id and usage); cause from the `user` tool results and prompts, attachments and `tool_use` inputs since the previous call; `system` `compact_boundary` and `isCompactSummary` records mark compactions |
+| Subagents | every rollout under `~/.codex/sessions` (from the session's day on) whose first record, `session_meta`, has `parent_thread_id` equal to the session's id: spawned agents (`thread_source: subagent`, typed by `agent_role`) and guardian reviews. Each is read like a session; the parent's task (`agent_message`) is added as a block. A forked child copies the parent's opening context, including its `session_meta`, so its identity comes from record 1. The spawning call is the `spawn_agent` call named by the parent's `item_completed` `SubAgentActivity` event | `~/.claude/projects/<slug>/<session>/subagents/agent-<id>.jsonl` and its `.meta.json` (`agentType`, `toolUseId`, `spawnDepth`, `parentAgentId`). Each run is read like a session up to its first reply; `api-request.querySource` (`agent:builtin:<type>` or `agent:custom:<type>`) tells built-in from custom agents. The spawning `Agent` call is found by `toolUseId`, its result by `toolUseResult.agentId`. Runs from CLI < 2.1.300 have no request records and are skipped with a warning |
 | Catalog membership | skill names and paths parsed from the catalog block | `skill_listing.names`, tool names from `deferred_tools_delta` |
 | Files on disk | `~/.codex/{AGENTS.md,config.toml,hooks.json,rules,skills,.system,plugins/cache}`, `~/.agents/{AGENTS.md,skills}`, repo `AGENTS.md`/`AGENTS.override.md`, `.codex/config.toml`, `.agents/skills`, folder chain | `~/.claude/{CLAUDE.md,settings.json,skills,agents,rules,plugins}`, `~/.claude.json` MCP names, repo `CLAUDE.md`/`.claude/*`/`AGENTS.md` fallback, `.mcp.json`, auto-memory `MEMORY.md`, folder chain |
 
@@ -100,6 +119,15 @@ Codex (whose `~/.codex/AGENTS.md` only tells it to read the file later). The
 same mechanism shows that Codex sends `developer_instructions` from
 `config.toml` verbatim while the rest of the file is behavior-only.
 
+The same linking runs again for every subagent run. Its hits are kept per
+agent type under the source's `evidence.subagents`, so the main Codex and
+Claude columns are unaffected. That shows, for example, that a custom
+`sweep` agent receives `CLAUDE.md`, `~/.agents/AGENTS.md` and the repository
+`AGENTS.md`, while Explore receives no instruction files but the whole
+skills catalog. Each `link()` pass normalizes a block's whitespace once, so
+the extra passes cost little: the page for `~/.dotfiles` builds faster than
+it did before subagents were read.
+
 ## Accounting rules
 
 - Token estimates are `chars ÷ 4` of the recorded text and are always shown
@@ -114,8 +142,9 @@ same mechanism shows that Codex sends `developer_instructions` from
 
 Settings files are shown with `env`, headers and secret-looking keys redacted;
 all text passes a token-pattern scrub. The page still contains your private
-configuration, the first request of a real session and the records behind the
-five largest growth steps per agent. It is gitignored. The server binds
+configuration, the first request of a real session and of every subagent it
+spawned (up to 50 per agent), and the records behind the five largest growth
+steps per agent. It is gitignored. The server binds
 127.0.0.1 and refuses requests whose `Host` is not `127.0.0.1` or `localhost`,
 so another website cannot read it through DNS rebinding. Use
 `--lite` for a smaller copy that drops skill bodies, trims long blocks and
@@ -139,7 +168,9 @@ skill descriptions and the Codex-vs-Claude diff opcodes are dropped as well,
 and every remaining string passes the same token scrub as the page. The file
 starts with `schema: 1` and `tool` (the commit and a hash of
 `context_stack.py`). An agent without a recorded session still has its sources
-saved, with `evidence` set to `null`.
+saved, with `evidence` set to `null`. Subagent runs are kept the same way
+(sizes, labels and names, no block text and no task description), but `diff`
+does not compare them yet.
 
 Files land in `~/.local/state/context-stack/snapshots/<repo>/<UTC time>-<branch>.json`,
 outside the repository. `<repo>` is the main checkout's directory name, so
@@ -185,7 +216,7 @@ make context-stack-test        # or python3 -B _scripts/context-stack/test_conte
 
 `python3 -B _scripts/check.py` runs the same suite with the rest of the repository checks.
 
-Fourteen tests build a disposable home and repository with a synthetic Codex
+Fifteen tests build a disposable home and repository with a synthetic Codex
 rollout and Claude transcript, then check: both sessions are discovered and
 measured; blocks are classified; instruction files are split and layered; the
 shared file is injected for Claude and not for Codex; disabled skills, catalog
@@ -203,8 +234,18 @@ auto-selects another worktree, and leaves out the rest; an explicit id loads
 that session, and an unknown one falls back to the newest with a warning.
 Session growth counts each billed call once, pins the biggest step on the
 large tool result, finds the compaction and sums causes; a 5 MB transcript and
-rollout each stream in under 3 s. `--write-fixture-page` renders that fixture
-for a look at the viewer without real data.
+rollout each stream in under 3 s. A synthetic `sweep` subagent run and a
+forked Codex child cover the subagent path:
+- each is discovered and measured at its first reply;
+- the sweep run is tied to the `Agent` call and result that spawned it, and
+  its base prompt is its definition file, distinct from the parent's;
+- the shared instruction file links into parent and subagent while the main
+  column keeps its own state;
+- the Codex child keeps its own identity;
+- sessions that spawned nothing yield empty lists.
+
+`--write-fixture-page` renders that fixture for a look at the viewer without
+real data.
 
 ## How this differs from the two earlier prototypes
 
