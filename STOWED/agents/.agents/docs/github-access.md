@@ -37,3 +37,37 @@ asks.
 Treat one-time repository creation as a manual host action under the current
 hardening policy. After the repository exists, return to connector-first or
 exact-command approval for routine issue and pull-request operations.
+
+## Published pull-request stacks
+
+Before creating a stack or updating its history, inspect the active Git guards,
+branch ownership, PR base branches, and remote heads. The shared guard requires
+manual force pushes, including `--force-with-lease`; choose a publication strategy
+that works within that policy before editing history.
+
+For a published stack, preserve history:
+
+1. Commit each review fix on the branch that owns the change, retaining its
+   published commits. Use that branch's existing worktree and preserve unrelated
+   work; coordinate with its owner before changing an active checkout.
+2. Work from the bottom of the stack upward. Merge each updated parent branch
+   into its child, then repeat for the next child. For `master <- A <- B <- C`,
+   a correction on A becomes a new commit on A, followed by merging A into B
+   and B into C. Resolve conflicts with both changes' intent intact and regenerate
+   derived artifacts through their existing generators.
+3. Run checks for the changed behavior and integration. Inspect each child's
+   diff against its actual PR base; it should contain that layer's intended work.
+4. Before publishing, refresh remote heads and verify each remote head remains
+   an ancestor of its proposed local head (`git merge-base --is-ancestor
+   <remote-head-sha> <local-head-sha>`). Verify each child contains its updated
+   parent too. Reconcile concurrent remote changes before continuing.
+5. Within the existing publication authorization, push normally from the bottom
+   upward, then verify each remote head matches the prepared commit. Report any
+   partially published stack accurately and keep its PR bases and descriptions
+   aligned with the resulting branches.
+
+If the user explicitly requires rewriting a published stack, explain the manual
+publication boundary before starting the rewrite. Prepare the corrected commits,
+validation evidence, and exact old/new ref mapping before handing over a manual
+push command with leases for the recorded remote heads. Keep the force-push guard
+intact; a history rewrite does not grant additional publication authority.
