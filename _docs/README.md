@@ -14,6 +14,8 @@ Start with the [macOS setup guide](setup.md) for new and existing machines.
 - [Codex plugins and computer access](codex-plugins.md)
 - [Codex hardening operations](agent-dev-hardening-operating-guide.md)
 - [Codex worktree environments](codex-worktree-environments.md)
+- [Windows, WSL, Mac, and phone over Tailscale](desktop-wsl-tailscale.md) — shared
+  storage, verified four-environment visibility, SSHFS/T3 recovery, and known limits.
 - [Interactive Hetzner VPS field guide](hetzner-vps.html) — the coding plan and
   hardening checklist in one offline, mobile-friendly page.
 - [Hetzner VPS setup walkthrough](hetzner-vps-setup.html) — the hardening
