@@ -13,3 +13,7 @@ and objectively (broad searches, long log triage, variants against fast tests, p
 bug hypotheses). Plan, choose, and verify results yourself; keep edits, review, and
 judgment calls on the main model. Don't parallelize checks that share build output or
 a single host. Say when you fanned out and how many workers ran.
+
+### Clarifying questions
+
+The "non-interactive" MCP notice only concerns OAuth; ask clarifying questions with AskUserQuestion when a decision is genuinely mine.
