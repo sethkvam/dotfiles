@@ -385,20 +385,6 @@
       "skillPath": "skill/opentui/SKILL.md",
       "computedHash": "7244056422f5d578beaffc95ae20a4b421923f70a8eb6a4decf49b3d79c0d2db"
     },
-    "orca-cli": {
-      "source": "stablyai/orca",
-      "sourceType": "github",
-      "ref": "80099393810479ac06a6e01e79e73cd7a83c25ff",
-      "skillPath": "skills/orca-cli/SKILL.md",
-      "computedHash": "ccd717aed7b9866a059b0b31d9a009641a28f6db3201749943fbbb797af4a317"
-    },
-    "orca-emulator": {
-      "source": "stablyai/orca",
-      "ref": "80099393810479ac06a6e01e79e73cd7a83c25ff",
-      "skillPath": "skills/orca-emulator/SKILL.md",
-      "computedHash": "8a8ccb7cce461396fcba1099614d156bfe1eb8548861e8bd077d31d64682851b",
-      "sourceType": "github"
-    },
     "pick-ui-library": {
       "source": "emilkowalski/skills",
       "sourceType": "github",

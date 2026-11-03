@@ -301,7 +301,7 @@ and trust the new `Stop` entry; Codex skips new hooks until you do.
 
 Until the merge, `_scripts/local-config-drift-check.py` reports
 `missing .claude/settings.json: hooks.Stop`. On a host that has other `Stop`
-hooks (Orca's, here), it reports `differs` both before and after the merge.
+hooks, it reports `differs` both before and after the merge.
 The checker compares lists as a whole, as it already does for
 `hooks.PreToolUse`.
 

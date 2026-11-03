@@ -50,8 +50,6 @@ The 2026-09-25 selected third-party refresh records commit-pinned upstream
 hashes in the root lockfile, including the Plannotator core skills stored under
 `.codex/skills`. Plannotator skills and the CLI are matched to release `v0.27.20`;
 its restore script verifies the release checksum and GitHub attestation.
-`orca-cli` retains the local description and explicit Orca-only routing; its
-legacy nested-lock entry was migrated into the root inventory.
 `audit-xcode-security-settings` retains its discovery metadata, and Xcode skill
 Markdown retains local trailing-whitespace normalization. Newly installed
 Markdown references also omit upstream trailing whitespace and extra EOF lines.

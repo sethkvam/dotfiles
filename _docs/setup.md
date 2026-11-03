@@ -171,7 +171,7 @@ Sign in to Codex and configure plugins/MCP servers on each host. Review the link
 Bash hook when Codex asks to trust it. The model profiles remain shared files;
 the [profile guide](../docs/agents/model-profiles.md) explains selection.
 
-### Shared instructions and Orca skills
+### Shared instructions
 
 `STOWED/agents/.agents/AGENTS.md` holds the shared global instructions, exposed
 through `~/.agents/AGENTS.md`. Each tool also has its own tracked entry file:
@@ -190,13 +190,6 @@ read instruction and Codex progress addendum. That checks discovery; a fresh
 agent session must also read the shared file to apply its rules.
 Start a fresh Codex session or Desktop task to load the updated instructions and
 skill catalog.
-
-The local `orca-orchestration` and `orca-computer-use` skills apply to selected
-Orca workflows. Their adapter names differ from the upstream runtime guide names
-(`orca skills get orchestration` and `orca skills get computer-use`). They are
-maintained here and excluded from the upstream skill updater lock. When migrating
-an existing installation, preserve any local edits before replacing old
-`orchestration` and `computer-use` skill copies with the renamed Stow sources.
 
 ## Configuration ownership
 
@@ -236,8 +229,8 @@ The seed also registers the context stack's `Stop` capture hook
 (`_scripts/context-stack/capture_hook.py`). It snapshots each session's first
 request under `~/.local/state/context-stack/`.
 - Until you merge it, the drift check reports `hooks.Stop` as `missing`. A
-  host that already has another `Stop` hook, such as Orca's, shows `differs`
-  before and after the merge, because hook lists are compared as a whole.
+  host that already has another `Stop` hook shows `differs` before and after
+  the merge, because hook lists are compared as a whole.
 - The [context stack README](../_scripts/context-stack/README.md#turning-it-on)
   has the backup-and-append `jq` merge, which is safe to rerun.
 - Codex's entry is in the Stow-linked `STOWED/agents/.codex/hooks.json`. After
