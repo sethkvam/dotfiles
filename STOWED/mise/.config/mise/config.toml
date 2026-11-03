@@ -3,7 +3,6 @@ bun = "1.4.4"
 node = "lts"
 python = "3.15"
 go = "1.27"
-java = "temurin-25"
 usage = { version = "7.1", workflow = "publish-cli.yml" }
 # Validation tools used by _scripts/check.py, Codex worktrees, and Git hooks.
 actionlint = "1.7.12"

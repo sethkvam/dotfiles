@@ -1,6 +1,6 @@
 ######################## START OMZ CONFIG ########################
 # If you come from bash you might have to change your $PATH.
-export PATH=$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH
+export PATH=$HOME/bin:$HOME/.local/bin:$PATH
 # Path to your Oh My Zsh installation.
 export ZSH="$HOME/.oh-my-zsh"
 # See https://github.com/ohmyzsh/ohmyzsh/wiki/Themes
@@ -54,7 +54,8 @@ HIST_STAMPS="yyyy-mm-dd"
 # Custom plugins may be added to $ZSH_CUSTOM/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
-plugins=(tmux eza zsh-interactive-cd fzf)
+# fzf and eza are set up directly below to avoid plugin startup cost.
+plugins=(tmux zsh-interactive-cd)
 
 # tmux / Oh My Zsh integration
 # tmux autostart via Oh My Zsh tmux plugin
@@ -66,10 +67,30 @@ ZSH_TMUX_AUTOREFRESH=true
 ZSH_TMUX_FIXTERM=true
 ZSH_TMUX_FIXTERM_WITH_256COLOR=tmux-256color
 
+# Skip OMZ's completion-directory permission audit (~12 ms at startup).
+ZSH_DISABLE_COMPFIX=true
+
 source $ZSH/oh-my-zsh.sh
 # User configuration
 
-export MANPATH="/usr/local/man:$MANPATH"
+# Sets REPLY to a cached copy of `<tool> <args>` output, so startup can source it
+# without forking the tool. Homebrew paths are versioned, so an upgrade changes
+# the cache name and regenerates the file.
+_init_cache() {
+  local bin=${commands[$1]} dir=${XDG_CACHE_HOME:-$HOME/.cache}/zsh-init
+  [[ -n $bin ]] || return 1
+  REPLY=$dir/$1-${${bin:A}//\//_}.zsh
+  [[ -s $REPLY && ! $bin -nt $REPLY ]] && return 0
+  command mkdir -p "$dir" || return 1
+  command rm -f -- "$dir/$1-"*(N)
+  "$bin" "${@:2}" >| "$REPLY.$$" && [[ -s $REPLY.$$ ]] && command mv -f -- "$REPLY.$$" "$REPLY"
+}
+
+# fzf: load after OMZ so Tab falls back to zsh-interactive-cd.
+_init_cache fzf --zsh && source "$REPLY"
+if [[ -z ${FZF_DEFAULT_COMMAND:-} ]] && (( $+commands[rg] )); then
+  export FZF_DEFAULT_COMMAND='rg --files --hidden --glob "!.git/*"'
+fi
 
 # You may need to manually set your language environment
 # export LANG=en_US.UTF-8
@@ -98,18 +119,19 @@ fi
 ######################## END OMZ CONFIG ########################
 SAVEHIST=9000
 HISTSIZE=9999 # set HISTSIZE > SAVEHIST
-HISTFILE=~/.zsh_history       
-setopt EXTENDED_HISTORY         # include timestamp
+# Lines marked "[OMZ]" are already set by Oh My Zsh; uncomment them if moving off it.
+# [OMZ] HISTFILE=~/.zsh_history
+# [OMZ] setopt EXTENDED_HISTORY         # include timestamp
 setopt HIST_BEEP                # beep if attempting to access a history entry which isn’t there
-setopt HIST_EXPIRE_DUPS_FIRST   # trim dupes first if history is full
+# [OMZ] setopt HIST_EXPIRE_DUPS_FIRST   # trim dupes first if history is full
 #setopt HIST_IGNORE_ALL_DUPS     # Delete old event if new is dup
 setopt HIST_FIND_NO_DUPS        # do not display previously found command
-setopt HIST_IGNORE_DUPS         # do not save duplicate of prior command
-setopt HIST_IGNORE_SPACE        # do not save if line starts with space
+# [OMZ] setopt HIST_IGNORE_DUPS         # do not save duplicate of prior command
+# [OMZ] setopt HIST_IGNORE_SPACE        # do not save if line starts with space
 setopt HIST_REDUCE_BLANKS       # strip superfluous blanks
-setopt SHARE_HISTORY       # don’t wait for shell to exit to save history lines
+# [OMZ] setopt SHARE_HISTORY       # don’t wait for shell to exit to save history lines
 
-autoload -U colors && colors
+# [OMZ] autoload -U colors && colors
 
 bindkey '^[[A' history-beginning-search-backward
 bindkey '^[[B' history-beginning-search-forward
@@ -124,14 +146,14 @@ alias zln='zmv -L'
   # https://zsh.sourceforge.io/Doc/Release/Options.html#Changing-Directories
   #
   # That is, enter a path to cd to it
-setopt auto_cd auto_pushd
+# [OMZ] setopt auto_cd auto_pushd
 
 # zsh options
   # "If a completion is performed with the cursor within a word, and a
   # full completion is inserted, the cursor is moved to the end of the
   # word."
   # https://zsh.sourceforge.io/Doc/Release/Options.html#Completion-4
-  setopt always_to_end
+  # [OMZ] setopt always_to_end
 
 # "Turns on interactive comments; comments begin with a #."
   # https://zsh.sourceforge.io/Intro/intro_16.html
@@ -139,7 +161,7 @@ setopt auto_cd auto_pushd
   # That is, enable comments in the terminal. Nice when copying and
   # pasting from documentation/tutorials, and disable part of
   # a command pulled up from history.
-  setopt interactivecomments
+  # [OMZ] setopt interactivecomments
 
 alias cat='bat'
 alias man='batman'
@@ -167,9 +189,9 @@ alias zs='sz'
 
 #alias opencode='opencode2'
 
-# open ls after cd
+# list the directory with eza after cd
 cd() {
-  builtin cd "$@" && ls
+  builtin cd "$@" && eza
 }
 
 alias gs='git status'
@@ -193,10 +215,8 @@ fi
 [[ -f "$HOME/.zshrc.emacs" ]] && source "$HOME/.zshrc.emacs"
 [[ -f "$HOME/.zshrc.tmux" ]] && source "$HOME/.zshrc.tmux"
 
-[[ -f "$HOME/.local/bin/env" ]] && . "$HOME/.local/bin/env"
-
 #alias firefox-dev='~/.local/share/umake/web/firefox-dev/firefox'
-#alias ll='ls -alF'
+alias ll='eza -l'
 alias ls='ls -G'
 alias la='ls -la'
 #alias enteruni='ssh -p 922 user@linux.example.edu'
@@ -210,19 +230,19 @@ alias l='ls -lat'   # newest first
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
 
-if [[ -n ${HOMEBREW_PREFIX:-} && -f "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
-  source "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
-fi
+### MANAGED BY RANCHER DESKTOP START (DO NOT EDIT)
+export PATH="/Users/kvams/.rd/bin:$PATH"
+### MANAGED BY RANCHER DESKTOP END (DO NOT EDIT)
+[[ -d /Applications/Godot_mono.app/Contents/MacOS ]] && path+=(/Applications/Godot_mono.app/Contents/MacOS)
 
 # Host-owned settings and installer additions; mise retains runtime PATH priority.
 [[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 
 # mise
-if command -v mise >/dev/null 2>&1; then
-  eval "$(mise activate zsh)"
-fi
+_init_cache mise activate zsh && source "$REPLY"
+unfunction _init_cache
 
-### MANAGED BY RANCHER DESKTOP START (DO NOT EDIT)
-export PATH="/Users/kvams/.rd/bin:$PATH"
-### MANAGED BY RANCHER DESKTOP END (DO NOT EDIT)
-export PATH="/Applications/Godot_mono.app/Contents/MacOS:$PATH"
+# zsh-syntax-highlighting must load last, per its docs.
+if [[ -n ${HOMEBREW_PREFIX:-} && -f "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
+  source "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
+fi

@@ -6,8 +6,6 @@ brew "bat"
 brew "bat-extras"
 # GNU File, Shell, and Text utilities
 brew "coreutils"
-# Pack, ship and run any application as a lightweight container
-brew "docker"
 # GNU Emacs text editor
 brew "emacs"
 # Run arbitrary commands when files change
@@ -20,6 +18,8 @@ brew "sdl2-compat"
 brew "ffmpeg"
 # Command-line fuzzy finder written in Go
 brew "fzf"
+# Disk usage analyzer with console interface written in Go
+brew "gdu"
 # GitHub command-line tool
 brew "gh"
 # Syntax-highlighting pager for git and diff output
@@ -34,8 +34,6 @@ brew "gum"
 brew "herdr"
 # Lightweight and flexible command-line JSON processor
 brew "jq"
-# LLM inference in C/C++
-brew "llama.cpp"
 # Polyglot runtime manager (asdf rust clone)
 brew "mise"
 # Search tool like grep and The Silver Searcher
@@ -68,8 +66,6 @@ brew "zsh-syntax-highlighting"
 cask "1password-cli"
 # OpenAI's coding agent that runs in your terminal
 cask "codex"
-# GNU Emacs text editor
-cask "emacs-app"
 # Offline voice-to-text dictation app with AI enhancement
 cask "fluidvoice"
 # Free cross-platform office suite, fresh version

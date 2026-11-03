@@ -1,7 +1,7 @@
 # Homebrew quick reference
 
 [`Brewfile`](Brewfile) is the tracked package inventory for this dotfiles
-repository. It contains 57 declarations: 2 taps, 32 formulae, 5 casks, 15
+repository. It contains 60 declarations: 2 taps, 31 formulae, 9 casks, 15
 Visual Studio Code extensions, 2 uv tools, and 1 global npm package.
 
 This documents the repository's desired state, not a fresh scan of the current
@@ -78,9 +78,8 @@ flowchart TD
     formulae --> batExtras
     formulae --> bat
 
-    containerExtensions["Containers<br/>Dev Containers"] -.->|use a container engine| dockerCli["Docker CLI"]
+    containerExtensions["Containers<br/>Dev Containers"] -.->|use a container engine| dockerCli["Docker CLI<br/>Rancher Desktop, outside Brewfile"]
     vscodeExtensions --> containerExtensions
-    formulae --> dockerCli
 
     multiplexers["tmux / herdr"]
     multiplexers -.->|run| codex["Codex"]
@@ -108,11 +107,11 @@ Formulae are command-line tools and libraries installed by Homebrew.
 | [`bat`](https://github.com/sharkdp/bat)                                           | Displays files with syntax highlighting, Git integration, and paging.                  |
 | [`bat-extras`](https://github.com/eth-p/bat-extras)                               | Adds helper scripts that integrate `bat` with tools such as `man`, `grep`, and `diff`. |
 | [`coreutils`](https://www.gnu.org/software/coreutils/)                            | Provides GNU file, shell, and text-processing utilities.                               |
-| [`docker`](https://docs.docker.com/reference/cli/docker/)                         | Provides the Docker CLI for building and managing containers.                          |
 | [`emacs`](https://www.gnu.org/software/emacs/)                                    | Provides the GNU Emacs editor and command-line tools.                                  |
 | [`entr`](https://eradman.com/entrproject/)                                        | Runs a command whenever watched files change.                                          |
 | [`eza`](https://eza.rocks/)                                                       | Provides a modern, colorized replacement for `ls`.                                     |
 | [`fzf`](https://junegunn.github.io/fzf/)                                          | Adds an interactive command-line fuzzy finder.                                         |
+| [`gdu`](https://github.com/dundee/gdu)                                            | Analyzes disk usage in an interactive terminal interface.                              |
 | [`gh`](https://cli.github.com/)                                                   | Works with GitHub repositories, issues, pull requests, and Actions from the terminal.  |
 | [`git-delta`](https://dandavison.github.io/delta/)                                | Renders readable, syntax-highlighted Git diffs.                                        |
 | [`git-filter-repo`](https://github.com/newren/git-filter-repo)                    | Rewrites Git history quickly and safely.                                               |
