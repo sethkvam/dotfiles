@@ -54,7 +54,7 @@ HIST_STAMPS="yyyy-mm-dd"
 # Custom plugins may be added to $ZSH_CUSTOM/plugins/
 # Example format: plugins=(rails git textmate ruby lighthouse)
 # Add wisely, as too many plugins slow down shell startup.
-plugins=(git tmux eza alias-finder zsh-interactive-cd fzf)
+plugins=(tmux eza zsh-interactive-cd fzf)
 
 # tmux / Oh My Zsh integration
 # tmux autostart via Oh My Zsh tmux plugin
@@ -109,9 +109,6 @@ setopt HIST_IGNORE_SPACE        # do not save if line starts with space
 setopt HIST_REDUCE_BLANKS       # strip superfluous blanks
 setopt SHARE_HISTORY       # don’t wait for shell to exit to save history lines
 
-source <(fzf --zsh)
-
-autoload -Uz compinit && compinit
 autoload -U colors && colors
 
 bindkey '^[[A' history-beginning-search-backward
@@ -170,10 +167,6 @@ alias zs='sz'
 
 #alias opencode='opencode2'
 
-# Claude Code session presets matching the Codex quick and deep profiles.
-alias claude-quick='claude --model sonnet --effort low'
-alias claude-deep='claude --model opus --effort xhigh'
-
 # open ls after cd
 cd() {
   builtin cd "$@" && ls
@@ -193,9 +186,6 @@ alias uv='sfw uv' 		# Python
 alias cargo='sfw cargo' # Rust
 
 # Optional host-installed tools. Put installer-specific additions in .zshrc.local.
-[[ -d "$HOME/.lmstudio/bin" ]] && path+=("$HOME/.lmstudio/bin")
-[[ -d "$HOME/.rd/bin" ]] && path=("$HOME/.rd/bin" $path)
-
 if [[ -n ${HOMEBREW_PREFIX:-} && -d "$HOMEBREW_PREFIX/opt/dotnet/libexec" ]]; then
   export DOTNET_ROOT="$HOMEBREW_PREFIX/opt/dotnet/libexec"
 fi
@@ -220,7 +210,6 @@ alias l='ls -lat'   # newest first
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
 
-path+=$HOME/bin
 if [[ -n ${HOMEBREW_PREFIX:-} && -f "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
   source "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
 fi
