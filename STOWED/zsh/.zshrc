@@ -173,10 +173,10 @@ reloadzsh() {
 }
 unalias bupd 2>/dev/null || true
 bupd() {
-  builtin cd "$HOME/.dotfiles" || return
   local bupd_result_file bupd_status=0 bupd_result
   bupd_result_file=$(mktemp "${TMPDIR:-/tmp}/bupd-result.XXXXXX") || return
-  BUPD_RESULT_FILE="$bupd_result_file" bash "$HOME/.dotfiles/_scripts/bupd-updates.sh" "$@" || bupd_status=$?
+  # The subshell scopes the cd, so failures, Ctrl-C, and the reload all keep the caller's directory.
+  (builtin cd "$HOME/.dotfiles" && BUPD_RESULT_FILE="$bupd_result_file" bash "$HOME/.dotfiles/_scripts/bupd-updates.sh" "$@") || bupd_status=$?
   bupd_result=$(<"$bupd_result_file")
   rm -f -- "$bupd_result_file"
   (( bupd_status == 0 )) || return "$bupd_status"

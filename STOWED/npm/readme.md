@@ -20,8 +20,8 @@ blocked script cannot leave a placeholder executable behind. Bun's global
 cache, global `package.json`, and global lockfile remain disposable host state
 and are not committed.
 
-The `bupd` shell command changes to `~/.dotfiles` and walks through five
-stages:
+The `bupd` shell command runs from `~/.dotfiles`, returns your shell to the
+directory where you invoked it, and walks through five stages:
 
 1. **Scan.** Under a `bupd` wordmark, Homebrew, mise + Bun pins, and Oh My Zsh
    are checked in parallel, each with a live line. When all three finish, the
