@@ -31,8 +31,12 @@ launches (Skiattle's `docs/OVERNIGHT.md`) push their own `night/<task>` branch
 and run `gh pr create` and `gh pr comment` without asking, because nobody is
 awake to approve them. The owner's `~/.claude/settings.json` allows exactly
 those commands and denies a push that names `main`; Skiattle's
-`tools/overnight_permissions.py` sets them. Any other push or `gh` write still
-asks.
+`tools/overnight_permissions.py` sets them.
+
+Claude Code asks before a command that matches an ask rule. T3 Code Auto threads
+approve those matches without a prompt. In those threads, use a deny rule or the
+Bash guard for a command that must stay manual. See "Ask rules in T3 Code Auto
+threads" in `_docs/agent-dev-hardening-operating-guide.md`.
 
 Treat one-time repository creation as a manual host action under the current
 hardening policy. After the repository exists, return to connector-first or

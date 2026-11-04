@@ -55,7 +55,8 @@ Stow installs the executable guard separately from
 script; Claude has its own registration and native permissions rather than
 loading Codex's hooks or rules.
 
-The portable seed and the deliberate local setup on this Mac use these choices:
+The portable seed uses these choices. This Mac's private settings differ:
+inspect them with `/permissions` and `/sandbox`.
 
 | Setting | Choice and purpose |
 | --- | --- |
@@ -124,6 +125,44 @@ For rollback, restore the private settings backup, or remove only this guard
 registration and the native keys/rules deliberately added here. Preserve other
 settings, validate JSON, and restart Claude Code. Fix a missing guard link or
 `jq` dependency before retrying a blocked command.
+
+### Ask rules in T3 Code Auto threads
+
+T3 Code Auto threads approve ask-rule matches without a prompt. Deny rules and
+the Bash guard still block commands in those threads.
+
+| Control | T3 Code Auto thread | Other Claude Code sessions |
+| --- | --- | --- |
+| Deny rule | Blocks the command. | Blocks the command. |
+| Bash guard | Blocks the command. | Blocks the command. |
+| Ask rule | Runs the command without a prompt. | Prompts, as Claude's permission documentation describes. |
+
+T3 Code's Claude callback returns `allow` when `requiresClaudeApproval` is false.
+Approval-required, auto-accept-edits, and bypass threads use T3 Code's approval
+flow. Auto threads do not. The source is `runtimeLayer-tFCIG459.mjs` in T3 Code
+Nightly, read on 2026-11-03.
+
+On 2026-11-03, `gh issue -R sethkvam/dotfiles list` matched an ask rule in an Auto
+thread. The command returned in 0.58 seconds, and the thread recorded no approval
+request. This check used read commands only. A write command remains untested.
+
+Claude's documentation sends an ask-rule match to a prompt instead of the auto
+mode classifier. An ask-rule match can therefore receive less review than a
+command with no rule. The classifier path in T3 Code remains unverified.
+
+For a command that must stay manual, add a deny rule. The GitHub rules on this
+Mac follow that approach:
+
+| Outcome | Commands |
+| --- | --- |
+| No rule | `gh repo view`, `list`, and `clone`; `gh api` reads; issue and workflow reads. |
+| Ask | `gh api` method and data flags; issue and workflow writes; flags before an issue or workflow subcommand. |
+| Deny | `gh repo` writes; `gh secret set` and `delete`; `gh auth token`, `login`, `logout`, and `refresh`; `gh ssh-key`; `gh gpg-key`; `gh extension`. |
+
+After a T3 Code upgrade, recheck this behavior. In an Auto thread, ask the agent
+to run a harmless read that matches an ask rule, such as
+`gh issue -R owner/repo list --limit 1`. If T3 Code shows an approval request,
+ask rules prompt again, and this section needs an update.
 
 ## Responding to prompts
 
