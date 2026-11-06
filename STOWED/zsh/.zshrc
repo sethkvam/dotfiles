@@ -195,6 +195,8 @@ cd() {
 }
 
 alias gs='git status'
+alias gp='git pull'
+alias gc='git status && git add . && git status &&git commit -m "commit current" && git push && git status'
 alias gscp='gitscp'
 alias gitscp='git status && git add . && git commit -m "commit current" && git push'
 

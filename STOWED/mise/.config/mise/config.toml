@@ -3,12 +3,12 @@ bun = "1.4.4"
 node = "lts"
 python = "3.15"
 go = "1.27"
-usage = { version = "7.1", workflow = "publish-cli.yml" }
+usage = { version = "7.2", workflow = "publish-cli.yml" }
 # Validation tools used by _scripts/check.py, Codex worktrees, and Git hooks.
 actionlint = "1.7.12"
-prek = "0.5.9"
+prek = "0.5.10"
 shellcheck = "0.11.0"
-zizmor = "1.31.1"
+zizmor = "1.32.0"
 
 [settings]
 auto_update = false
