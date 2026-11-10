@@ -187,8 +187,6 @@ alias brewomz='shellupd && reloadzsh'
 alias sz='source ~/.zshrc'
 alias zs='sz'
 
-#alias opencode='opencode2'
-
 # list the directory with eza after cd
 cd() {
   builtin cd "$@" && eza

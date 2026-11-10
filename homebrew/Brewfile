@@ -39,7 +39,6 @@ brew "mise"
 # Search tool like grep and The Silver Searcher
 brew "ripgrep"
 # AI coding agent, built for the terminal
-brew "opencode"
 # Package compiler and linker metadata toolkit
 brew "pkgconf"
 # Command-line shell and scripting language
@@ -71,7 +70,6 @@ cask "fluidvoice"
 # Free cross-platform office suite, fresh version
 cask "libreoffice"
 # AI coding agent desktop client
-cask "opencode-desktop"
 # Build, run, and govern agents across the software development lifecycle
 cask "docker/tap/sbx"
 # Minimal GUI for AI code agents
