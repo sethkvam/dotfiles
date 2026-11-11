@@ -21,7 +21,7 @@ import sqlite3
 import subprocess
 import sys
 import tomllib
-from typing import Any, Callable, Iterable, Iterator, Mapping, Sequence
+from typing import Any, Callable, Iterator, Mapping, Sequence
 
 
 UTC = dt.timezone.utc
@@ -116,15 +116,6 @@ def integer_or_none(value: Any) -> int | None:
     except (TypeError, ValueError):
         return None
     return converted
-
-
-def float_or_none(value: Any) -> float | None:
-    if isinstance(value, bool) or value is None:
-        return None
-    try:
-        return float(value)
-    except (TypeError, ValueError):
-        return None
 
 
 def canonical_hash(value: Mapping[str, Any]) -> str:

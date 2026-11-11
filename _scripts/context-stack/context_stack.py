@@ -1386,10 +1386,6 @@ def codex_rollout_summary(path: Path) -> dict:
     return out
 
 
-def find_codex_rollout(scan: Scan) -> Path | None:
-    return next((Path(c["path"]) for c in codex_candidates(scan) if _auto_session(c)), None)
-
-
 def _claude_prompt(content) -> str:
     parts = [content] if isinstance(content, str) else [c.get("text") or "" for c in content or [] if isinstance(c, dict) and c.get("type") == "text"]
     return " ".join(p.strip() for p in parts if p.strip() and not p.lstrip().startswith("<"))
@@ -1469,15 +1465,6 @@ def _claude_entry(cand: dict, scope: list) -> dict | None:
     if not head or not head["valid"]:
         return None
     return cand | head | dict(rank=session_rank(scope, _norm(head["cwd"])) if head["cwd"] else cand["rank"])
-
-
-def find_claude_transcript(scan: Scan, exclude: str | None = None) -> Path | None:
-    scope = session_scope(scan)
-    for cand in claude_candidates(scan, scope):
-        entry = _claude_entry(cand, scope) if _auto_session(cand, exclude) else None
-        if entry and _auto_session(entry, exclude):
-            return Path(cand["path"])
-    return None
 
 
 def list_sessions(scan: Scan, exclude_claude: str | None = None, limit: int = SESSION_LIST_LIMIT) -> dict:

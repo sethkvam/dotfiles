@@ -36,12 +36,9 @@ from urllib import parse as url_parse
 from urllib import request as url_request
 
 
-WEEKLY_WINDOW_MINUTES = 7 * 24 * 60
 STATE_VERSION = 4
 APP_SERVER_TIMEOUT_SECONDS = 20.0
-MAIN_LIMIT_ID = "codex"
 NTFY_TOPIC_PATTERN = re.compile(r"[-_A-Za-z0-9]{1,64}\Z")
-LAUNCH_AGENT_LABEL = "com.kvams.codex-limit-watch"
 CLAUDE_USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 CHANGELOG_URL = "https://learn.chatgpt.com/docs/changelog/rss.xml"
 RESET_FORECAST_URL = "https://resetbeacon.com/api/forecast"

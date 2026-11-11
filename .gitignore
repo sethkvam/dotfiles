@@ -56,9 +56,12 @@ STOWED/codex-limit-watch/.local/lib/codex-limit-watch/*
 .ssh/*.pub
 .secrets
 node_modules/
+__pycache__/
+*.py[co]
 
 # Local synthetic browser evidence.
 /output/playwright/
+/.playwright-cli/
 
 # Later moved to its own repository; preserve remaining local state privately.
 /apps/ReadingList/

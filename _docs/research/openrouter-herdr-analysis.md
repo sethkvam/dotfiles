@@ -48,19 +48,19 @@ evaluate it responsibly.
 The following are **confirmed** from this checkout or read-only local commands
 on 2026-08-11:
 
-- [`homebrew/Brewfile`](../homebrew/Brewfile) already declares `herdr`,
+- [`homebrew/Brewfile`](../../homebrew/Brewfile) already declares `herdr`,
   `tmux`, `opencode`, and Codex; the current host has Herdr 0.8.0, tmux 3.7b,
   OpenCode 1.18.15, and Codex CLI 0.147.0 on `PATH`.
 - Herdr's default session existed as configuration but was not running when
   checked, and `herdr integration status` reported every built-in integration,
   including Codex and OpenCode, as not installed. These are transient host
   observations, not evidence that Herdr is never used.
-- [`STOWED/tmux/.tmux.conf`](../STOWED/tmux/.tmux.conf) already supplies panes,
+- [`STOWED/tmux/.tmux.conf`](../../STOWED/tmux/.tmux.conf) already supplies panes,
   activity alerts, a large scrollback, and the `ai-credits` status display.
-- [`STOWED/agents/.config/opencode/opencode.json`](../STOWED/agents/.config/opencode/opencode.json)
+- [`STOWED/agents/.config/opencode/opencode.json`](../../STOWED/agents/.config/opencode/opencode.json)
   sets permissions but does not pin a provider. No tracked OpenRouter
   configuration was present.
-- [`STOWED/agents/.codex/config.toml`](../STOWED/agents/.codex/config.toml)
+- `STOWED/agents/.codex/config.toml` (tracked then; host-owned since ADR 0003)
   currently defaults to the OpenAI/Codex model `gpt-5.6-sol`, includes Codex
   Desktop settings, and does not declare an OpenRouter model provider.
 - The live `~/.codex/config.toml` and `~/.codex/hooks.json` are symlinks to the
@@ -68,12 +68,12 @@ on 2026-08-11:
   updates `hooks.json`, and changes `config.toml`; installing it on this host
   would therefore mutate tracked safety configuration, not isolated generated
   state. [Herdr Codex integration behavior](https://herdr.dev/docs/integrations/).
-- [`_docs/ai-credit-tracker.md`](ai-credit-tracker.md) and
-  [`docs/adr/0001-estimate-ai-credits-from-local-metadata.md`](../docs/adr/0001-estimate-ai-credits-from-local-metadata.md)
+- [`_docs/ai-credit-tracker.md`](../ai-credit-tracker.md) and
+  [`docs/adr/0001-estimate-ai-credits-from-local-metadata.md`](../../docs/adr/0001-estimate-ai-credits-from-local-metadata.md)
   deliberately make the machine-local, metadata-only ledger primary. They also
   state that API-key usage follows API billing and must not be mixed into the
   ChatGPT allowance estimate.
-- [`_docs/hetzner-vps-agent-coding-plan.md`](hetzner-vps-agent-coding-plan.md)
+- [`_docs/hetzner-vps-agent-coding-plan.md`](../hetzner-vps-agent-coding-plan.md)
   documents a headless, SSH-reachable Codex workflow. That is a strong match
   for Herdr's remote-persistent terminal model.
 
