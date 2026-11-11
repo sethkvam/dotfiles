@@ -1,7 +1,7 @@
 # Homebrew quick reference
 
 [`Brewfile`](Brewfile) is the tracked package inventory for this dotfiles
-repository. It contains 60 declarations: 2 taps, 31 formulae, 9 casks, 15
+repository. It contains 58 declarations: 2 taps, 30 formulae, 8 casks, 15
 Visual Studio Code extensions, 2 uv tools, and 1 global npm package.
 
 This documents the repository's desired state, not a fresh scan of the current
@@ -63,8 +63,6 @@ flowchart TD
     %% source[bunGlobals]: STOWED/npm/bun-global-packages.txt, _scripts/bun-global-install.sh
     bunRuntime -->|restores exact manifest| bunGlobals["Global Bun packages"]
     bunGlobals --> mmdc["Mermaid CLI / mmdc"]
-    bunGlobals --> omp["Oh My Pi / omp"]
-    bunGlobals --> opencode2["OpenCode 2 beta"]
     bunGlobals --> prettier["Prettier"]
     bunGlobals --> sfw["sfw"]
     bunGlobals --> typescript["TypeScript"]
@@ -83,10 +81,8 @@ flowchart TD
 
     multiplexers["tmux / herdr"]
     multiplexers -.->|run| codex["Codex"]
-    multiplexers -.->|run| opencode["OpenCode"]
     formulae --> multiplexers
     casks --> codex
-    formulae --> opencode
 ```
 
 ## Taps
@@ -97,6 +93,7 @@ than end-user tools themselves.
 | Item                                                               | What it provides                                                |
 | ------------------------------------------------------------------ | --------------------------------------------------------------- |
 | [`docker/tap`](https://github.com/docker/homebrew-tap)             | Docker's Homebrew releases, used here for `sbx`.                |
+| [`xdevplatform/tap`](https://github.com/xdevplatform/homebrew-tap) | The X developer platform's releases, used here for `xurl`.      |
 
 ## Formulae
 
@@ -110,22 +107,25 @@ Formulae are command-line tools and libraries installed by Homebrew.
 | [`emacs`](https://www.gnu.org/software/emacs/)                                    | Provides the GNU Emacs editor and command-line tools.                                  |
 | [`entr`](https://eradman.com/entrproject/)                                        | Runs a command whenever watched files change.                                          |
 | [`eza`](https://eza.rocks/)                                                       | Provides a modern, colorized replacement for `ls`.                                     |
+| [`ffmpeg`](https://ffmpeg.org/)                                                  | Records, converts, and streams audio and video.                                        |
 | [`fzf`](https://junegunn.github.io/fzf/)                                          | Adds an interactive command-line fuzzy finder.                                         |
 | [`gdu`](https://github.com/dundee/gdu)                                            | Analyzes disk usage in an interactive terminal interface.                              |
 | [`gh`](https://cli.github.com/)                                                   | Works with GitHub repositories, issues, pull requests, and Actions from the terminal.  |
 | [`git-delta`](https://dandavison.github.io/delta/)                                | Renders readable, syntax-highlighted Git diffs.                                        |
 | [`git-filter-repo`](https://github.com/newren/git-filter-repo)                    | Rewrites Git history quickly and safely.                                               |
+| [`git-lfs`](https://git-lfs.com/)                                                 | Versions large files outside the main Git object store.                                |
+| [`gum`](https://github.com/charmbracelet/gum)                                     | Draws the checklist and confirmation prompts used by `bupd`.                           |
 | [`herdr`](https://herdr.dev/)                                                     | Multiplexes coding agents in terminal-based workflows.                                 |
 | [`jq`](https://jqlang.github.io/jq/)                                              | Filters, transforms, and queries JSON from the command line.                           |
 | [`mise`](https://mise.jdx.dev/)                                                   | Installs and selects project-specific language runtimes and tools.                     |
 | [`ripgrep`](https://github.com/BurntSushi/ripgrep)                                | Searches text recursively with fast, Git-aware defaults.                               |
-| [`opencode`](https://opencode.ai/)                                                | Runs an open-source AI coding agent in the terminal.                                   |
 | [`pkgconf`](https://github.com/pkgconf/pkgconf)                                   | Resolves compiler and linker flags from package metadata.                              |
 | [`powershell`](https://learn.microsoft.com/powershell/)                           | Provides Microsoft's cross-platform command shell and scripting language.              |
 | [`rustup`](https://rust-lang.github.io/rustup/)                                   | Installs and switches Rust toolchains and targets.                                     |
 | [`sdl2-compat`](https://github.com/libsdl-org/sdl2-compat)                        | Runs SDL2 software through an SDL3-backed compatibility layer.                         |
 | [`sevenzip`](https://7-zip.org/)                                                  | Creates and extracts 7-Zip and other archive formats.                                  |
 | [`stow`](https://www.gnu.org/software/stow/)                                      | Manages symlink trees, used here to deploy dotfiles into the home directory.           |
+| [`tesseract`](https://github.com/tesseract-ocr/tesseract)                         | Recognizes text in images (OCR).                                                       |
 | [`tmux`](https://tmux.github.io/)                                                 | Creates persistent terminal sessions with multiple windows and panes.                  |
 | [`trash`](https://github.com/ali-rantakari/trash)                                 | Moves files and folders to the macOS Trash from the command line.                      |
 | [`tree`](https://oldmanprogrammer.net/source.php?dir=projects/tree)               | Displays directory structures as indented trees.                                       |
@@ -141,7 +141,11 @@ Casks install macOS applications and vendor-distributed command-line tools.
 | [`1password-cli`](https://developer.1password.com/docs/cli/) | Accesses 1Password vault data and integrations from the command line. |
 | [`codex`](https://learn.chatgpt.com/docs/codex/cli)          | Runs OpenAI's coding agent from the terminal.                         |
 | [`docker/tap/sbx`](https://docs.docker.com/ai/sandboxes/)    | Runs AI coding agents in isolated microVM environments.               |
+| [`fluidvoice`](https://formulae.brew.sh/cask/fluidvoice)     | Provides offline voice-to-text dictation.                             |
+| [`libreoffice`](https://www.libreoffice.org/)                | Provides a free office suite for documents, sheets, and slides.       |
+| [`t3-code`](https://formulae.brew.sh/cask/t3-code)           | Provides a desktop GUI for running coding agents.                     |
 | [`visual-studio-code`](https://code.visualstudio.com/)       | Provides Microsoft's extensible source-code editor.                   |
+| [`xdevplatform/tap/xurl`](https://github.com/xdevplatform/xurl) | Sends authenticated, curl-style requests to the X API.             |
 
 ## Visual Studio Code extensions
 
@@ -196,8 +200,6 @@ versions and reviewed lifecycle-script trust are recorded in
 | Item                                                                       | What it does                                                              |
 | -------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | [`@mermaid-js/mermaid-cli`](https://github.com/mermaid-js/mermaid-cli)      | Provides `mmdc` for validating and rendering Mermaid diagrams.           |
-| [`@oh-my-pi/pi-coding-agent`](https://github.com/can1357/oh-my-pi)          | Provides the `omp` terminal coding agent.                                 |
-| [`@opencode-ai/cli`](https://github.com/anomalyco/opencode)                 | Provides the native `opencode2` beta CLI; its reviewed postinstall is explicitly trusted. |
 | [`prettier`](https://prettier.io/)                                         | Formats source code consistently across supported languages.             |
 | [`sfw`](https://github.com/SocketDev/sfw-installer)                        | Wraps npm with Socket Firewall package-safety checks.                    |
 | [`typescript`](https://www.typescriptlang.org/)                            | Provides the TypeScript compiler and language tooling.                   |

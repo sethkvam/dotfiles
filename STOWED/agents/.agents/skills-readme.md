@@ -12,9 +12,12 @@ Then track and activate them:
     git -C ~/.dotfiles add STOWED/agents/.agents STOWED/agents/skills-lock.json
     git -C ~/.dotfiles diff --cached
 
-    stow --dir="$HOME/.dotfiles/STOWED" \
-    --target="$HOME" \
-    --restow agents
+    bash ~/.dotfiles/_scripts/stowfile.sh --simulate
+    bash ~/.dotfiles/_scripts/stowfile.sh
+
+Use the runner, not a raw `stow --restow agents`: the package's ignore file keeps
+Stow out of the skill roots, and the runner's `link-agent-skills.py` step is what
+exposes each skill folder.
 
 Commit both the skill directories and `STOWED/agents/skills-lock.json`. The files are the reproducible source of truth; the root lock file is the updater inventory but isn’t sufficient by itself for a fresh-machine restore. Do not keep a second `.agents/.skill-lock.json`.
 

@@ -278,7 +278,7 @@ omz_script=$omz_root/tools/upgrade.sh
 input=/dev/tty
 [[ $check == no ]] || input=/dev/null
 
-# --- Package-manager adapters (same behaviour as bupd-updates.sh) -------------
+# --- Package-manager adapters -------------------------------------------------
 runtime() { MISE_AUTO_INSTALL=false MISE_AUTO_UPDATE=false mise -C "$HOME" "$@"; }
 manual_review_commands() {
   local name=$1 pinned=$2 package_dir metadata_command files_command
@@ -316,10 +316,12 @@ scan_tools() {
       tags=$(jq -r 'to_entries | map("\(.key) \(.value)") | join(", ")' "$work_dir/tags.json") || return
       printf '%s\t%s\t%s\n' "$name" "$pinned" "$tags" >> "$work_dir/manual"
       manual_review_commands "$name" "$pinned" >> "$work_dir/manual-commands"
-      printf '\n%s (%s): manual postinstall review; registry tags:\n' "$name" "$pinned" >> "$work_dir/manual-details"
-      printf '%s\n' "$tags" >> "$work_dir/manual-details"
-      printf 'Review the exact version and its lifecycle scripts before installing.\n' >> "$work_dir/manual-details"
-      manual_review_commands "$name" "$pinned" | sed 's/^/   /' >> "$work_dir/manual-details"
+      {
+        printf '\n%s (%s): manual postinstall review; registry tags:\n' "$name" "$pinned"
+        printf '%s\n' "$tags"
+        printf 'Review the exact version and its lifecycle scripts before installing.\n'
+        manual_review_commands "$name" "$pinned" | sed 's/^/   /'
+      } >> "$work_dir/manual-details"
       continue
     fi
     latest=$(runtime exec -- npm view "$name" version) || return

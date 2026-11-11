@@ -22,7 +22,9 @@ The environment provides two actions in the Codex app:
 - **Status** shows the current branch/status and all repository worktrees.
 - **Validate** runs `python3 -B _scripts/check.py`: tracked AI-credit source
   checks, submodule metadata checks, Bash syntax checks, selected ShellCheck
-  entry points, the Bash guard suite, and every `_scripts/test-*.py` suite.
+  entry points, the Bash guard suite, the tracker's `go vet` and `go test`,
+  every `_scripts/test-*.py` suite, and the context stack fixtures. It also
+  needs Go, which the setup script does not check.
   Required skipped tests make validation fail; the web tests need permission
   to bind a temporary loopback port. See [validation](validation.md) for the
   separate Blender and host checks.

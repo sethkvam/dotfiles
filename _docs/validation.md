@@ -6,12 +6,13 @@ Run the same command as the Codex **Validate** action:
 python3 -B _scripts/check.py
 ```
 
-It needs Git, Bash, Python 3.11+, jq, ShellCheck, and GNU Stow. It checks:
+It needs Git, Bash, Python 3.11+, jq, ShellCheck, GNU Stow, and Go. It checks:
 
 - the AI-credit launcher, implementation, and SwiftBar source are tracked and present;
 - submodule metadata is readable, without fetching or initializing the submodule;
 - Bash syntax for `_scripts/**/*.sh` and the maintained shell entry points;
-- ShellCheck for the Stow and Brewfile helpers, guard/harness, and AI-credit shell entry points;
+- ShellCheck for `bupd`, the Stow and Brewfile helpers, guard/harness, and AI-credit shell entry points;
+- `go vet` and `go test` for the tracker server in `_scripts/tracker`;
 - the guard fixtures and every maintained `_scripts/test-*.py` suite, including local tools
   and temporary-target Stow, local configuration migration, and Brewfile failure tests;
 - the context stack fixtures (`_scripts/context-stack/test_context_stack.py`), which build a
