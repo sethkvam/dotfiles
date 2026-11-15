@@ -1,6 +1,6 @@
 # Exact packages installed globally by Bun. Add the optional `trust` marker only
 # after reviewing and approving that package's postinstall script.
 @mermaid-js/mermaid-cli@12.2.0
-prettier@3.9.10
+prettier@3.10.1
 sfw@2.0.6
 typescript@7.0.2
