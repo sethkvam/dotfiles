@@ -481,6 +481,13 @@
       "skillPath": "skills/engineering/prototype/SKILL.md",
       "computedHash": "d3fc74689bd993e39c44bfae510d014eecffbeec2922764b065377fd1327c0f6"
     },
+    "prune-tests": {
+      "source": "caldoai/skills",
+      "sourceType": "github",
+      "ref": "d5b68dace378219890d821adb3685538e2c69b04",
+      "skillPath": "skills/prune-tests/SKILL.md",
+      "computedHash": "2703bbd52c84be285e94ae184889f5cb274b307de93fe0b017c9b050e4a2247c"
+    },
     "research": {
       "source": "mattpocock/skills",
       "sourceType": "github",
