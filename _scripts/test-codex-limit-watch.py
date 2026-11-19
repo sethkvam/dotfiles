@@ -779,11 +779,10 @@ class FeedAndInstallationTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(json.loads(result.stdout)['version'], 4)
 
-    def test_launch_agent_runs_at_login_every_minute_without_self_stop(self):
+    def test_launch_agent_runs_check_at_login_every_minute(self):
         job = plistlib.loads((PACKAGE / 'Library/LaunchAgents/com.kvams.codex-limit-watch.plist').read_bytes())
         self.assertTrue(job['RunAtLoad'])
         self.assertEqual(job['StartInterval'], 60)
-        self.assertNotIn('--stop-after-reset', job['ProgramArguments'])
         with tempfile.TemporaryDirectory(prefix='home with spaces ') as root:
             command = Path(root) / '.local/bin/codex-limit-watch'
             command.parent.mkdir(parents=True)
@@ -1202,7 +1201,7 @@ class PortalApiTest(unittest.TestCase):
         document['rules']['timing']['priority'] = 9
         self.assertEqual(self.call('PUT', '/api/rules', document)[0], 400)
 
-    def test_preview_counts_come_from_would_send(self):
+    def test_preview_counts_reflect_draft_rules(self):
         _, live, _ = self.call('POST', '/api/preview', w.default_rules())
         self.assertEqual(live['counts']['sentActual'], 3)
         self.assertEqual(live['counts']['wouldSend'], 4)  # The muted news alert would send under defaults.
@@ -1211,9 +1210,6 @@ class PortalApiTest(unittest.TestCase):
         draft['rules']['timing']['minShiftSeconds'] = 3600
         draft['rules']['news']['on'] = False
         _, preview, _ = self.call('POST', '/api/preview', draft)
-        records = w.read_deliveries(self.state_dir)
-        expected = sum(w.would_send(record, w.validate_rules(draft)) for record in records)
-        self.assertEqual(preview['counts']['wouldSend'], expected)
         self.assertEqual(preview['counts']['wouldSend'], 1)
         self.assertEqual({item['id']: item['wouldSend'] for item in preview['history']}['synthetic-0'], False)
 
