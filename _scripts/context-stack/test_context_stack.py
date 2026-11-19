@@ -264,7 +264,6 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(self.by[("claude", "skill:shared-skill")]["evidence"]["state"], "advertised")
         self.assertEqual(self.by[("codex", "skill:codex-only")]["evidence"]["state"], "disabled")
         self.assertEqual(self.by[("claude", "skill:quiet")]["evidence"]["state"], "disabled")
-        self.assertEqual(self.by[("claude", "agent:sweep")]["evidence"]["state"], "advertised") if ("claude", "agent:sweep") in self.by else None
         self.assertEqual(self.by[("claude", "mcp:1password")]["evidence"]["state"], "advertised")
         self.assertIn("developer_instructions", self.by[("codex", "settings:global")]["evidence"]["detail"])
         self.assertIn("SessionStart", self.by[("claude", "hooks:global")]["evidence"]["detail"])
@@ -317,10 +316,12 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(sum("rollout-gone" in w or "../s0" in w for w in data["warnings"]), 2)
 
     def test_render_is_self_contained(self):
-        page = cs.render(self.data)
+        template = (Path(cs.__file__).resolve().parent / "viewer.html").read_text("utf-8")
+        page = cs.render({**self.data, "probe": "</script><!-- injected"})
         self.assertIn("window.DATA = {", page)
         self.assertNotIn("/*__DATA__*/", page)
-        self.assertNotIn("</script>", json.dumps(self.data).replace("</", "<\\/"))
+        self.assertEqual(page.count("</script>"), template.count("</script>"), "data cannot close the inline script")
+        self.assertEqual(page.count("<!--"), template.count("<!--"), "data cannot open an HTML comment")
 
     def test_session_growth(self):
         cases = (("codex", [12345, 13000, 28500, 29200, 6000, 6400], "tool:exec_command", "cat build.log", (16200, 2)),
