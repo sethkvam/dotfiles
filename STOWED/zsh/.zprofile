@@ -15,3 +15,7 @@ if [[ -n ${HOMEBREW_PREFIX:-} ]]; then
   [ -z "${MANPATH-}" ] || { export MANPATH="${MANPATH%"${MANPATH##*[!:]}"}"; export MANPATH=":${MANPATH#"${MANPATH%%[!:]*}"}"; }
   export INFOPATH="$HOMEBREW_PREFIX/share/info:${INFOPATH:-}"
 fi
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/kvams/.local/bin:$PATH"

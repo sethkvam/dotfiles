@@ -246,3 +246,7 @@ unfunction _init_cache
 if [[ -n ${HOMEBREW_PREFIX:-} && -f "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh" ]]; then
   source "$HOMEBREW_PREFIX/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"
 fi
+
+
+# Added by Antigravity CLI installer
+export PATH="/Users/kvams/.local/bin:$PATH"
