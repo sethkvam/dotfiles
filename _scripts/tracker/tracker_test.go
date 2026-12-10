@@ -35,11 +35,11 @@ Blocked by: None recorded; confirm during triage.
 var day = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 
 func TestParseIssue(t *testing.T) {
-	is := ParseIssue("claude-setup/issues/03-starter-skills.md", []byte(fixture))
+	issue := ParseIssue("claude-setup/issues/03-starter-skills.md", []byte(fixture))
 	want := Issue{Feature: "claude-setup", Num: "03", Title: "Expose five starter skills", Status: "needs-triage",
 		State: "open", Estimate: "10–15 minutes", Done: 1, Total: 2, LastComment: "2026-10-05: Repository side done.",
 		Summary: "Create individual links."}
-	got := is
+	got := issue
 	got.Path, got.Version, got.Category, got.Owner, got.BlockedBy = "", "", "", "", ""
 	if got != want {
 		t.Fatalf("ParseIssue:\n got %+v\nwant %+v", got, want)
@@ -98,9 +98,9 @@ func TestActionEndpoint(t *testing.T) {
 	os.MkdirAll(filepath.Join(scratch, "f", "issues"), 0o755)
 	file := filepath.Join(scratch, "f", "issues", "01-a.md")
 	os.WriteFile(file, []byte(fixture), 0o640)
-	s := &server{scratch: scratch}
+	s := &server{scratchDir: scratch}
 	mux := http.NewServeMux()
-	mux.HandleFunc("POST /api/action", s.action)
+	mux.HandleFunc("POST /api/action", s.handleAction)
 	h := localOnly(mux)
 
 	post := func(host, header, body string) int {
