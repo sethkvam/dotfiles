@@ -8,31 +8,53 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 )
 
-// Issue is the tracker view of one .scratch/<feature>/issues/<NN>-<slug>.md file.
-// The markdown file stays canonical; this struct is derived on every request.
+// Issue is the structured view of a single markdown issue file under
+// .scratch/<feature>/issues/<NN>-<slug>.md.
+//
+// The markdown file on disk is always the source of truth. Issue values are
+// parsed fresh on each request.
 type Issue struct {
-	Path        string `json:"path"` // relative to .scratch/
-	Feature     string `json:"feature"`
-	Num         string `json:"num"`
-	Title       string `json:"title"`
-	Category    string `json:"category"`
-	Status      string `json:"status"`
-	State       string `json:"state"`
-	Owner       string `json:"owner"`
-	BlockedBy   string `json:"blockedBy"`
-	Priority    string `json:"priority"`
-	Estimate    string `json:"estimate"`
-	Done        int    `json:"done"`
-	Total       int    `json:"total"`
-	Summary     string `json:"summary"`
+	// Path is the issue file path relative to .scratch/, using forward slashes.
+	Path string `json:"path"`
+	// Feature is the feature directory name (the first segment of Path).
+	Feature string `json:"feature"`
+	// Num is the leading number prefix before the first hyphen in the filename.
+	Num string `json:"num"`
+	// Title is the first level-1 heading, with any leading "NN: " prefix removed.
+	Title string `json:"title"`
+	// Category is the Category header value, such as "bug" or "enhancement".
+	Category string `json:"category"`
+	// Status is the triage role from the Status header (see Roles).
+	Status string `json:"status"`
+	// State is "open" or "closed". Missing State headers default to "open".
+	State string `json:"state"`
+	// Owner is the Owner header value.
+	Owner string `json:"owner"`
+	// BlockedBy is the Blocked by header value.
+	BlockedBy string `json:"blockedBy"`
+	// Priority is the Priority header value.
+	Priority string `json:"priority"`
+	// Estimate is the first inline "**Estimate:**" value found in the body.
+	Estimate string `json:"estimate"`
+	// Done is the count of checked task list items ("- [x]" or "- [X]").
+	Done int `json:"done"`
+	// Total is the total count of task list items in the issue body.
+	Total int `json:"total"`
+	// Summary is the first descriptive paragraph or leading task item, capped at
+	// 320 runes.
+	Summary string `json:"summary"`
+	// LastComment is the final dated line found under "## Comments".
 	LastComment string `json:"lastComment"`
-	Modified    string `json:"modified"`
-	Version     string `json:"version"` // content hash for optimistic concurrency
+	// Modified is the file's last modification date in YYYY-MM-DD format.
+	Modified string `json:"modified"`
+	// Version is a short hash of the file contents, used to detect edits on disk
+	// before applying an Action.
+	Version string `json:"version"`
 }
 
 var (
@@ -46,37 +68,50 @@ var (
 	commentsRe  = regexp.MustCompile(`(?m)^## Comments\s*$`)
 )
 
-// Roles are the canonical triage roles from docs/agents/triage-labels.md.
-var Roles = []string{"needs-triage", "needs-info", "ready-for-agent", "ready-for-human", "wontfix"}
-
-func version(b []byte) string {
-	h := sha256.Sum256(b)
-	return hex.EncodeToString(h[:8])
+// Roles lists the canonical triage roles defined in docs/agents/triage-labels.md.
+var Roles = []string{
+	"needs-triage",
+	"needs-info",
+	"ready-for-agent",
+	"ready-for-human",
+	"wontfix",
 }
 
-// ParseIssue derives the tracker fields from an issue file's markdown.
-func ParseIssue(rel string, text []byte) Issue {
-	is := Issue{Path: rel, Version: version(text)}
-	is.Feature = strings.SplitN(rel, "/", 2)[0]
-	base := filepath.Base(rel)
+// version returns a 16-character hex digest of data used to detect concurrent
+// file modifications.
+func version(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:8])
+}
+
+// ParseIssue extracts tracker metadata, checklist counts, summary text, and
+// the latest comment from the raw markdown content of an issue file.
+//
+// relPath should be the slash-separated path relative to .scratch/, such as
+// "claude-setup/issues/03-starter-skills.md". ParseIssue does not set Modified
+// because it operates only on in-memory content.
+func ParseIssue(relPath string, content []byte) Issue {
+	issue := Issue{Path: relPath, Version: version(content)}
+	issue.Feature, _, _ = strings.Cut(relPath, "/")
+	base := filepath.Base(relPath)
 	if i := strings.IndexByte(base, '-'); i > 0 {
-		is.Num = base[:i]
+		issue.Num = base[:i]
 	}
 
 	inComments, inSource, inHeader := false, false, true
 	var summary []string
 	summaryDone := false
-	for _, line := range strings.Split(string(text), "\n") {
+	for _, line := range strings.Split(string(content), "\n") {
 		trimmed := strings.TrimSpace(line)
 		switch {
-		case strings.HasPrefix(line, "# ") && is.Title == "":
-			is.Title = numTitleRe.ReplaceAllString(strings.TrimPrefix(line, "# "), "")
+		case strings.HasPrefix(line, "# ") && issue.Title == "":
+			issue.Title = numTitleRe.ReplaceAllString(strings.TrimPrefix(line, "# "), "")
 			continue
 		case strings.HasPrefix(line, "## "):
 			inHeader = false
-			inComments = strings.TrimSpace(line) == "## Comments"
-			// Provenance sections never describe the work itself.
-			inSource = strings.TrimSpace(line) == "## Source"
+			inComments = trimmed == "## Comments"
+			// Source sections record where an issue came from, not the work itself.
+			inSource = trimmed == "## Source"
 			if len(summary) > 0 {
 				summaryDone = true
 			}
@@ -84,7 +119,7 @@ func ParseIssue(rel string, text []byte) Issue {
 		}
 		if inComments {
 			if m := datedRe.FindStringSubmatch(trimmed); m != nil {
-				is.LastComment = m[1]
+				issue.LastComment = m[1]
 			}
 			continue
 		}
@@ -92,28 +127,29 @@ func ParseIssue(rel string, text []byte) Issue {
 			v := strings.TrimSpace(m[2])
 			switch m[1] {
 			case "Category":
-				is.Category = v
+				issue.Category = v
 			case "Status":
-				is.Status = v
+				issue.Status = v
 			case "State":
-				is.State = v
+				issue.State = v
 			case "Owner":
-				is.Owner = v
+				issue.Owner = v
 			case "Blocked by":
-				is.BlockedBy = v
+				issue.BlockedBy = v
 			case "Priority":
-				is.Priority = v
+				issue.Priority = v
 			}
 			continue
 		}
-		if m := checkboxRe.FindStringSubmatch(line); m != nil {
-			is.Total++
-			if m[1] != " " {
-				is.Done++
+		checkbox := checkboxRe.FindStringSubmatch(line)
+		if checkbox != nil {
+			issue.Total++
+			if checkbox[1] != " " {
+				issue.Done++
 			}
 		}
-		if m := estimateRe.FindStringSubmatch(trimmed); m != nil && is.Estimate == "" {
-			is.Estimate = strings.TrimSpace(m[1])
+		if m := estimateRe.FindStringSubmatch(trimmed); m != nil && issue.Estimate == "" {
+			issue.Estimate = strings.TrimSpace(m[1])
 		}
 		if summaryDone || inSource {
 			continue
@@ -124,49 +160,44 @@ func ParseIssue(rel string, text []byte) Issue {
 			}
 			continue
 		}
-		// A leading checkbox is the task itself in imported checklist issues.
-		if checkboxRe.MatchString(trimmed) && len(summary) == 0 {
-			summary = append(summary, strings.TrimSpace(trimmed[5:]))
-			summaryDone = true
+		if checkbox != nil {
+			// A leading checkbox is the task itself in imported checklist issues.
+			if len(summary) == 0 {
+				summary = append(summary, strings.TrimSpace(trimmed[5:]))
+				summaryDone = true
+			}
 			continue
 		}
-		if skipSummaryLine(trimmed) {
+		if strings.HasPrefix(trimmed, "**What to build:**") ||
+			strings.HasPrefix(trimmed, "<!--") ||
+			strings.HasPrefix(trimmed, "- **") ||
+			strings.HasPrefix(trimmed, "|") ||
+			metaItemRe.MatchString(trimmed) ||
+			metaRe.MatchString(trimmed) {
 			continue
 		}
 		summary = append(summary, trimmed)
 	}
-	is.Summary = truncate(strings.Join(summary, " "), 320)
-	if is.State == "" {
-		is.State = "open"
+	issue.Summary = strings.TrimSpace(strings.TrimPrefix(strings.Join(summary, " "), "**What to do:**"))
+	if runes := []rune(issue.Summary); len(runes) > 320 {
+		issue.Summary = strings.TrimSpace(string(runes[:320])) + "…"
 	}
-	return is
-}
-
-func skipSummaryLine(s string) bool {
-	return strings.HasPrefix(s, "**What to build:**") ||
-		strings.HasPrefix(s, "<!--") ||
-		strings.HasPrefix(s, "- **") ||
-		strings.HasPrefix(s, "|") ||
-		metaItemRe.MatchString(s) ||
-		checkboxRe.MatchString(s) ||
-		metaRe.MatchString(s)
-}
-
-func truncate(s string, n int) string {
-	s = strings.TrimPrefix(strings.TrimPrefix(s, "**What to do:**"), " ")
-	r := []rune(s)
-	if len(r) <= n {
-		return s
+	if issue.State == "" {
+		issue.State = "open"
 	}
-	return strings.TrimSpace(string(r[:n])) + "…"
+	return issue
 }
 
-// ResolveIssue validates a client-supplied path and returns its absolute location.
-func ResolveIssue(scratch, rel string) (string, error) {
-	if !issuePathRe.MatchString(rel) || strings.Contains(rel, "..") {
+// ResolveIssue validates a client-supplied relative path under scratchDir and
+// returns its absolute file path.
+//
+// relPath must match "<feature>/issues/<file>.md", must not contain "..", and
+// must point to an existing regular file. Symlinks and directories are rejected.
+func ResolveIssue(scratchDir, relPath string) (string, error) {
+	if !issuePathRe.MatchString(relPath) || strings.Contains(relPath, "..") {
 		return "", errors.New("invalid issue path")
 	}
-	abs := filepath.Join(scratch, filepath.FromSlash(rel))
+	abs := filepath.Join(scratchDir, filepath.FromSlash(relPath))
 	info, err := os.Lstat(abs)
 	if err != nil {
 		return "", err
@@ -177,112 +208,129 @@ func ResolveIssue(scratch, rel string) (string, error) {
 	return abs, nil
 }
 
-// LoadIssues reads every issue file under scratch, sorted by path.
-func LoadIssues(scratch string) ([]Issue, error) {
-	paths, err := filepath.Glob(filepath.Join(scratch, "*", "issues", "*.md"))
+// LoadIssues reads and parses every issue file matching
+// "<scratchDir>/*/issues/*.md", returning the results sorted by path.
+func LoadIssues(scratchDir string) ([]Issue, error) {
+	paths, err := filepath.Glob(filepath.Join(scratchDir, "*", "issues", "*.md"))
 	if err != nil {
 		return nil, err
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
 	issues := make([]Issue, 0, len(paths))
 	for _, p := range paths {
-		b, err := os.ReadFile(p)
+		content, err := os.ReadFile(p)
 		if err != nil {
 			return nil, err
 		}
-		rel, _ := filepath.Rel(scratch, p)
-		is := ParseIssue(filepath.ToSlash(rel), b)
+		rel, _ := filepath.Rel(scratchDir, p)
+		issue := ParseIssue(filepath.ToSlash(rel), content)
 		if info, err := os.Stat(p); err == nil {
-			is.Modified = info.ModTime().Format("2006-01-02")
+			issue.Modified = info.ModTime().Format("2006-01-02")
 		}
-		issues = append(issues, is)
+		issues = append(issues, issue)
 	}
 	return issues, nil
 }
 
-// SetField replaces the first "Key: value" line, or inserts one after the
-// nearest existing header field (or the title) when it is missing.
+// SetField replaces the first "Key: ..." line in text with "key: value".
+//
+// If no matching line exists, SetField inserts the new field right after the
+// first existing State, Status, or Category line (checked in that order), or
+// after the level-1 title heading, or at the top of the document.
 func SetField(text, key, value string) string {
+	line := key + ": " + value
 	re := regexp.MustCompile(`(?m)^` + regexp.QuoteMeta(key) + `:.*$`)
 	if loc := re.FindStringIndex(text); loc != nil {
-		return text[:loc[0]] + key + ": " + value + text[loc[1]:]
+		return text[:loc[0]] + line + text[loc[1]:]
 	}
 	for _, anchor := range []string{"State", "Status", "Category"} {
-		are := regexp.MustCompile(`(?m)^` + anchor + `:.*$`)
-		if loc := are.FindStringIndex(text); loc != nil {
-			return text[:loc[1]] + "\n" + key + ": " + value + text[loc[1]:]
+		anchorRe := regexp.MustCompile(`(?m)^` + anchor + `:.*$`)
+		if loc := anchorRe.FindStringIndex(text); loc != nil {
+			return text[:loc[1]] + "\n" + line + text[loc[1]:]
 		}
 	}
 	if loc := regexp.MustCompile(`(?m)^# .*$`).FindStringIndex(text); loc != nil {
-		return text[:loc[1]] + "\n\n" + key + ": " + value + text[loc[1]:]
+		return text[:loc[1]] + "\n\n" + line + text[loc[1]:]
 	}
-	return key + ": " + value + "\n" + text
+	return line + "\n" + text
 }
 
-// AppendComment adds a dated entry at the end of the ## Comments section,
-// creating the section when the file has none.
-func AppendComment(text string, day time.Time, msg string) string {
+// AppendComment adds a dated entry ("YYYY-MM-DD: message") to the end of text
+// under the "## Comments" heading, creating that section if it is missing.
+func AppendComment(text string, date time.Time, message string) string {
 	text = strings.TrimRight(text, "\n")
 	if !commentsRe.MatchString(text) {
 		text += "\n\n## Comments"
 	}
-	return text + "\n\n" + day.Format("2006-01-02") + ": " + msg + "\n"
+	return text + "\n\n" + date.Format("2006-01-02") + ": " + message + "\n"
 }
 
-// Action is a direct edit requested from the browser.
+// Action describes a single edit requested against an issue file.
 type Action struct {
-	Path    string `json:"path"`
+	// Path is the issue path relative to .scratch/.
+	Path string `json:"path"`
+	// Version is the Issue.Version observed by the client when it loaded the file.
 	Version string `json:"version"`
-	Kind    string `json:"kind"`  // status | close | wontfix | reopen | comment
-	Value   string `json:"value"` // role for kind=status
-	Note    string `json:"note"`
+	// Kind selects the edit to perform: "status", "close", "wontfix", "reopen",
+	// or "comment".
+	Kind string `json:"kind"`
+	// Value holds the target role when Kind is "status".
+	Value string `json:"value"`
+	// Note is an optional explanation appended to the comment line, or the
+	// required comment text when Kind is "comment".
+	Note string `json:"note"`
 }
 
-// ApplyAction returns the edited markdown for a, recording a dated comment.
-func ApplyAction(text string, a Action, day time.Time) (string, error) {
-	note := strings.Join(strings.Fields(a.Note), " ")
-	var msg string
-	switch a.Kind {
+// ApplyAction applies action to the markdown text of an issue and appends a
+// dated comment recording the change.
+//
+// Supported values for action.Kind are:
+//   - "status": sets Status to action.Value, which must be a role in Roles
+//     other than "wontfix" (use "wontfix" to close as wontfix).
+//   - "close": sets State to "closed".
+//   - "wontfix": sets Status to "wontfix" and State to "closed".
+//   - "reopen": sets State to "open".
+//   - "comment": appends action.Note as a comment (returns an error if empty).
+//
+// Whitespace and line breaks in action.Note are collapsed to single spaces so
+// each comment stays on one line.
+func ApplyAction(text string, action Action, date time.Time) (string, error) {
+	note := strings.Join(strings.Fields(action.Note), " ")
+	var message string
+	switch action.Kind {
 	case "status":
-		if !validRole(a.Value) || a.Value == "wontfix" {
-			return "", fmt.Errorf("unknown role %q", a.Value)
+		if !slices.Contains(Roles, action.Value) || action.Value == "wontfix" {
+			return "", fmt.Errorf("unknown role %q", action.Value)
 		}
-		text = SetField(text, "Status", a.Value)
-		msg = "Status set to " + a.Value + "."
+		text = SetField(text, "Status", action.Value)
+		message = "Status set to " + action.Value + "."
 	case "close":
 		text = SetField(text, "State", "closed")
-		msg = "Closed."
+		message = "Closed."
 	case "wontfix":
 		text = SetField(text, "Status", "wontfix")
 		text = SetField(text, "State", "closed")
-		msg = "Closed as wontfix."
+		message = "Closed as wontfix."
 	case "reopen":
 		text = SetField(text, "State", "open")
-		msg = "Reopened."
+		message = "Reopened."
 	case "comment":
 		if note == "" {
 			return "", errors.New("a comment needs a note")
 		}
-		return AppendComment(text, day, note), nil
+		return AppendComment(text, date, note), nil
 	default:
-		return "", fmt.Errorf("unknown action %q", a.Kind)
+		return "", fmt.Errorf("unknown action %q", action.Kind)
 	}
 	if note != "" {
-		msg += " " + note
+		message += " " + note
 	}
-	return AppendComment(text, day, msg), nil
+	return AppendComment(text, date, message), nil
 }
 
-func validRole(r string) bool {
-	for _, v := range Roles {
-		if v == r {
-			return true
-		}
-	}
-	return false
-}
-
-// writeAtomic replaces path with data while keeping its permissions.
+// writeAtomic replaces path with data by writing to a temporary file in the
+// same directory, copying the original file permissions, and renaming it into
+// place.
 func writeAtomic(path string, data []byte) error {
 	info, err := os.Stat(path)
 	if err != nil {
