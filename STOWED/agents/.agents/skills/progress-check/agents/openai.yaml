@@ -1,0 +1,4 @@
+interface:
+  display_name: "Progress Check"
+  short_description: "Report evidence-based task progress"
+  default_prompt: "Use $progress-check to report progress on the current task using observable milestones and evidence."

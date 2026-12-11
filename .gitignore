@@ -72,8 +72,9 @@ __pycache__/
 # Later moved to its own repository; preserve remaining local state privately.
 /apps/ReadingList/
 
-# Third-party skills whose upstream repositories carry no license. They are
-# installed locally from STOWED/agents/skills-lock.json and kept out of Git.
+# Third-party skills that carry no license upstream, in the repository or in
+# the skill's own folder. They are installed locally from
+# STOWED/agents/skills-lock.json and kept out of Git.
 /STOWED/agents/.agents/skills/adopt-c-bounds-safety
 /STOWED/agents/.agents/skills/app-intents-specialist
 /STOWED/agents/.agents/skills/app-intents-whats-new-27
@@ -93,14 +94,10 @@ __pycache__/
 /STOWED/agents/.agents/skills/lossless-migration
 /STOWED/agents/.agents/skills/modernize-tests
 /STOWED/agents/.agents/skills/plan-then-build
-/STOWED/agents/.agents/skills/pr-writing
-/STOWED/agents/.agents/skills/progress-check
 /STOWED/agents/.agents/skills/resume-session
 /STOWED/agents/.agents/skills/save-session
 /STOWED/agents/.agents/skills/spec-gen
 /STOWED/agents/.agents/skills/swiftui-specialist
 /STOWED/agents/.agents/skills/swiftui-whats-new-27
 /STOWED/agents/.agents/skills/useful-tests
-/STOWED/agents/.claude/skills/pr-writing
-/STOWED/agents/.claude/skills/progress-check
 /STOWED/agents/.claude/skills/useful-tests

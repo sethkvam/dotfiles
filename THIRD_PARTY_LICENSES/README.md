@@ -4,8 +4,9 @@ The repository's own files are MIT-licensed (see `../LICENSE`). The agent skills
 `STOWED/agents/.agents/skills/` listed below are copied from other repositories and keep
 their upstream licenses. `STOWED/agents/skills-lock.json` records the source of each one.
 
-Skills whose upstream repositories carry no license are not published here; they are
-installed locally from `skills-lock.json` and ignored by Git.
+Skills that carry no license upstream, in the repository or in the skill's own folder,
+are not published here; they are installed locally from `skills-lock.json` and ignored
+by Git.
 
 | Source | License | Skills | License text |
 |---|---|---|---|
@@ -25,6 +26,7 @@ installed locally from `skills-lock.json` and ignored by Git.
 | [openai/skills](https://github.com/openai/skills) | per-skill | `chatgpt-apps`, `cli-creator`, `cloudflare-deploy`, `define-goal`, `security-best-practices`, `yeet` | the `LICENSE.txt` inside each skill folder |
 | [rengwu/wayfinder-maps](https://github.com/rengwu/wayfinder-maps) | MIT | `wayfinder-maps` | [`rengwu__wayfinder-maps.txt`](rengwu__wayfinder-maps.txt) |
 | [shadcn/improve](https://github.com/shadcn/improve) | MIT | `improve` | [`shadcn__improve.txt`](shadcn__improve.txt) |
+| [tjcages/skills](https://github.com/tjcages/skills) | MIT (per skill) | `pr-writing`, `progress-check` | the `LICENSE` inside each skill folder |
 | [tjcages/traces](https://github.com/tjcages/traces) | MIT | `traces` | [`tjcages__traces.txt`](tjcages__traces.txt) |
 | [twostraws/SwiftUI-Agent-Skill](https://github.com/twostraws/SwiftUI-Agent-Skill) | MIT | `swiftui-pro` | [`twostraws__SwiftUI-Agent-Skill.txt`](twostraws__SwiftUI-Agent-Skill.txt) |
 | [typesafe-ai/skills](https://github.com/typesafe-ai/skills) | MIT | `typesafe-ai` | [`typesafe-ai__skills.txt`](typesafe-ai__skills.txt) |
