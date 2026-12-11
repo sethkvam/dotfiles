@@ -280,6 +280,12 @@
       "skillPath": "skills/misc/git-guardrails-claude-code/SKILL.md",
       "computedHash": "ccf581d304132095c2787b0a3bcb7b4ff125863c9f796fb16311d8f1cacef470"
     },
+    "git-ship": {
+      "source": "sethkvam/skills",
+      "sourceType": "github",
+      "skillPath": "skills/git-ship/SKILL.md",
+      "computedHash": "15fe1fd0a8d2f9b26496de088f2e68c88a0a5edcee847e69c7e3244c6d590529"
+    },
     "grill-me": {
       "source": "mattpocock/skills",
       "sourceType": "github",

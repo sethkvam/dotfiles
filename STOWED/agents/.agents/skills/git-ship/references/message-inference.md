@@ -6,12 +6,13 @@ Use one fresh, read-only subagent to summarize only the requested commit scope.
 
 Spawn the worker with:
 
-- model `gpt-5.6-luna`;
-- reasoning effort `low`;
+- in Codex: model `gpt-5.6-luna`, reasoning effort `low`;
+- in Claude Code: the `Agent` tool with model `haiku`;
+- in other agents: no worker; ask the user for the exact message;
 - no inherited conversation turns (`fork_turns="none"` where supported);
 - a read-only mandate: inspect without editing, staging, committing, or pushing.
 
-This is a narrow, repeatable summarization task. Keep it on Luna; a model failure is a reason to request a message from the user, not to spend the main model on a replacement summary.
+This is a narrow, repeatable summarization task. Keep it on the small model; a model failure is a reason to request a message from the user, not to spend the main model on a replacement summary.
 
 Give the worker the repository root and exactly one intended scope: all changes, tracked changes, staged changes, or the selected paths. Use this prompt:
 
@@ -42,4 +43,4 @@ without speculation. Return NO_CHANGES if the requested scope has no changes.
 - `BLOCKED_SENSITIVE_PATH`: stop before staging and report the safety refusal.
 - Any other output: ask the same worker once for the required one-line format. If it still fails or the requested model is unavailable, ask the user for the exact message.
 
-Never replace the Luna worker with the current parent model. An explicit user message always wins and skips inference entirely.
+Never replace the small-model worker with the current parent model. An explicit user message always wins and skips inference entirely.

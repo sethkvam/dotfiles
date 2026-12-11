@@ -13,8 +13,7 @@ staged_by_script=false
 typeset -a selected_paths
 selected_paths=()
 skill_directory="${0:A:h:h}"
-skills_directory="${skill_directory:h}"
-pr_lint_script="$skills_directory/pr-writing/scripts/pr-lint.sh"
+pr_lint_script="$skill_directory/scripts/pr-lint.sh"
 message_file=""
 
 cleanup_message_file() {
@@ -198,7 +197,7 @@ if [[ "$mode" == paths && ${#selected_paths[@]} -eq 0 ]]; then
 fi
 
 if [[ -n "$mode" ]]; then
-  [[ -f "$pr_lint_script" ]] || fail "required pr-writing linter is missing: $pr_lint_script"
+  [[ -f "$pr_lint_script" ]] || fail "bundled pr-writing linter is missing; reinstall git-ship: $pr_lint_script"
   message_file=$(command mktemp "${TMPDIR:-/tmp}/git-ship-message.XXXXXX") || fail "could not create a temporary commit message file"
   print -r -- "$message" >| "$message_file"
 
