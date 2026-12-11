@@ -1,8 +1,14 @@
 *.local
 !_templates/zshrc.local
-# The Codex base config is host-owned (ADR 0003); ignore leftover legacy copies.
-/STOWED/agents/.codex/config.toml
-/STOWED/agents/.codex/config.toml.*
+# The Codex base config is host-owned (ADR 0003) and records every trusted
+# project path, so no copy of it belongs in this repository.
+/STOWED/**/.codex/config.toml
+/STOWED/**/.codex/config.toml.*
+/codex/.codex/config.toml
+# Editor extension bundles are third-party binaries with their own licenses,
+# and argv.json carries a per-install crash-reporter ID.
+**/.vscode/extensions/
+**/.vscode/argv.json
 /STOWED/agents/.codex/hooks.json.*
 !/STOWED/agents/.codex/hooks.json.bak
 # Track only AI-credit source, never ledgers or other machine-local state.
@@ -65,3 +71,36 @@ __pycache__/
 
 # Later moved to its own repository; preserve remaining local state privately.
 /apps/ReadingList/
+
+# Third-party skills whose upstream repositories carry no license. They are
+# installed locally from STOWED/agents/skills-lock.json and kept out of Git.
+/STOWED/agents/.agents/skills/adopt-c-bounds-safety
+/STOWED/agents/.agents/skills/app-intents-specialist
+/STOWED/agents/.agents/skills/app-intents-whats-new-27
+/STOWED/agents/.agents/skills/app-resizability
+/STOWED/agents/.agents/skills/apple-native
+/STOWED/agents/.agents/skills/arch-review
+/STOWED/agents/.agents/skills/audit-xcode-security-settings
+/STOWED/agents/.agents/skills/building-document-based-swiftui-applications
+/STOWED/agents/.agents/skills/constitution-first
+/STOWED/agents/.agents/skills/design-audit
+/STOWED/agents/.agents/skills/design-brief
+/STOWED/agents/.agents/skills/design-init
+/STOWED/agents/.agents/skills/design-polish
+/STOWED/agents/.agents/skills/device-interaction
+/STOWED/agents/.agents/skills/ea
+/STOWED/agents/.agents/skills/generate-commit-message
+/STOWED/agents/.agents/skills/lossless-migration
+/STOWED/agents/.agents/skills/modernize-tests
+/STOWED/agents/.agents/skills/plan-then-build
+/STOWED/agents/.agents/skills/pr-writing
+/STOWED/agents/.agents/skills/progress-check
+/STOWED/agents/.agents/skills/resume-session
+/STOWED/agents/.agents/skills/save-session
+/STOWED/agents/.agents/skills/spec-gen
+/STOWED/agents/.agents/skills/swiftui-specialist
+/STOWED/agents/.agents/skills/swiftui-whats-new-27
+/STOWED/agents/.agents/skills/useful-tests
+/STOWED/agents/.claude/skills/pr-writing
+/STOWED/agents/.claude/skills/progress-check
+/STOWED/agents/.claude/skills/useful-tests
